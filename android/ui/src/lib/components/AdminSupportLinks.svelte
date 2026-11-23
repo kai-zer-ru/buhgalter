@@ -2,7 +2,7 @@
 	import { _ } from 'svelte-i18n';
 
 	const REPOSITORY_URL = 'https://github.com/kai-zer-ru/buhgalter';
-	const SUPPORT_URL = 'https://www.tbank.ru/rm/r_wKLcbFgjYa.ncgWMwrHSA/vyQvd5941/';
+	const SUPPORT_URL = 'https://kai-zer.ru/support';
 </script>
 
 <div class="card mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
