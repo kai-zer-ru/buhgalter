@@ -200,7 +200,7 @@ test('admin: support links visible on /admin', async ({ page }) => {
 	const repository = page.getByRole('link', { name: 'Репозиторий' });
 	await expect(support).toBeVisible();
 	await expect(repository).toBeVisible();
-	await expect(support).toHaveAttribute('href', /tbank\.ru/);
+	await expect(support).toHaveAttribute('href', 'https://kai-zer.ru/support');
 	await expect(repository).toHaveAttribute('href', 'https://github.com/kai-zer-ru/buhgalter');
 	await expect(support).toHaveAttribute('target', '_blank');
 	await expect(repository).toHaveAttribute('target', '_blank');
