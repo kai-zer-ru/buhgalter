@@ -75,9 +75,10 @@ test('receipt import form creates expense from photo scan job', async ({ page })
 	await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
 	await selectCombobox(page, 'tx-filter-account', { label: account.name });
-	await expect(page.getByRole('row', { name: /E2E Товар.*150\.00/ })).toBeVisible({
-		timeout: 10_000
-	});
+	await expect(
+		page.getByRole('row').filter({ hasText: 'Чек №12345' }).filter({ hasText: '150.00' })
+	).toBeVisible({ timeout: 10_000 });
+	await expect(page.getByRole('row').filter({ hasText: 'E2E Товар' })).toHaveCount(0);
 });
 
 test('receipt bulk category applies only to unassigned included rows', async ({ page }) => {
@@ -132,11 +133,13 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 
 	await selectCombobox(page, 'tx-filter-account', { label: account.name });
 	await expect(
-		page.getByRole('row').filter({ hasText: 'E2E Bulk A' }).filter({ hasText: '100.00' })
+		page
+			.getByRole('row')
+			.filter({ hasText: `Чек №${fiscalDoc}` })
+			.filter({ hasText: '250.00' })
 	).toBeVisible({ timeout: 10_000 });
-	await expect(
-		page.getByRole('row').filter({ hasText: 'E2E Bulk B' }).filter({ hasText: '150.00' })
-	).toBeVisible({ timeout: 10_000 });
+	await expect(page.getByRole('row').filter({ hasText: '100.00' })).toHaveCount(0);
+	await expect(page.getByRole('row').filter({ hasText: '150.00' })).toHaveCount(0);
 });
 
 test('receipt icon opens detail dialog with FNS link', async ({ page }) => {
@@ -167,7 +170,10 @@ test('receipt icon opens detail dialog with FNS link', async ({ page }) => {
 	await waitAppReady(page);
 	await selectCombobox(page, 'tx-filter-account', { label: account.name });
 
-	const row = page.getByRole('row', { name: /E2E Dialog Item.*99\.00/ });
+	const row = page
+		.getByRole('row')
+		.filter({ hasText: `Чек №${fiscalDoc}` })
+		.filter({ hasText: '99.00' });
 	await expect(row).toBeVisible({ timeout: 10_000 });
 	await row.getByRole('button', { name: 'Данные чека' }).click();
 

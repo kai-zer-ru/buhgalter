@@ -500,7 +500,7 @@
 				receipt,
 				items: attachItemsPayload()
 			});
-			toast.success($_('receipt.importSuccess', { values: { count: includedCount } }));
+			toast.success($_('receipt.importSuccess'));
 			clearActiveReceiptScanJobId();
 			onsaved();
 		} catch (e) {

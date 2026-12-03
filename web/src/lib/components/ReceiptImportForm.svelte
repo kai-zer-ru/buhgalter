@@ -439,7 +439,7 @@
 					include: row.include
 				}))
 			});
-			toast.success($_('receipt.importSuccess', { values: { count: includedCount } }));
+			toast.success($_('receipt.importSuccess'));
 			clearActiveReceiptScanJobId();
 			fullResetForm();
 			open = false;

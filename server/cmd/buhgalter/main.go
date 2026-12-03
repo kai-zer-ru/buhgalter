@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	version       = "1.11.4"
+	version       = "1.11.5"
 	installMethod = "dev"
 	buildCommit   = "unknown"
 	buildTime     = ""

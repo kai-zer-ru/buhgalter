@@ -32,7 +32,7 @@ OpenAPI-схемы: [`Transaction`](api/openapi.yaml#/components/schemas/Transac
 
 ### Иконка чека в списке
 
-Если `receipt_import_id` задан — рядом с суммой кнопка «Данные чека» (`ReceiptDetailDialog`): все позиции чека, подсветка текущей (`highlight_item_index` из `GET /receipts/{id}?transaction_id=`), ссылка на `fns_check_url`. См. [receipt-scanner.md](receipt-scanner.md).
+Если `receipt_import_id` задан — рядом с суммой кнопка «Данные чека» (`ReceiptDetailDialog`): все позиции чека, ссылка на `fns_check_url`. Подсветка строки (`highlight_item_index`) есть только если у операции задан `receipt_item_index` (старый import по позициям). Новый import и attach подсвечивают чек целиком. См. [receipt-scanner.md](receipt-scanner.md).
 
 В ответах **дашборда** и **сводки счетов** (`AccountBalance` / `GET /dashboard`, `/accounts/summary`, `/accounts/{id}/balance`):
 

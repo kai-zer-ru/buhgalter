@@ -455,7 +455,8 @@ type StatsBySubcategoryReceiptLinesRow struct {
 	TxCount         int64  `json:"tx_count"`
 }
 
-// Attach: one transaction per receipt; subcategories per line in receipt_import_item_categories.
+// Import and attach: one transaction per receipt (receipt_item_index IS NULL);
+// subcategories per line in receipt_import_item_categories.
 func (q *Queries) StatsBySubcategoryReceiptLines(ctx context.Context, arg StatsBySubcategoryReceiptLinesParams) ([]StatsBySubcategoryReceiptLinesRow, error) {
 	query := statsBySubcategoryReceiptLines
 	var queryParams []interface{}

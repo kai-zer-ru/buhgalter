@@ -26,12 +26,12 @@
    - Кнопка **«Проставить без категории»** — для всех **включённых** строк, у которых категория ещё не выбрана, подставляет общую категорию/подкатегорию; уже заданные вручную **не перезаписывает** (удобно для смешанных чеков: продукты + лекарства + бытовое).
    - Подсказка: сначала массово однотипное, затем вручную отдельные позиции.
    - Сохранение недоступно, пока у каждой **включённой** строки нет категории.
-4. `POST /api/v1/receipts/import` — в одной транзакции БД: `stores` (getOrCreate), `merchant_id` по имени точки в каталоге `merchants` (то же разрешение, что у ручной операции: имя или алиас), `receipt_imports`, N операций `expense`. Пустое имя точки магазин не создаёт. Одинаковое имя или алиас не создаёт второй магазин. Ошибка разрешения магазина откатывает import.
-5. В журнале — иконка чека; попап `GET /api/v1/receipts/{id}?transaction_id=…` с подсветкой позиции и **категорией/подкатегорией** по каждой строке (из связанных операций).
+4. `POST /api/v1/receipts/import` — в одной транзакции БД: `stores` (getOrCreate), `merchant_id` по имени точки в каталоге `merchants` (то же разрешение, что у ручной операции: имя или алиас), `receipt_imports`, **одна** операция `expense` на итог чека (`receipt.total_sum`, если включены все позиции; иначе сумма включённых строк). `receipt_item_index` на операции не задаётся. Категории строк — в `receipt_import_item_categories`. Категория самой операции — только если у всех включённых строк одна и та же; подкатегория — только если она тоже одна на всех. Пустое имя точки магазин не создаёт. Одинаковое имя или алиас не создаёт второй магазин. Ошибка разрешения магазина откатывает import.
+5. В журнале — одна строка и иконка чека; попап `GET /api/v1/receipts/{id}?transaction_id=…` с **категорией/подкатегорией** по каждой строке. Подсветка позиции есть только у старого импорта, где у операции задан `receipt_item_index`.
 
 ### Категория в журнале (import и attach)
 
-Для всех операций с одним `receipt_import_id` колонка категории строится **по всем позициям чека** (операции import с `receipt_item_index` и/или строки `receipt_import_item_categories` при attach):
+Для операции с `receipt_import_id` колонка категории строится **по всем позициям чека** (старый import с `receipt_item_index` на каждой строке и/или строки `receipt_import_item_categories` у новой одной операции и у attach):
 
 | Ситуация | Что показываем |
 |----------|----------------|
@@ -58,7 +58,7 @@
 4. **Сумма:** `transactions.amount` (коп.) vs `receipt.total_sum` (коп.) — **строгое** равенство.
 5. Совпало — подтверждение; не совпало — [ui-dialogs.md](ui-dialogs.md): **«Добавить всё равно»** / **«Отмена»**. Сохранение недоступно, пока у **каждой** позиции чека не выбрана категория.
 6. Успех: `receipt_import_id` на операции; `merchant_id` заполняется по имени точки, только если у расхода магазина ещё не было; категории строк — в `receipt_import_item_categories`; `receipt_item_index` на операции **не** задаётся (одна операция на весь чек).
-7. **Статистика расходов:** подкатегории attach-строк попадают в `GET /stats/by-subcategory` (сумма по позиции из payload чека). Import — через `subcategory_id` на каждой созданной операции. См. [ui-stats.md](ui-stats.md).
+7. **Статистика расходов:** подкатегории строк import и attach попадают в `GET /stats/by-subcategory` (сумма по позиции из payload чека). Старый import с `receipt_item_index` на операции учитывается через `subcategory_id` этой операции. См. [ui-stats.md](ui-stats.md).
 8. **Открепить чек:** меню строки или кнопка в просмотре чека → `POST /api/v1/receipts/detach` с `{ "transaction_id" }`; сбрасывает `receipt_import_id` / `receipt_item_index` на **этой** операции; `merchant_id` и `store_id` не меняет; при отсутствии других связей категории строк attach удаляются.
 
 ### API attach
@@ -100,7 +100,7 @@
 | `POST` | `/api/v1/receipts/parse` | Preview по строке QR |
 | `POST` | `/api/v1/receipts/scan-jobs` | Фото → async job |
 | `GET` | `/api/v1/receipts/scan-jobs/{id}` | Статус job |
-| `POST` | `/api/v1/receipts/import` | Import → N расходов |
+| `POST` | `/api/v1/receipts/import` | Import → один расход на чек |
 | `POST` | `/api/v1/receipts/attach` | Attach к одной операции |
 | `POST` | `/api/v1/receipts/detach` | Открепить чек от операции |
 | `GET` | `/api/v1/receipts/{id}` | Детали чека |
@@ -120,17 +120,17 @@ Android — те же сценарии в `android/ui/` ([android-client-receipt
 ## Модель данных
 
 - `stores`, `receipt_imports`, `receipt_fiscal_previews`, `receipt_scan_jobs` — см. [data-model.md](data-model.md).
-- `transactions.store_id` — точка чека; `merchant_id` — каталог магазинов. Import пишет оба на каждую включённую строку. Attach пишет `store_id` как раньше и заполняет `merchant_id`, только если он ещё пуст. Detach не очищает ни магазин, ни точку.
+- `transactions.store_id` — точка чека; `merchant_id` — каталог магазинов. Import пишет оба на единственный расход. Attach пишет `store_id` как раньше и заполняет `merchant_id`, только если он ещё пуст. Detach не очищает ни магазин, ни точку.
 - `receipt_import_id`, `receipt_item_index`.
 - Токен API: `system_settings` (шифрование как `notification_secret_key`); в GET админки только `receipt_api_token_set`.
 
-## Формат description (import по позициям)
+## Формат description (import)
 
 ```
-{название позиции}. Чек №{fiscal_document_number}, сумма {total_display}
+Чек №{fiscal_document_number}
 ```
 
-`total_display` — итог **всего чека** в рублях с копейками.
+Сумма операции — итог чека (или сумма включённых строк, если часть позиций выключена). Названия товаров остаются в чеке, не в комментарии операции.
 
 ## Позже: ИИ и вложение фото
 

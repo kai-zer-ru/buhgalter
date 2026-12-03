@@ -359,9 +359,9 @@ erDiagram
 
 - `stores` — точки из чека (`name`, `name_normalized`); уникальность `(user_id, name_normalized)`; без отдельного CRUD в UI. Import и attach по-прежнему делают getOrCreate и пишут `store_id` (в том числе `receipt_imports.store_id`). Каталог для журнала, фильтра и блока «По магазинам» — `merchants`: чек ставит `merchant_id` по имени точки. Пустое имя магазин не создаёт; совпадение основного имени или алиаса берёт существующий магазин. `GET /stores` не копирует `merchants`. Сохранение расхода с магазином не создаёт строку `stores`. Уже импортированные расходы не переносятся.
 - `receipt_imports` — один чек на запись; fiscal-ключ, `payload_json` (нормализованный снимок preview, v1.10 — proverkacheka), `fns_check_url`; dedup при **import**; при **attach** — reuse по fiscal key.
-- `receipt_import_item_categories` — категория/подкатегория по индексу позиции чека (attach: одна операция на весь чек).
+- `receipt_import_item_categories` — категория/подкатегория по индексу позиции чека. Import и attach пишут сюда строки и оставляют одну операцию на чек (`receipt_item_index` пустой).
 - `receipt_fiscal_previews` — кэш ответа proverkacheka по `(user_id, fn, i, fp)`; `result_json` (`ParsedReceipt`), `fetched_at`; заполняется при успешном preview, чтобы не дергать API повторно.
-- Несколько `transactions` могут ссылаться на один `receipt_import_id` (позиции чека).
+- Новый import — одна операция на `receipt_import_id`. Старый import мог завести операцию на позицию (`receipt_item_index`); такие строки остаются.
 - **Лента изменений (v1.5.2):** таблица `user_change_events` (триггеры на INSERT/UPDATE/DELETE `transactions`). Android при sync запрашивает `GET /sync/transaction-changes?since_id=` и патчит кеш списков по id — добавление, правку и удаление операции, в том числе старой, которую полный прогрев страницы 1 не перечитывает. Счётчик `meta.total` эта лента не увеличивает для строки старше страницы и для входящей ноги перевода.
 
 ## Долги и операции

@@ -126,8 +126,8 @@ func TestReceiptImportAndGet(t *testing.T) {
 	if len(detail.Items) != 1 || detail.FNSCheckURL == "" || detail.StoreName != "Пятёрочка" {
 		t.Fatalf("unexpected detail: %+v", detail)
 	}
-	if detail.HighlightItemIndex == nil || *detail.HighlightItemIndex != 0 {
-		t.Fatalf("expected highlight 0, got %v", detail.HighlightItemIndex)
+	if detail.HighlightItemIndex != nil {
+		t.Fatalf("expected no highlight on a whole-receipt expense, got %v", *detail.HighlightItemIndex)
 	}
 
 	storesResp, err := env.authedRequest(http.MethodGet, "/api/v1/stores", nil)

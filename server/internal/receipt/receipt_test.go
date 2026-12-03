@@ -3,7 +3,6 @@ package receipt
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +85,7 @@ func TestImport_createsStoreAndTransactions(t *testing.T) {
 	receipt := sampleParsedReceipt()
 	cat := env.expenseID
 
+	receipt.TotalSum = 14000
 	result, err := Import(ctx, env.mgr.DB(), env.userID, ImportInput{
 		AccountID:            env.accountID,
 		FiscalDriveNumber:    receipt.FiscalDriveNumber,
@@ -100,22 +100,34 @@ func TestImport_createsStoreAndTransactions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Transactions) != 2 {
-		t.Fatalf("expected 2 transactions, got %d", len(result.Transactions))
+	if len(result.Transactions) != 1 {
+		t.Fatalf("expected 1 transaction, got %d", len(result.Transactions))
 	}
-	for _, tx := range result.Transactions {
-		if tx.ReceiptImportID == nil || *tx.ReceiptImportID != result.ReceiptImportID {
-			t.Fatalf("missing receipt_import_id on tx %s", tx.ID)
-		}
-		if tx.StoreID == nil || tx.StoreName == nil || *tx.StoreName != "Магнит" {
-			t.Fatalf("expected store on tx %+v", tx)
-		}
-		if tx.MerchantID == nil || tx.MerchantName == nil || *tx.MerchantName != "Магнит" {
-			t.Fatalf("expected merchant on tx %+v", tx)
-		}
-		if tx.Description == nil || !strings.Contains(*tx.Description, "Чек №12345") {
-			t.Fatalf("unexpected description: %v", tx.Description)
-		}
+	txRow := result.Transactions[0]
+	if txRow.Amount != 14000 {
+		t.Fatalf("expected receipt total 14000, got %d", txRow.Amount)
+	}
+	if txRow.ReceiptImportID == nil || *txRow.ReceiptImportID != result.ReceiptImportID {
+		t.Fatalf("missing receipt_import_id on tx %s", txRow.ID)
+	}
+	if txRow.StoreID == nil || txRow.StoreName == nil || *txRow.StoreName != "Магнит" {
+		t.Fatalf("expected store on tx %+v", txRow)
+	}
+	if txRow.MerchantID == nil || txRow.MerchantName == nil || *txRow.MerchantName != "Магнит" {
+		t.Fatalf("expected merchant on tx %+v", txRow)
+	}
+	if txRow.Description == nil || *txRow.Description != "Чек №12345" {
+		t.Fatalf("unexpected description: %v", txRow.Description)
+	}
+	if txRow.CategoryID == nil || *txRow.CategoryID != cat {
+		t.Fatalf("expected shared category on the expense, got %+v", txRow.CategoryID)
+	}
+	var itemIndex sql.NullInt64
+	if err := env.mgr.DB().QueryRow(`SELECT receipt_item_index FROM transactions WHERE id = ?`, txRow.ID).Scan(&itemIndex); err != nil {
+		t.Fatal(err)
+	}
+	if itemIndex.Valid {
+		t.Fatalf("expected no receipt_item_index, got %v", itemIndex.Int64)
 	}
 
 	stores, err := store.List(ctx, env.mgr.DB(), env.userID)
@@ -125,9 +137,8 @@ func TestImport_createsStoreAndTransactions(t *testing.T) {
 	if len(stores) != 1 || stores[0].Name != "Магнит" {
 		t.Fatalf("unexpected stores: %+v", stores)
 	}
-	if result.Transactions[0].MerchantID == nil || result.Transactions[1].MerchantID == nil ||
-		*result.Transactions[0].MerchantID != *result.Transactions[1].MerchantID {
-		t.Fatalf("expected one merchant id on included rows: %+v", result.Transactions)
+	if result.Transactions[0].MerchantID == nil {
+		t.Fatalf("expected merchant id on the expense: %+v", result.Transactions[0])
 	}
 	merchants, err := merchant.List(ctx, env.mgr.DB(), env.userID)
 	if err != nil {
@@ -144,11 +155,49 @@ func TestImport_createsStoreAndTransactions(t *testing.T) {
 	if len(detail.Items) != 2 || detail.FNSCheckURL == "" {
 		t.Fatalf("unexpected detail: %+v", detail)
 	}
-	if detail.HighlightItemIndex == nil || *detail.HighlightItemIndex != 0 {
-		t.Fatalf("expected highlight index 0, got %v", detail.HighlightItemIndex)
+	if detail.HighlightItemIndex != nil {
+		t.Fatalf("expected no highlight on a whole-receipt expense, got %v", *detail.HighlightItemIndex)
+	}
+	if detail.Items[0].CategoryName == "" || detail.Items[1].CategoryName == "" {
+		t.Fatalf("expected category on both lines, got %+v", detail.Items)
+	}
+	if n := countRows(t, env.mgr.DB(), `SELECT COUNT(*) FROM receipt_import_item_categories WHERE receipt_import_id = ?`, result.ReceiptImportID); n != 2 {
+		t.Fatalf("expected 2 item categories, got %d", n)
+	}
+}
+
+func TestImport_excludedLineStaysUncategorizedAndAmountCapped(t *testing.T) {
+	env := seedReceiptEnv(t)
+	ctx := context.Background()
+	receipt := sampleParsedReceipt()
+	receipt.TotalSum = 8000
+	cat := env.expenseID
+	result, err := Import(ctx, env.mgr.DB(), env.userID, ImportInput{
+		AccountID:            env.accountID,
+		FiscalDriveNumber:    receipt.FiscalDriveNumber,
+		FiscalDocumentNumber: receipt.FiscalDocumentNumber,
+		FiscalSign:           receipt.FiscalSign,
+		Receipt:              receipt,
+		Items: []ImportItemInput{
+			{Index: 0, CategoryID: &cat, Include: true},
+			{Index: 1, CategoryID: &cat, Include: false},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Transactions) != 1 || result.Transactions[0].Amount != 8000 {
+		t.Fatalf("expected one expense capped at receipt total, got %+v", result.Transactions)
+	}
+	detail, err := GetByID(ctx, env.mgr.DB(), env.userID, result.ReceiptImportID, result.Transactions[0].ID)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if detail.Items[0].CategoryName == "" {
-		t.Fatalf("expected category_name on linked item, got %+v", detail.Items[0])
+		t.Fatal("expected category on the included line")
+	}
+	if detail.Items[1].CategoryName != "" || detail.Items[1].SubcategoryName != "" {
+		t.Fatalf("excluded line picked up the expense category: %+v", detail.Items[1])
 	}
 }
 
@@ -268,6 +317,9 @@ func TestImport_reusesMerchantByNameOrAlias(t *testing.T) {
 				t.Fatalf("expected 1 included row, got %d", len(result.Transactions))
 			}
 			tx := result.Transactions[0]
+			if tx.Amount != 10000 {
+				t.Fatalf("expected included line sum 10000, got %d", tx.Amount)
+			}
 			if tx.MerchantName == nil || *tx.MerchantName != "Пятёрочка" {
 				t.Fatalf("expected existing merchant, got %+v", tx)
 			}

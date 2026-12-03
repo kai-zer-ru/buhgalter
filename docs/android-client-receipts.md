@@ -12,7 +12,7 @@ UI скрыт, если модуль выключен (`isReceiptScannerEnabled`
 
 | Путь | Назначение |
 |------|------------|
-| `/receipts/import?from=&account=` | Import: N расходов из чека |
+| `/receipts/import?from=&account=` | Import: один расход на весь чек |
 | `/receipts/attach?attach_tx=&from=` | Прикрепить чек к существующему расходу |
 | `/receipts/[id]?transaction_id=` | Просмотр чека, открепление |
 

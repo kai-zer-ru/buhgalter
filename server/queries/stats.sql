@@ -168,7 +168,8 @@ GROUP BY c.id, c.name, c.icon, s.id, s.name
 ORDER BY total DESC;
 
 -- name: StatsBySubcategoryReceiptLines :many
--- Attach: one transaction per receipt; subcategories per line in receipt_import_item_categories.
+-- Import and attach: one transaction per receipt (receipt_item_index IS NULL);
+-- subcategories per line in receipt_import_item_categories.
 SELECT
     c.id AS category_id,
     c.name AS category_name,

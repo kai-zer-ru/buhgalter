@@ -207,47 +207,29 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 		return ImportResult{}, err
 	}
 
-	totalDisplay := money.FormatRubles(in.Receipt.TotalSum)
-	createdIDs := make([]string, 0)
-	for _, itemIn := range in.Items {
-		if !itemIn.Include {
-			continue
-		}
-		if itemIn.Index < 0 || itemIn.Index >= len(in.Receipt.Items) {
-			return ImportResult{}, ErrInvalidItem
-		}
-
-		item := in.Receipt.Items[itemIn.Index]
-		amount := item.Sum
-		if amount <= 0 {
-			amount = item.Price
-		}
-		if amount <= 0 {
-			return ImportResult{}, ErrInvalidItem
-		}
-
-		desc := fmt.Sprintf("%s. Чек №%s, сумма %s", item.Name, in.FiscalDocumentNumber, totalDisplay)
-		idx := int64(itemIn.Index)
-		txID, err := transaction.CreateWithReceipt(ctx, tx, userID, transaction.ReceiptCreateInput{
-			AccountID:        in.AccountID,
-			Amount:           amount,
-			Description:      &desc,
-			CategoryID:       itemIn.CategoryID,
-			SubcategoryID:    itemIn.SubcategoryID,
-			TransactionDate:  in.Receipt.DateTime,
-			StoreID:          storeID,
-			MerchantID:       merchantID,
-			ReceiptImportID:  &receiptID,
-			ReceiptItemIndex: &idx,
-		})
-		if err != nil {
-			return ImportResult{}, err
-		}
-		createdIDs = append(createdIDs, txID)
+	amount, categoryID, subcategoryID, err := importOperation(in)
+	if err != nil {
+		return ImportResult{}, err
 	}
-	if len(createdIDs) == 0 {
-		return ImportResult{}, ErrNoItemsSelected
+	desc := fmt.Sprintf("Чек №%s", in.FiscalDocumentNumber)
+	txID, err := transaction.CreateWithReceipt(ctx, tx, userID, transaction.ReceiptCreateInput{
+		AccountID:       in.AccountID,
+		Amount:          amount,
+		Description:     &desc,
+		CategoryID:      categoryID,
+		SubcategoryID:   subcategoryID,
+		TransactionDate: in.Receipt.DateTime,
+		StoreID:         storeID,
+		MerchantID:      merchantID,
+		ReceiptImportID: &receiptID,
+	})
+	if err != nil {
+		return ImportResult{}, err
 	}
+	if err := saveReceiptItemCategories(ctx, tx, q, userID, receiptID, in.Receipt, in.Items); err != nil {
+		return ImportResult{}, err
+	}
+	createdIDs := []string{txID}
 
 	if err := tx.Commit(); err != nil {
 		return ImportResult{}, err
@@ -264,6 +246,77 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 		created = append(created, txRow)
 	}
 	return ImportResult{ReceiptImportID: receiptID, Transactions: created}, nil
+}
+
+// importOperation is one expense for the receipt.
+// Every line included: amount is the receipt total (discounts stay on the check).
+// A line left out: amount is the sum of the included lines, still one expense,
+// and never more than the receipt total.
+// Category on the expense is set only when every included line shares it;
+// subcategory only when every included line shares that too.
+// Mixed lines keep categories in receipt_import_item_categories.
+func importOperation(in ImportInput) (amount int64, categoryID, subcategoryID *string, err error) {
+	covered := map[int]struct{}{}
+	var sum int64
+	var cat, sub string
+	sameCat, sameSub := true, true
+	seen := false
+	for _, itemIn := range in.Items {
+		if !itemIn.Include {
+			continue
+		}
+		if itemIn.Index < 0 || itemIn.Index >= len(in.Receipt.Items) {
+			return 0, nil, nil, ErrInvalidItem
+		}
+		if _, dup := covered[itemIn.Index]; dup {
+			return 0, nil, nil, ErrInvalidItem
+		}
+		covered[itemIn.Index] = struct{}{}
+		line := in.Receipt.Items[itemIn.Index]
+		lineAmount := line.Sum
+		if lineAmount <= 0 {
+			lineAmount = line.Price
+		}
+		if lineAmount <= 0 {
+			return 0, nil, nil, ErrInvalidItem
+		}
+		sum += lineAmount
+		c := ""
+		if itemIn.CategoryID != nil {
+			c = strings.TrimSpace(*itemIn.CategoryID)
+		}
+		s := ""
+		if itemIn.SubcategoryID != nil {
+			s = strings.TrimSpace(*itemIn.SubcategoryID)
+		}
+		if !seen {
+			cat, sub, seen = c, s, true
+		} else {
+			if c != cat {
+				sameCat = false
+			}
+			if s != sub {
+				sameSub = false
+			}
+		}
+	}
+	if !seen {
+		return 0, nil, nil, ErrNoItemsSelected
+	}
+	amount = sum
+	if in.Receipt.TotalSum > 0 && (len(covered) == len(in.Receipt.Items) || amount > in.Receipt.TotalSum) {
+		amount = in.Receipt.TotalSum
+	}
+	if amount <= 0 {
+		return 0, nil, nil, ErrInvalidItem
+	}
+	if sameCat && cat != "" {
+		categoryID = &cat
+		if sameSub && sub != "" {
+			subcategoryID = &sub
+		}
+	}
+	return amount, categoryID, subcategoryID, nil
 }
 
 // resolveReceiptMerchant maps the receipt point name onto the merchant catalog.

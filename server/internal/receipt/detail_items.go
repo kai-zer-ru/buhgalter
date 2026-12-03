@@ -37,7 +37,7 @@ func detailItemsFromPayload(items []fns.Item, byIndex map[int64]linkedCategory, 
 		if lc, ok := byIndex[int64(i)]; ok {
 			di.CategoryName = lc.CategoryName
 			di.SubcategoryName = lc.SubcategoryName
-		} else if attach.CategoryName != "" || attach.SubcategoryName != "" {
+		} else if len(byIndex) == 0 && (attach.CategoryName != "" || attach.SubcategoryName != "") {
 			di.CategoryName = attach.CategoryName
 			di.SubcategoryName = attach.SubcategoryName
 		}

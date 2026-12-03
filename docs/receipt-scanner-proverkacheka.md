@@ -43,11 +43,11 @@ curl -sS -X POST 'https://proverkacheka.com/api/v1/check/get' \
 
 | | Import | Attach |
 |---|--------|--------|
-| Создаёт операции | Да, N расходов | Нет |
+| Создаёт операции | Да, один расход на итог чека | Нет |
 | Пишет `receipt_imports` | Да | Да (или reuse по fn+i+fp) |
 | Обновляет `transactions` | insert с `store_id` и `merchant_id` | `receipt_import_id`, опционально `store_id`; `merchant_id` только если у расхода его ещё не было |
 | Duplicate fiscal key | 409 import | reuse import id |
-| Сумма ≠ операции | N/A (суммы из позиций) | 409 без `acknowledge_sum_mismatch`; UI — «Добавить всё равно» |
+| Сумма операции | Итог чека, если включены все позиции; иначе сумма включённых строк | 409 без `acknowledge_sum_mismatch`, если не совпала с итогом чека; UI — «Добавить всё равно» |
 
 Клиент при mismatch сначала показывает диалог; при согласии повторяет запрос с `"acknowledge_sum_mismatch": true`.
 

@@ -462,6 +462,10 @@
 - [x] БАГ. Android: после добавления операции блок «Последние операции» на главной зависал на «Загрузка…» или пустел при «Нет соединения»
 - [x] **Docs:** [Release notes](docs/release-notes-v1.11.4.md) · [CHANGELOG.md](CHANGELOG.md) · [android-client-platform.md](docs/android-client-platform.md) · [ui-api-cache.md](docs/ui-api-cache.md) · [notification-intercept.md](roadmap/notification-intercept.md) · [README.md](README.md)
 
+## v1.11.5
+
+- [x] БАГ. Сканирование чека создавало расход на каждый товар вместо одной операции на итог чека с прикреплённым чеком
+
 ## v1.12.0
 
 - [ ] [Цели накопления](roadmap/savings-goals.md) — копилки, прогресс, напоминания (`savings_goals`)
