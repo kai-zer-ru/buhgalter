@@ -18,16 +18,16 @@
 </script>
 
 {#if visible}
-	<span class="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+	<span class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
 		{#if name}
-			<span class="inline-flex min-w-0 items-center gap-1">
+			<span class="inline-flex min-w-0 max-w-full items-center gap-1">
 				<CategoryIcon icon={merchantIcon || 'default'} size={20} />
-				<span class="truncate leading-none">{name}</span>
+				<span class="min-w-0 max-w-full truncate leading-none" title={name}>{name}</span>
 			</span>
 		{/if}
 		{#each tagList as t (t.id)}
 			<span
-				class="rounded-md px-1.5 py-0.5 text-xs leading-none"
+				class="shrink-0 rounded-md px-1.5 py-0.5 text-xs leading-none"
 				style:background="var(--surface-2)"
 			>
 				{t.name}

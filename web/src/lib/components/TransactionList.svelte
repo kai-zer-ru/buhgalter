@@ -384,19 +384,21 @@
 							{/if}
 						</td>
 						{#if showDescription}
-							<td class="p-3 align-middle" style:color="var(--text-muted)">
-								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<td class="w-full max-w-0 p-3 align-middle" style:color="var(--text-muted)">
+								<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 									<TransactionMerchantTags
 										merchantName={tx.merchant_name}
 										merchantIcon={tx.merchant_icon}
 										tags={tx.tags}
 									/>
-									{#if tx.description || descriptionExtra}
-										<span>
-											{tx.description ?? ''}
-											{#if descriptionExtra}
-												{@render descriptionExtra(tx)}
-											{/if}
+									{#if tx.description}
+										<span class="max-w-full min-w-0 truncate" title={tx.description}
+											>{tx.description}</span
+										>
+									{/if}
+									{#if descriptionExtra}
+										<span class="shrink-0">
+											{@render descriptionExtra(tx)}
 										</span>
 									{/if}
 								</div>
@@ -476,7 +478,7 @@
 				{/if}
 				{#if showDescription && (tx.description || descriptionExtra || tx.merchant_name || (tx.tags && tx.tags.length > 0))}
 					<div
-						class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+						class="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm"
 						style:color="var(--text-muted)"
 					>
 						<TransactionMerchantTags
@@ -484,12 +486,14 @@
 							merchantIcon={tx.merchant_icon}
 							tags={tx.tags}
 						/>
-						{#if tx.description || descriptionExtra}
-							<span>
-								{tx.description ?? ''}
-								{#if descriptionExtra}
-									{@render descriptionExtra(tx)}
-								{/if}
+						{#if tx.description}
+							<span class="max-w-full min-w-0 truncate" title={tx.description}
+								>{tx.description}</span
+							>
+						{/if}
+						{#if descriptionExtra}
+							<span class="shrink-0">
+								{@render descriptionExtra(tx)}
 							</span>
 						{/if}
 					</div>
