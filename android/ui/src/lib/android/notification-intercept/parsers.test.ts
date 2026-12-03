@@ -257,6 +257,21 @@ describe('parseBankNotification', () => {
 		expectCleanMerchant(parsed!.merchantText, 'Народный');
 	});
 
+	it('parses Yandex purchase when Plus points cashback is in the same push', () => {
+		const parsed = parseBankNotification(
+			raw({
+				packageName: 'com.yandex.bank',
+				title: 'Народный',
+				text: 'Покупка на 3300.97 RUB, карта *3349. Кешбэк баллами Плюса: 99. Доступно 3886.30 RUB.'
+			})
+		);
+		expect(parsed).not.toBeNull();
+		expect(parsed!.kind).toBe('purchase');
+		expect(parsed!.amount).toBe('3300.97');
+		expect(parsed!.last4).toBe('3349');
+		expectCleanMerchant(parsed!.merchantText, 'Народный');
+	});
+
 	it('parses Sber SMS purchase with clean merchant (M4)', () => {
 		const parsed = parseBankNotification(
 			raw({

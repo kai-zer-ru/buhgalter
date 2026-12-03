@@ -307,11 +307,34 @@ function extractIncomeLabel(raw: RawBankNotification): string {
 	return t;
 }
 
+/** «перевод от» / «от Имя» stays income even next to a purchase word. */
+const INCOME_DIRECTION_RE = /перевод\s+от|(?:^|[\s.,:;])от\s+/i;
+
+function withoutCashbackWords(text: string): string {
+	return text.replace(/кэшб[еэ]к|кешб[еэ]к|cashback/gi, ' ');
+}
+
+/** «за покупку» is a cashback reason, not a purchase operation. */
+function hasPurchaseOperation(text: string): boolean {
+	return PURCHASE_HINT_RE.test(text.replace(/за\s+покупк\w*/gi, ' '));
+}
+
+/**
+ * Income stem blocks a purchase, except a cashback side clause on a real purchase.
+ * Yandex: «Покупка на 3300.97 RUB, карта *3349. Кешбэк баллами Плюса: 99.»
+ * Points have no currency; the purchase amount must still parse.
+ */
+function incomeBlocksPurchase(text: string): boolean {
+	if (!INCOME_RE.test(text)) return false;
+	if (hasPurchaseOperation(text) && !INCOME_RE.test(withoutCashbackWords(text))) return false;
+	return true;
+}
+
 function looksLikeIncome(text: string): boolean {
 	if (CANCEL_RE.test(text)) return false;
 	if (!INCOME_RE.test(text)) return false;
 	// «перевод от» wins over purchase words / «перевод по СБП» in the same SMS.
-	if (PURCHASE_HINT_RE.test(text) && !/перевод\s+от|(?:^|[\s.,:;])от\s+/i.test(text)) {
+	if (PURCHASE_HINT_RE.test(text) && !INCOME_DIRECTION_RE.test(text)) {
 		return false;
 	}
 	return HAS_CURRENCY_AMOUNT_RE.test(text) && AMOUNT_RE.test(text);
@@ -320,7 +343,7 @@ function looksLikeIncome(text: string): boolean {
 function looksLikePurchase(text: string): boolean {
 	if (CANCEL_RE.test(text)) return false;
 	// Incoming «от» → income, even when the channel is «по СБП».
-	if (INCOME_RE.test(text)) return false;
+	if (incomeBlocksPurchase(text)) return false;
 	if (PURCHASE_HINT_RE.test(text) || OUTGOING_TRANSFER_RE.test(text)) return true;
 	if (IGNORE_RE.test(text)) return false;
 	return HAS_CURRENCY_AMOUNT_RE.test(text) && AMOUNT_RE.test(text);
