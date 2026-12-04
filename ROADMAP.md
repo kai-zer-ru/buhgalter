@@ -467,6 +467,7 @@
 - [x] БАГ. Сканирование чека создавало расход на каждый товар вместо одной операции на итог чека с прикреплённым чеком
 - [x] БАГ. Android: пуш Яндекс Банка «Покупка на … RUB. Кешбэк баллами Плюса» не распознавался как операция (кешбэк в тексте глушил покупку)
 - [x] БАГ. Веб и Android: длинное название магазина в списке операций раздвигает строку и меню «⋯» — имя и комментарий обрезаются многоточием
+- [x] **Docs:** [Release notes](docs/release-notes-v1.11.5.md) · [CHANGELOG.md](CHANGELOG.md) · [receipt-scanner.md](docs/receipt-scanner.md) · [transactions-display.md](docs/transactions-display.md) · [android-client-platform.md](docs/android-client-platform.md) · [README.md](README.md)
 
 ## v1.12.0
 

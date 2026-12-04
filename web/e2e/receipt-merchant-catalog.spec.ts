@@ -135,7 +135,7 @@ test('repeat after editing a receipt expense does not send that store id', async
 	await waitAppReady(page);
 	await selectCombobox(page, 'tx-filter-account', { label: account.name });
 
-	const receiptRow = page.getByRole('row', { name: new RegExp(`E2E Позиция ${tag}`) });
+	const receiptRow = page.getByRole('row', { name: new RegExp(`E2E Точка ${tag}`) });
 	await expect(receiptRow).toBeVisible();
 	await rowMenuAction(page, receiptRow, 'Изменить');
 	const dialog = page.getByRole('dialog');

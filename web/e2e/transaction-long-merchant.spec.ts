@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
 import { createCashAccount } from './helpers/setup-data';
+import { selectCombobox } from './helpers/transactions';
 
 test('long merchant name truncates and the row menu stays aligned', async ({ page }) => {
 	const tag = Date.now();
@@ -30,6 +31,7 @@ test('long merchant name truncates and the row menu stays aligned', async ({ pag
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/transactions');
 	await waitAppReady(page);
+	await selectCombobox(page, 'tx-filter-account', { label: account.name });
 
 	const table = page.locator('table');
 	const longLabel = table.getByTitle(longName);
@@ -53,9 +55,13 @@ test('long merchant name truncates and the row menu stays aligned', async ({ pag
 	const commentClipped = await comment.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
 	expect(commentClipped).toBe(true);
 
-	const longMenu = page.locator('tr', { has: longLabel }).getByRole('button', { name: 'Действия' });
+	const longMenu = page
+		.getByRole('row')
+		.filter({ has: page.getByTitle(longName) })
+		.getByRole('button', { name: 'Действия' });
 	const shortMenu = page
-		.locator('tr', { has: shortLabel })
+		.getByRole('row')
+		.filter({ has: page.getByTitle(shortName) })
 		.getByRole('button', { name: 'Действия' });
 	const [longBox, shortBox] = await Promise.all([longMenu.boundingBox(), shortMenu.boundingBox()]);
 	expect(longBox).toBeTruthy();

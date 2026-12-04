@@ -76,7 +76,10 @@ test('receipt import form creates expense from photo scan job', async ({ page })
 
 	await selectCombobox(page, 'tx-filter-account', { label: account.name });
 	await expect(
-		page.getByRole('row').filter({ hasText: 'Чек №12345' }).filter({ hasText: '150.00' })
+		page
+			.getByRole('row')
+			.filter({ hasText: `Чек №${fiscalDoc}` })
+			.filter({ hasText: '150.00' })
 	).toBeVisible({ timeout: 10_000 });
 	await expect(page.getByRole('row').filter({ hasText: 'E2E Товар' })).toHaveCount(0);
 });
