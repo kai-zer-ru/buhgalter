@@ -6,7 +6,7 @@
 	import {
 		createTransactionTemplate,
 		deleteTransactionTemplate,
-		listAccounts,
+		listWallets,
 		listCategories,
 		listMerchants,
 		listSubcategories,
@@ -14,9 +14,9 @@
 		listTransactionTemplates,
 		reorderTransactionTemplates,
 		updateTransactionTemplate,
-		type Account,
+		type Wallet,
 		type Category,
-		type Merchant,
+		type Shop,
 		type Subcategory,
 		type Tag,
 		type Transaction,
@@ -36,7 +36,7 @@
 	import TransactionForm from '$lib/components/TransactionForm.svelte';
 	import TransferForm from '$lib/components/TransferForm.svelte';
 	import {
-		accountSelectOptions,
+		walletSelectOptions,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
@@ -49,13 +49,13 @@
 		templateToRepeatFrom
 	} from '$lib/transaction-template-prefill';
 	import { toast } from '$lib/toast';
-	import { matchRefByName, refsForAccount, remapRefIds } from '$lib/household/refs-for-account';
+	import { matchRefByName, refsForWallet, remapRefIds } from '$lib/family/refs-for-wallet';
 
 	let templates = $state<TransactionTemplate[]>([]);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let expenseCategories = $state<Category[]>([]);
 	let incomeCategories = $state<Category[]>([]);
-	let merchants = $state<Merchant[]>([]);
+	let shops = $state<Shop[]>([]);
 	let allTags = $state<Tag[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
 	let loading = $state(true);
@@ -71,11 +71,11 @@
 	let newTxType = $state<'expense' | 'income'>('expense');
 	let name = $state('');
 	let tplType = $state<'expense' | 'income' | 'transfer'>('expense');
-	let accountId = $state('');
-	let toAccountId = $state('');
+	let walletId = $state('');
+	let toWalletId = $state('');
 	let categoryId = $state('');
 	let subcategoryId = $state('');
-	let merchantId = $state('');
+	let shopId = $state('');
 	let selectedTagIds = $state<string[]>([]);
 	let description = $state('');
 	let amountFixed = $state(true);
@@ -85,19 +85,19 @@
 	let draggingId = $state<string | null>(null);
 	let overId = $state<string | null>(null);
 
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === accountId));
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const scopedCategories = $derived(
-		refsForAccount(selectedAcc, tplType === 'income' ? incomeCategories : expenseCategories)
+		refsForWallet(selectedAcc, tplType === 'income' ? incomeCategories : expenseCategories)
 	);
 	const categoryOptions = $derived(categorySelectOptions(scopedCategories));
 	const subcategoryOptions = $derived(subcategorySelectOptions(subcategories));
-	const scopedMerchants = $derived(refsForAccount(selectedAcc, merchants));
+	const scopedMerchants = $derived(refsForWallet(selectedAcc, shops));
 	const merchantOptions = $derived([
 		{ value: '', label: '—' },
 		...scopedMerchants.map((m) => ({ value: m.id, label: m.name }))
 	]);
-	const scopedTags = $derived(refsForAccount(selectedAcc, allTags));
+	const scopedTags = $derived(refsForWallet(selectedAcc, allTags));
 	const typeOptions = $derived([
 		{ value: 'expense', label: $_('transactions.type.expense') },
 		{ value: 'income', label: $_('transactions.type.income') },
@@ -113,17 +113,17 @@
 		try {
 			const [tpls, accs, exp, inc, merch, tags] = await Promise.all([
 				listTransactionTemplates(),
-				listAccounts('active'),
+				listWallets('active'),
 				listCategories('expense'),
 				listCategories('income'),
 				listMerchants(),
 				listTags()
 			]);
 			templates = tpls;
-			accounts = accs;
+			wallets = accs;
 			expenseCategories = exp.filter((c) => !c.is_system);
 			incomeCategories = inc.filter((c) => !c.is_system);
-			merchants = merch;
+			shops = merch;
 			allTags = tags;
 			loadError = null;
 		} catch (err) {
@@ -150,11 +150,11 @@
 		editingId = null;
 		name = '';
 		tplType = 'expense';
-		accountId = accounts.find((a) => a.is_primary)?.id ?? accounts[0]?.id ?? '';
-		toAccountId = '';
+		walletId = wallets.find((a) => a.is_primary)?.id ?? wallets[0]?.id ?? '';
+		toWalletId = '';
 		categoryId = '';
 		subcategoryId = '';
-		merchantId = '';
+		shopId = '';
 		selectedTagIds = [];
 		description = '';
 		amountFixed = true;
@@ -167,11 +167,11 @@
 		editingId = t.id;
 		name = t.name;
 		tplType = t.type;
-		accountId = t.account_id ?? '';
-		toAccountId = t.to_account_id ?? '';
+		walletId = t.wallet_id ?? '';
+		toWalletId = t.to_wallet_id ?? '';
 		categoryId = t.category_id ?? '';
 		subcategoryId = t.subcategory_id ?? '';
-		merchantId = t.merchant_id ?? '';
+		shopId = t.shop_id ?? '';
 		selectedTagIds = (t.tags ?? []).map((x) => x.id);
 		description = t.description ?? '';
 		amountFixed = t.amount != null;
@@ -185,7 +185,7 @@
 		editingId = null;
 	}
 
-	function onTemplateAccountChange() {
+	function onTemplateWalletChange() {
 		const currentCat = (tplType === 'income' ? incomeCategories : expenseCategories).find(
 			(c) => c.id === categoryId
 		);
@@ -199,13 +199,13 @@
 			categoryId = matchedCat.id;
 			void loadSubs(categoryId);
 		}
-		const currentMerchant = merchants.find((m) => m.id === merchantId);
+		const currentMerchant = shops.find((m) => m.id === shopId);
 		const matchedMerchant = matchRefByName(currentMerchant, scopedMerchants);
 		if (currentMerchant && !matchedMerchant) {
-			merchantId = '';
-			toast($_('refs.reset.merchant'));
+			shopId = '';
+			toast($_('refs.reset.shop'));
 		} else if (matchedMerchant) {
-			merchantId = matchedMerchant.id;
+			shopId = matchedMerchant.id;
 		}
 		const selected = allTags.filter((t) => selectedTagIds.includes(t.id));
 		const remapped = remapRefIds(selected, scopedTags);
@@ -241,15 +241,15 @@
 			}
 		}
 		if (tplType === 'transfer') {
-			if (!accountId || !toAccountId || accountId === toAccountId) {
-				toast($_('templates.err.accounts'));
+			if (!walletId || !toWalletId || walletId === toWalletId) {
+				toast($_('templates.err.wallets'));
 				return null;
 			}
 			return {
 				name: n,
 				type: 'transfer',
-				account_id: accountId,
-				to_account_id: toAccountId,
+				wallet_id: walletId,
+				to_wallet_id: toWalletId,
 				amount: amountCents,
 				description: description.trim() || null
 			};
@@ -257,10 +257,10 @@
 		return {
 			name: n,
 			type: tplType,
-			account_id: accountId || null,
+			wallet_id: walletId || null,
 			category_id: categoryId || null,
 			subcategory_id: subcategoryId || null,
-			merchant_id: merchantId || null,
+			shop_id: shopId || null,
 			amount: amountCents,
 			description: description.trim() || null,
 			tag_ids: selectedTagIds
@@ -306,9 +306,9 @@
 
 	function createFromTemplate(tpl: TransactionTemplate) {
 		const { tx, warnings } = templateToRepeatFrom(tpl, {
-			activeAccountIds: new Set(accounts.map((a) => a.id)),
+			activeWalletIds: new Set(wallets.map((a) => a.id)),
 			categoryIds: new Set([...expenseCategories, ...incomeCategories].map((c) => c.id)),
-			merchantIds: new Set(merchants.map((m) => m.id)),
+			shopIds: new Set(shops.map((m) => m.id)),
 			tagIds: new Set(allTags.map((t) => t.id))
 		});
 		if (hasTemplatePrefillWarnings(warnings)) {
@@ -349,26 +349,26 @@
 		return $_('transactions.type.expense');
 	}
 
-	/** Account, category and merchant names for the row subtitle; unknown refs are skipped. */
+	/** Wallet, category and shop names for the row subtitle; unknown refs are skipped. */
 	function templateDetails(t: TransactionTemplate): string {
-		const accName = (id: string | null | undefined) => accounts.find((a) => a.id === id)?.name;
+		const accName = (id: string | null | undefined) => wallets.find((a) => a.id === id)?.name;
 		if (t.type === 'transfer') {
-			const from = accName(t.account_id);
-			const to = accName(t.to_account_id);
+			const from = accName(t.wallet_id);
+			const to = accName(t.to_wallet_id);
 			return from && to ? `${from} → ${to}` : (from ?? to ?? '');
 		}
 		const cats = t.type === 'income' ? incomeCategories : expenseCategories;
 		return [
-			accName(t.account_id),
+			accName(t.wallet_id),
 			cats.find((c) => c.id === t.category_id)?.name,
-			merchants.find((m) => m.id === t.merchant_id)?.name
+			shops.find((m) => m.id === t.shop_id)?.name
 		]
 			.filter(Boolean)
 			.join(' · ');
 	}
 
 	function templateCurrency(t: TransactionTemplate): string | undefined {
-		return accounts.find((a) => a.id === t.account_id)?.currency;
+		return wallets.find((a) => a.id === t.wallet_id)?.currency;
 	}
 
 	function startDrag(e: PointerEvent, t: TransactionTemplate, rowEl: HTMLElement) {
@@ -528,7 +528,7 @@
 								tplType = opt.value as 'expense' | 'income' | 'transfer';
 								categoryId = '';
 								subcategoryId = '';
-								merchantId = '';
+								shopId = '';
 								selectedTagIds = [];
 							}}
 						>
@@ -541,22 +541,22 @@
 				<label class="block">
 					<span class="field-label">{$_('transactions.field.from')}</span>
 					<Select
-						options={accountOptions}
-						bind:value={accountId}
-						onchange={() => onTemplateAccountChange()}
+						options={walletOptions}
+						bind:value={walletId}
+						onchange={() => onTemplateWalletChange()}
 					/>
 				</label>
 				<label class="block">
 					<span class="field-label">{$_('transactions.field.to')}</span>
-					<Select options={accountOptions} bind:value={toAccountId} />
+					<Select options={walletOptions} bind:value={toWalletId} />
 				</label>
 			{:else}
 				<label class="block">
-					<span class="field-label">{$_('transactions.field.account')}</span>
+					<span class="field-label">{$_('transactions.field.wallet')}</span>
 					<Select
-						options={accountOptions}
-						bind:value={accountId}
-						onchange={() => onTemplateAccountChange()}
+						options={walletOptions}
+						bind:value={walletId}
+						onchange={() => onTemplateWalletChange()}
 					/>
 				</label>
 				<label class="block">
@@ -578,8 +578,8 @@
 					/>
 				</label>
 				<label class="block">
-					<span class="field-label">{$_('transactions.field.merchant')}</span>
-					<Select options={merchantOptions} bind:value={merchantId} />
+					<span class="field-label">{$_('transactions.field.shop')}</span>
+					<Select options={merchantOptions} bind:value={shopId} />
 				</label>
 				{#if scopedTags.length > 0}
 					<div class="space-y-1">

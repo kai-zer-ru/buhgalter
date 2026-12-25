@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-	debitAccounts,
+	debitWallets,
 	isCreditCardFullyPaid,
 	maxCreditCardPaymentKopecks,
-	resolvePaymentAccountId,
+	resolvePaymentWalletId,
 	creditCardExpenseWarning,
-	type Account
+	type Wallet
 } from './credit-card';
 
-function acc(partial: Partial<Account> & Pick<Account, 'id' | 'type'>): Account {
+function acc(partial: Partial<Wallet> & Pick<Wallet, 'id' | 'type'>): Wallet {
 	return {
 		id: partial.id,
 		name: partial.name ?? partial.id,
@@ -26,28 +26,28 @@ function acc(partial: Partial<Account> & Pick<Account, 'id' | 'type'>): Account 
 }
 
 describe('credit-card helpers', () => {
-	it('resolvePaymentAccountId prefers linked debit account', () => {
+	it('resolvePaymentWalletId prefers linked debit wallet', () => {
 		const card = acc({
 			id: 'cc',
 			type: 'credit_card',
-			payment_account_id: 'debit-2'
+			payment_wallet_id: 'debit-2'
 		});
-		const accounts = [
+		const wallets = [
 			acc({ id: 'debit-1', type: 'cash', is_primary: true }),
 			acc({ id: 'debit-2', type: 'bank' }),
 			card
 		];
-		expect(resolvePaymentAccountId(card, accounts)).toBe('debit-2');
+		expect(resolvePaymentWalletId(card, wallets)).toBe('debit-2');
 	});
 
-	it('resolvePaymentAccountId falls back to primary non-credit account', () => {
+	it('resolvePaymentWalletId falls back to primary non-credit wallet', () => {
 		const card = acc({ id: 'cc', type: 'credit_card' });
-		const accounts = [
+		const wallets = [
 			acc({ id: 'cc-primary', type: 'credit_card', is_primary: true }),
 			acc({ id: 'debit', type: 'bank' }),
 			card
 		];
-		expect(resolvePaymentAccountId(card, accounts)).toBe('debit');
+		expect(resolvePaymentWalletId(card, wallets)).toBe('debit');
 	});
 
 	it('maxCreditCardPaymentKopecks uses limit minus balance', () => {
@@ -60,9 +60,9 @@ describe('credit-card helpers', () => {
 		expect(maxCreditCardPaymentKopecks(card)).toBe(5_000_000);
 	});
 
-	it('debitAccounts excludes credit cards', () => {
-		const accounts = [acc({ id: 'cash', type: 'cash' }), acc({ id: 'cc', type: 'credit_card' })];
-		expect(debitAccounts(accounts).map((a) => a.id)).toEqual(['cash']);
+	it('debitWallets excludes credit cards', () => {
+		const wallets = [acc({ id: 'cash', type: 'cash' }), acc({ id: 'cc', type: 'credit_card' })];
+		expect(debitWallets(wallets).map((a) => a.id)).toEqual(['cash']);
 	});
 
 	it('creditCardExpenseWarning when expense exceeds balance', () => {

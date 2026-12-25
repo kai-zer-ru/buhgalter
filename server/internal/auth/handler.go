@@ -1,14 +1,13 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	"github.com/kai-zer-ru/buhgalter/internal/features"
@@ -29,7 +28,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-type loginResponse struct {
+type LoginResponse struct {
 	Token string `json:"token"`
 	User  User   `json:"user"`
 }
@@ -45,7 +44,7 @@ type registerResponse struct {
 	User User `json:"user"`
 }
 
-type verifyResponse struct {
+type VerifyResponse struct {
 	Valid bool `json:"valid"`
 }
 
@@ -57,24 +56,23 @@ func (h *Handler) RequestPasswordReset(w http.ResponseWriter, r *http.Request) {
 	ip := ClientIP(r)
 	if h.PasswordResetLimiter != nil && !h.PasswordResetLimiter.Allow(ip) {
 		w.Header().Set("Retry-After", "60")
-		apperror.WriteR(w, r, http.StatusTooManyRequests, apperror.RateLimited)
+		app_error.WriteR(w, r, http.StatusTooManyRequests, app_error.RateLimited)
 		return
 	}
 
 	var req requestPasswordResetRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	login := strings.TrimSpace(req.Login)
 	if login == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_PASSWORD_REQUIRED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_PASSWORD_REQUIRED")
 		return
 	}
 
 	if err := RequestPasswordReset(r.Context(), h.Store.DB(), login); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -86,33 +84,32 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	ip := ClientIP(r)
 	if !h.LoginLimiter.Allow(ip) {
 		w.Header().Set("Retry-After", "60")
-		apperror.WriteR(w, r, http.StatusTooManyRequests, apperror.RateLimited)
+		app_error.WriteR(w, r, http.StatusTooManyRequests, app_error.RateLimited)
 		return
 	}
 
 	var req loginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	login := strings.TrimSpace(req.Login)
 	if login == "" || req.Password == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_PASSWORD_REQUIRED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_PASSWORD_REQUIRED")
 		return
 	}
 
 	user, hash, err := LoadUserByLogin(r.Context(), h.Store.DB(), login)
 	if err != nil {
 		h.logFailedLogin(ip, login)
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.InvalidCredentials)
+		app_error.WriteR(w, r, http.StatusUnauthorized, app_error.InvalidCredentials)
 		return
 	}
 
 	ok, err := VerifyPassword(hash, req.Password)
 	if err != nil || !ok {
 		h.logFailedLogin(ip, login)
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.InvalidCredentials)
+		app_error.WriteR(w, r, http.StatusUnauthorized, app_error.InvalidCredentials)
 		return
 	}
 
@@ -123,14 +120,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	token, err := CreateSession(r.Context(), h.Store.DB(), user.ID, ip, r.UserAgent())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	SetSessionCookie(w, r, token)
 	_ = h.Audit.Log("auth.login.success", user.ID, user.Login, ip, nil)
 
-	writeJSON(w, http.StatusOK, loginResponse{Token: token, User: *user})
+	app_error.WriteJSON(w, http.StatusOK, LoginResponse{Token: token, User: *user})
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
@@ -147,17 +144,16 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	enabled, err := features.IsEnabled(r.Context(), h.Store.DB(), features.Registration)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if !enabled {
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.RegistrationDisabled)
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.RegistrationDisabled)
 		return
 	}
 
 	var req registerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
@@ -167,53 +163,53 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		displayName = login
 	}
 	if len(login) < 3 || len(login) > 32 {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_LENGTH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_LENGTH")
 		return
 	}
 	if err := ValidatePassword(req.Password, login); err != nil {
-		msgKey := apperror.PasswordTooWeak
+		msgKey := app_error.PasswordTooWeak
 		fallback := "пароль должен содержать минимум одну букву и одну цифру и не совпадать с логином"
-		if err == ErrPasswordTooShort {
-			msgKey = apperror.PasswordTooShort
+		if errors.Is(err, ErrPasswordTooShort) {
+			msgKey = app_error.PasswordTooShort
 			fallback = "пароль должен быть не короче 8 символов"
 		}
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, msgKey, fallback)
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, msgKey, fallback)
 		return
 	}
 	if req.Password != req.PasswordConfirm {
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.PasswordsMismatch, "пароли не совпадают")
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.PasswordsMismatch, "пароли не совпадают")
 		return
 	}
 
 	hash, err := HashPassword(req.Password)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	userID, err := CreateUser(r.Context(), h.Store.DB(), login, hash, displayName, false, UserStatusPending)
 	if err != nil {
 		if errors.Is(err, ErrReservedLogin) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_RESERVED")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_RESERVED")
 			return
 		}
 		if strings.Contains(err.Error(), "UNIQUE") {
-			apperror.WriteR(w, r, http.StatusConflict, apperror.ValidationError, "CONFLICT_LOGIN_TAKEN")
+			app_error.WriteR(w, r, http.StatusConflict, app_error.ValidationError, "CONFLICT_LOGIN_TAKEN")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	user, err := LoadUser(r.Context(), h.Store.DB(), userID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	_ = notify.NotifyAdminsOnUserRegistration(r.Context(), h.Store.DB(), user.ID, user.Login, user.DisplayName, time.Now().UTC().Format(time.RFC3339))
 
-	writeJSON(w, http.StatusCreated, registerResponse{User: *user})
+	app_error.WriteJSON(w, http.StatusCreated, registerResponse{User: *user})
 }
 
 func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
@@ -222,25 +218,18 @@ func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
 	if token != "" {
 		valid = VerifyToken(r.Context(), h.Store.DB(), token)
 	}
-	writeJSON(w, http.StatusOK, verifyResponse{Valid: valid})
+	app_error.WriteJSON(w, http.StatusOK, VerifyResponse{Valid: valid})
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	info, ok := FromContext(r.Context())
+	info, ok := Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
-	writeJSON(w, http.StatusOK, info.User)
+	app_error.WriteJSON(w, http.StatusOK, info.User)
 }
 
 func (h *Handler) logFailedLogin(ip, login string) {
 	h.Logger.Warn("login failed", "ip", ip, "login", login)
 	_ = h.Audit.Log("auth.login.failed", "", login, ip, nil)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

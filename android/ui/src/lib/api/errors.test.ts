@@ -60,7 +60,7 @@ describe('formatApiError', () => {
 	});
 
 	it('does not leak cache-miss path', () => {
-		const err = new Error('No cached data for /api/v1/transactions?page=2&limit=20');
+		const err = new Error('No cached data for /api/v2/transactions?page=2&limit=20');
 		err.name = 'OfflineCacheMissError';
 		expect(formatApiError(err)).toBe('Сервер недоступен. Сессия сохранена — попробуйте обновить.');
 	});

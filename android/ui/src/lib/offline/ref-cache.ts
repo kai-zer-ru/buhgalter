@@ -1,11 +1,11 @@
 import { writable } from 'svelte/store';
 import type {
-	Account,
-	AccountBalanceSummary,
+	Wallet,
+	WalletBalanceSummary,
 	Bank,
 	Dashboard,
 	UIMeta,
-	UIMetaAccountRef
+	UIMetaWalletRef
 } from '$lib/api/client';
 import { getServerProfile } from '$lib/platform/server-profile';
 import { getServerUrl } from '$lib/platform/server-url';
@@ -26,21 +26,21 @@ const REF_CACHE_VERSION = 'buhgalter.ref_cache.v1';
  * Online: always network (cache only for offline / connection errors).
  * Membership changed on another client (leave on web) — SWR kept the old group.
  */
-const REF_CACHE_NETWORK_FIRST = new Set(['/api/v1/households/me', '/api/v1/households/me/invites']);
+const REF_CACHE_NETWORK_FIRST = new Set(['/api/v2/family/me', '/api/v2/family/me/invites']);
 
 const REF_CACHE_SKIP = new Set([
-	'/api/v1/health',
+	'/api/v2/health',
 	// Bootstrap flag (registration_enabled) — must not serve a pre-mutation snapshot on /login.
-	'/api/v1/setup/status',
-	'/api/v1/sync/transaction-changes',
+	'/api/v2/setup/status',
+	'/api/v2/sync/transaction-changes',
 	// Live server build version — SWR stale + daily throttle re-locked the old current_version.
-	'/api/v1/version/check'
+	'/api/v2/version/check'
 ]);
 
 /** Kept across mutation clears so offline cold start can unlock (PIN/biometrics). */
-export const AUTH_ME_PATH = '/api/v1/auth/me';
+export const AUTH_ME_PATH = '/api/v2/auth/me';
 
-const UI_META_PATH = '/api/v1/ui/meta';
+const UI_META_PATH = '/api/v2/ui/meta';
 
 /**
  * Form catalogs not keyed by server URL — survives LAN/remote switch, stale IP,
@@ -50,10 +50,10 @@ const STABLE_OFFLINE_CATALOG_KEY = 'buhgalter.offline_catalogs.v1';
 
 export type StableOfflineCatalog = {
 	savedAt: number;
-	accounts?: UIMetaAccountRef[];
+	wallets?: UIMetaWalletRef[];
 	expense_categories: unknown[];
 	income_categories: unknown[];
-	merchants?: unknown[];
+	shops?: unknown[];
 	tags?: unknown[];
 	debtors?: unknown[];
 	banks?: unknown[];
@@ -100,7 +100,7 @@ export const refCacheTick = writable(0);
 export const refCacheUpdate = writable<{ path: string; seq: number } | null>(null);
 
 /**
- * Successful writes of `/api/v1/dashboard`.
+ * Successful writes of `/api/v2/dashboard`.
  * Increments even while `refCacheUpdate` is silent (warm suppress and the 8s grace).
  */
 export const dashboardSnapshotSeq = writable(0);
@@ -184,6 +184,8 @@ export function shouldPersistRefCache(path: string): boolean {
 	if (REF_CACHE_SKIP.has(pathOnly)) return false;
 	if (pathOnly.includes('/preview')) return false;
 	if (pathOnly.includes('/import/jobs/')) return false;
+	if (pathOnly.includes('/admin/backups/jobs/')) return false;
+	if (pathOnly.includes('/restore/jobs/')) return false;
 	if (pathOnly.includes('/receipts/scan-jobs/')) return false;
 	return true;
 }
@@ -192,10 +194,13 @@ export function shouldPersistRefCache(path: string): boolean {
  * Auth endpoints do not change ledger data — soft-reload after logout would 401. */
 export function shouldInvalidateRefCacheOnWrite(path: string): boolean {
 	const pathOnly = path.split('?')[0] ?? path;
-	if (pathOnly === '/api/v1/import/jobs') return false;
-	if (pathOnly === '/api/v1/receipts/scan-jobs') return false;
-	if (pathOnly === '/api/v1/category-rules/evaluate') return false;
-	if (pathOnly.startsWith('/api/v1/auth/')) return false;
+	if (pathOnly === '/api/v2/import/jobs') return false;
+	if (pathOnly === '/api/v2/admin/backups/run') return false;
+	if (pathOnly === '/api/v2/admin/backups/restore') return false;
+	if (pathOnly === '/api/v2/setup/restore') return false;
+	if (pathOnly === '/api/v2/receipts/scan-jobs') return false;
+	if (pathOnly === '/api/v2/category-rules/evaluate') return false;
+	if (pathOnly.startsWith('/api/v2/auth/')) return false;
 	return true;
 }
 
@@ -316,10 +321,10 @@ export function readStableOfflineCatalog(): StableOfflineCatalog | null {
 }
 
 export function persistStableOfflineCatalog(meta: {
-	accounts?: UIMetaAccountRef[];
+	wallets?: UIMetaWalletRef[];
 	expense_categories: unknown[];
 	income_categories: unknown[];
-	merchants?: unknown[];
+	shops?: unknown[];
 	tags?: unknown[];
 	debtors?: unknown[];
 	banks?: unknown[];
@@ -329,10 +334,10 @@ export function persistStableOfflineCatalog(meta: {
 	const prev = stableCatalogMemory ?? readStableOfflineCatalog();
 	const snapshot: StableOfflineCatalog = {
 		savedAt: Date.now(),
-		accounts: meta.accounts,
+		wallets: meta.wallets,
 		expense_categories: meta.expense_categories,
 		income_categories: meta.income_categories,
-		merchants: meta.merchants,
+		shops: meta.shops,
 		tags: meta.tags,
 		debtors: meta.debtors,
 		banks: meta.banks,
@@ -349,15 +354,15 @@ export function persistStableOfflineCatalog(meta: {
 }
 
 export function persistCurrenciesCatalog(rows: CurrencyInfo[]): void {
-	writeRefCache('/api/v1/currencies', rows);
+	writeRefCache('/api/v2/currencies', rows);
 	setCurrencyCatalog(rows);
 	const prev = readStableOfflineCatalog();
 	if (!prev) return;
 	persistStableOfflineCatalog({
-		accounts: prev.accounts,
+		wallets: prev.wallets,
 		expense_categories: prev.expense_categories,
 		income_categories: prev.income_categories,
-		merchants: prev.merchants,
+		shops: prev.shops,
 		tags: prev.tags,
 		debtors: prev.debtors,
 		banks: prev.banks,
@@ -388,7 +393,7 @@ export function reconcileOfflineCatalogsOnUnlock(): void {
 	if (stable) {
 		seedDictionariesFromUIMeta(stable);
 		if (Array.isArray(stable.currencies) && stable.currencies.length) {
-			writeRefCache('/api/v1/currencies', stable.currencies);
+			writeRefCache('/api/v2/currencies', stable.currencies);
 			setCurrencyCatalog(stable.currencies as CurrencyInfo[]);
 		}
 	}
@@ -432,7 +437,7 @@ export function writeRefCache<T>(path: string, value: T): boolean {
 			dashboardSnapshotSeq.update((n) => n + 1);
 		}
 		if (isDashboardRefPath(path) && isDashboardShape(value)) {
-			patchAccountListCachesFromDashboard(value as Dashboard);
+			patchWalletListCachesFromDashboard(value as Dashboard);
 		}
 		return true;
 	} catch {
@@ -591,11 +596,11 @@ function scheduleRevalidate<T>(path: string, fetcher: () => Promise<T>): void {
 	revalidateTimers.set(path, timer);
 }
 
-function dashboardCacheMissingAccountCurrency(value: unknown): boolean {
+function dashboardCacheMissingWalletCurrency(value: unknown): boolean {
 	if (!isDashboardShape(value)) return false;
-	const accounts = (value as Dashboard).accounts;
-	if (!accounts?.length) return false;
-	return accounts.some((acc) => !acc.currency);
+	const wallets = (value as Dashboard).wallets;
+	if (!wallets?.length) return false;
+	return wallets.some((acc) => !acc.currency);
 }
 
 export async function fetchWithRefCache<T>(path: string, fetcher: () => Promise<T>): Promise<T> {
@@ -637,7 +642,7 @@ export async function fetchWithRefCache<T>(path: string, fetcher: () => Promise<
 	}
 
 	const cached = readRefCache<T>(path);
-	if (cached !== null && !dashboardCacheMissingAccountCurrency(cached)) {
+	if (cached !== null && !dashboardCacheMissingWalletCurrency(cached)) {
 		debugLogInfo('cache', `SWR cache hit ${path}`);
 		scheduleRevalidate(path, fetcher);
 		return cached;
@@ -710,7 +715,7 @@ export function clearRefCache(opts?: { preserveAuthMe?: boolean }): void {
 			readRefCache<UIMeta>(UI_META_PATH) ??
 			readStableOfflineCatalog() ??
 			readRefCacheFromAnyStoredOrigin<UIMeta>(UI_META_PATH);
-		if (meta) seedAccountsFromUIMetaIfEmpty(meta);
+		if (meta) seedWalletsFromUIMetaIfEmpty(meta);
 	} else {
 		clearStableOfflineCatalog();
 	}
@@ -757,11 +762,11 @@ export function flushRefCacheDiskForTests(): void {
 
 export function categoriesRefPath(type?: 'income' | 'expense'): string {
 	const q = type ? `?type=${type}` : '';
-	return `/api/v1/categories${q}`;
+	return `/api/v2/categories${q}`;
 }
 
 export function subcategoriesRefPath(categoryId: string): string {
-	return `/api/v1/categories/${categoryId}/subcategories`;
+	return `/api/v2/categories/${categoryId}/subcategories`;
 }
 
 /** ui/meta and list GETs share the same rows — overwrite local dictionaries (never wipe on write). */
@@ -778,27 +783,27 @@ export function seedCategoriesFromUIMeta(meta: {
 export function seedDictionariesFromUIMeta(meta: {
 	expense_categories: unknown[];
 	income_categories: unknown[];
-	accounts?: UIMetaAccountRef[];
+	wallets?: UIMetaWalletRef[];
 	banks?: unknown[];
-	merchants?: unknown[];
+	shops?: unknown[];
 	tags?: unknown[];
 	transaction_templates?: unknown[];
 	debtors?: unknown[];
 	currencies?: unknown[];
 }): void {
 	seedCategoriesFromUIMeta(meta);
-	if (meta.banks !== undefined) writeRefCache('/api/v1/banks', meta.banks);
-	if (meta.merchants !== undefined) writeRefCache('/api/v1/merchants', meta.merchants);
-	if (meta.tags !== undefined) writeRefCache('/api/v1/tags', meta.tags);
+	if (meta.banks !== undefined) writeRefCache('/api/v2/banks', meta.banks);
+	if (meta.shops !== undefined) writeRefCache('/api/v2/shops', meta.shops);
+	if (meta.tags !== undefined) writeRefCache('/api/v2/tags', meta.tags);
 	if (meta.transaction_templates !== undefined) {
-		writeRefCache('/api/v1/transaction-templates', meta.transaction_templates);
+		writeRefCache('/api/v2/transaction-templates', meta.transaction_templates);
 	}
-	if (meta.debtors !== undefined) writeRefCache('/api/v1/debtors', meta.debtors);
+	if (meta.debtors !== undefined) writeRefCache('/api/v2/debtors', meta.debtors);
 	if (meta.currencies !== undefined) {
-		writeRefCache('/api/v1/currencies', meta.currencies);
+		writeRefCache('/api/v2/currencies', meta.currencies);
 		setCurrencyCatalog(meta.currencies as CurrencyInfo[]);
 	}
-	seedAccountsFromUIMetaIfEmpty(meta);
+	seedWalletsFromUIMetaIfEmpty(meta);
 	persistStableOfflineCatalog(meta);
 }
 
@@ -841,12 +846,12 @@ function readCategoriesFromStableCatalog<T>(type?: 'income' | 'expense'): T[] | 
 	return [...stable.expense_categories, ...stable.income_categories] as T[];
 }
 
-export function accountsRefPath(status?: 'active' | 'archived' | 'deleted'): string {
+export function walletsRefPath(status?: 'active' | 'archived' | 'deleted'): string {
 	const q = status ? `?status=${status}` : '';
-	return `/api/v1/accounts${q}`;
+	return `/api/v2/wallets${q}`;
 }
 
-function accountFromBalanceSummary(summary: AccountBalanceSummary): Account {
+function walletFromBalanceSummary(summary: WalletBalanceSummary): Wallet {
 	return {
 		id: summary.id,
 		name: summary.name,
@@ -858,13 +863,13 @@ function accountFromBalanceSummary(summary: AccountBalanceSummary): Account {
 		balance_display: summary.balance_display,
 		credit_limit: summary.credit_limit ?? null,
 		credit_limit_display: summary.credit_limit_display ?? null,
-		payment_account_id: null,
+		payment_wallet_id: null,
 		auto_topup_enabled: summary.auto_topup_enabled ?? false,
 		auto_topup_threshold: summary.auto_topup_threshold ?? null,
 		auto_topup_threshold_display: summary.auto_topup_threshold_display ?? null,
 		auto_topup_target: summary.auto_topup_target ?? null,
 		auto_topup_target_display: summary.auto_topup_target_display ?? null,
-		auto_topup_source_account_id: summary.auto_topup_source_account_id ?? null,
+		auto_topup_source_wallet_id: summary.auto_topup_source_wallet_id ?? null,
 		status: 'active',
 		is_primary: summary.is_primary,
 		currency: summary.currency,
@@ -874,15 +879,15 @@ function accountFromBalanceSummary(summary: AccountBalanceSummary): Account {
 	};
 }
 
-function accountFromUIMetaRef(
-	ref: UIMetaAccountRef,
+function walletFromUIMetaRef(
+	ref: UIMetaWalletRef,
 	banks: readonly Bank[],
-	summary?: AccountBalanceSummary
-): Account {
+	summary?: WalletBalanceSummary
+): Wallet {
 	const bank = ref.bank_id ? banks.find((b) => b.id === ref.bank_id) : undefined;
 	if (summary) {
 		return {
-			...accountFromBalanceSummary(summary),
+			...walletFromBalanceSummary(summary),
 			name: ref.name,
 			type: ref.type,
 			bank_id: ref.bank_id ?? null,
@@ -903,13 +908,13 @@ function accountFromUIMetaRef(
 		balance_display: '0.00',
 		credit_limit: null,
 		credit_limit_display: null,
-		payment_account_id: null,
+		payment_wallet_id: null,
 		auto_topup_enabled: false,
 		auto_topup_threshold: null,
 		auto_topup_threshold_display: null,
 		auto_topup_target: null,
 		auto_topup_target_display: null,
-		auto_topup_source_account_id: null,
+		auto_topup_source_wallet_id: null,
 		status: ref.status,
 		is_primary: false,
 		scope: ref.scope,
@@ -919,160 +924,160 @@ function accountFromUIMetaRef(
 }
 
 /**
- * Fill empty `/accounts` list keys from ui/meta (never overwrite a full GET snapshot).
+ * Fill empty `/wallets` list keys from ui/meta (never overwrite a full GET snapshot).
  * Called after mutation-clear and when seeding dictionaries so the expense form
- * still has account ids offline.
+ * still has wallet ids offline.
  */
-export function seedAccountsFromUIMetaIfEmpty(meta: {
-	accounts?: UIMetaAccountRef[];
+export function seedWalletsFromUIMetaIfEmpty(meta: {
+	wallets?: UIMetaWalletRef[];
 	banks?: Bank[] | unknown[];
 }): void {
-	const refs = meta.accounts;
+	const refs = meta.wallets;
 	if (!refs?.length) return;
 	const banks = Array.isArray(meta.banks) ? (meta.banks as Bank[]) : [];
-	const dash = readRefCache<Dashboard>('/api/v1/dashboard');
-	const summaryById = new Map((dash?.accounts ?? []).map((row) => [row.id, row]));
-	const mapped = enrichAccountsWithCachedBalances(
-		refs.map((ref) => accountFromUIMetaRef(ref, banks, summaryById.get(ref.id)))
+	const dash = readRefCache<Dashboard>('/api/v2/dashboard');
+	const summaryById = new Map((dash?.wallets ?? []).map((row) => [row.id, row]));
+	const mapped = enrichWalletsWithCachedBalances(
+		refs.map((ref) => walletFromUIMetaRef(ref, banks, summaryById.get(ref.id)))
 	);
-	const allCached = readRefCache<Account[]>(accountsRefPath());
+	const allCached = readRefCache<Wallet[]>(walletsRefPath());
 	if (!isNonEmptyList(allCached)) {
-		writeRefCache(accountsRefPath(), mapped);
+		writeRefCache(walletsRefPath(), mapped);
 	}
 	for (const status of ['active', 'archived', 'deleted'] as const) {
-		const statusCached = readRefCache<Account[]>(accountsRefPath(status));
+		const statusCached = readRefCache<Wallet[]>(walletsRefPath(status));
 		if (isNonEmptyList(statusCached)) continue;
 		const rows = mapped.filter((row) => row.status === status);
-		if (rows.length) writeRefCache(accountsRefPath(status), rows);
+		if (rows.length) writeRefCache(walletsRefPath(status), rows);
 	}
 }
 
-/** Overlay cached dashboard balances onto account rows. */
-export function enrichAccountsWithCachedBalances(
-	accounts: Account[],
+/** Overlay cached dashboard balances onto wallet rows. */
+export function enrichWalletsWithCachedBalances(
+	wallets: Wallet[],
 	dashboard?: Dashboard | null
-): Account[] {
-	const dash = dashboard ?? readRefCache<Dashboard>('/api/v1/dashboard');
-	if (!dash?.accounts?.length) return accounts;
-	const summaryById = new Map(dash.accounts.map((row) => [row.id, row]));
-	return accounts.map((acc) => applyBalanceSummary(acc, summaryById.get(acc.id)));
+): Wallet[] {
+	const dash = dashboard ?? readRefCache<Dashboard>('/api/v2/dashboard');
+	if (!dash?.wallets?.length) return wallets;
+	const summaryById = new Map(dash.wallets.map((row) => [row.id, row]));
+	return wallets.map((acc) => applyBalanceSummary(acc, summaryById.get(acc.id)));
 }
 
-function mergeDashboardAccountsIntoList(
-	rows: Account[],
+function mergeDashboardWalletsIntoList(
+	rows: Wallet[],
 	dashboard: Dashboard,
 	path: string
-): Account[] {
-	const enriched = enrichAccountsWithCachedBalances(rows, dashboard);
+): Wallet[] {
+	const enriched = enrichWalletsWithCachedBalances(rows, dashboard);
 	if (path.includes('status=archived') || path.includes('status=deleted')) return enriched;
 	const have = new Set(enriched.map((acc) => acc.id));
-	const extra = dashboard.accounts
+	const extra = dashboard.wallets
 		.filter((row) => !have.has(row.id))
-		.map((row) => accountFromBalanceSummary(row));
+		.map((row) => walletFromBalanceSummary(row));
 	return extra.length ? [...enriched, ...extra] : enriched;
 }
 
-/** @deprecated Use enrichAccountsWithCachedBalances */
-export const mergeAccountsWithDashboard = enrichAccountsWithCachedBalances;
+/** @deprecated Use enrichWalletsWithCachedBalances */
+export const mergeWalletsWithDashboard = enrichWalletsWithCachedBalances;
 
-export function enrichAccountWithCachedBalances(
-	account: Account,
+export function enrichWalletWithCachedBalances(
+	wallet: Wallet,
 	dashboard?: Dashboard | null
-): Account {
-	const dash = dashboard ?? readRefCache<Dashboard>('/api/v1/dashboard');
-	const summary = dash?.accounts.find((row) => row.id === account.id);
-	return summary ? applyBalanceSummary(account, summary) : account;
+): Wallet {
+	const dash = dashboard ?? readRefCache<Dashboard>('/api/v2/dashboard');
+	const summary = dash?.wallets.find((row) => row.id === wallet.id);
+	return summary ? applyBalanceSummary(wallet, summary) : wallet;
 }
 
-function applyBalanceSummary(account: Account, summary?: AccountBalanceSummary): Account {
-	if (!summary) return account;
+function applyBalanceSummary(wallet: Wallet, summary?: WalletBalanceSummary): Wallet {
+	if (!summary) return wallet;
 	return {
-		...account,
+		...wallet,
 		balance: summary.balance,
 		balance_display: summary.balance_display,
-		is_primary: summary.is_primary ?? account.is_primary,
-		credit_limit: summary.credit_limit ?? account.credit_limit,
-		credit_limit_display: summary.credit_limit_display ?? account.credit_limit_display,
-		auto_topup_enabled: summary.auto_topup_enabled ?? account.auto_topup_enabled,
-		auto_topup_threshold: summary.auto_topup_threshold ?? account.auto_topup_threshold,
+		is_primary: summary.is_primary ?? wallet.is_primary,
+		credit_limit: summary.credit_limit ?? wallet.credit_limit,
+		credit_limit_display: summary.credit_limit_display ?? wallet.credit_limit_display,
+		auto_topup_enabled: summary.auto_topup_enabled ?? wallet.auto_topup_enabled,
+		auto_topup_threshold: summary.auto_topup_threshold ?? wallet.auto_topup_threshold,
 		auto_topup_threshold_display:
-			summary.auto_topup_threshold_display ?? account.auto_topup_threshold_display,
-		auto_topup_target: summary.auto_topup_target ?? account.auto_topup_target,
+			summary.auto_topup_threshold_display ?? wallet.auto_topup_threshold_display,
+		auto_topup_target: summary.auto_topup_target ?? wallet.auto_topup_target,
 		auto_topup_target_display:
-			summary.auto_topup_target_display ?? account.auto_topup_target_display,
-		auto_topup_source_account_id:
-			summary.auto_topup_source_account_id ?? account.auto_topup_source_account_id,
-		currency: summary.currency ?? account.currency
+			summary.auto_topup_target_display ?? wallet.auto_topup_target_display,
+		auto_topup_source_wallet_id:
+			summary.auto_topup_source_wallet_id ?? wallet.auto_topup_source_wallet_id,
+		currency: summary.currency ?? wallet.currency
 	};
 }
 
-/** Keep preserved `/accounts*` list caches in sync when dashboard is refreshed. */
-export function patchAccountListCachesFromDashboard(dashboard: Dashboard): void {
-	if (!dashboard.accounts?.length) return;
+/** Keep preserved `/wallets*` list caches in sync when dashboard is refreshed. */
+export function patchWalletListCachesFromDashboard(dashboard: Dashboard): void {
+	if (!dashboard.wallets?.length) return;
 	const paths = [
-		'/api/v1/accounts',
-		'/api/v1/accounts?status=active',
-		'/api/v1/accounts?status=archived',
-		'/api/v1/accounts?status=deleted'
+		'/api/v2/wallets',
+		'/api/v2/wallets?status=active',
+		'/api/v2/wallets?status=archived',
+		'/api/v2/wallets?status=deleted'
 	] as const;
 	for (const path of paths) {
-		const rows = readRefCache<Account[]>(path);
+		const rows = readRefCache<Wallet[]>(path);
 		if (!isNonEmptyList(rows)) continue;
-		writeRefCache(path, mergeDashboardAccountsIntoList(rows, dashboard, path));
+		writeRefCache(path, mergeDashboardWalletsIntoList(rows, dashboard, path));
 	}
-	for (const summary of dashboard.accounts) {
-		const acc = readRefCache<Account>(`/api/v1/accounts/${summary.id}`);
+	for (const summary of dashboard.wallets) {
+		const acc = readRefCache<Wallet>(`/api/v2/wallets/${summary.id}`);
 		if (acc) {
-			writeRefCache(`/api/v1/accounts/${summary.id}`, applyBalanceSummary(acc, summary));
+			writeRefCache(`/api/v2/wallets/${summary.id}`, applyBalanceSummary(acc, summary));
 		}
-		writeRefCache(`/api/v1/accounts/${summary.id}/balance`, summary);
+		writeRefCache(`/api/v2/wallets/${summary.id}/balance`, summary);
 	}
 }
 
-/** Offline fallback when GET /accounts was cleared but ui/meta or dashboard remain. */
-export function readAccountsFromOfflineCache(
+/** Offline fallback when GET /wallets was cleared but ui/meta or dashboard remain. */
+export function readWalletsFromOfflineCache(
 	status?: 'active' | 'archived' | 'deleted'
-): Account[] | null {
-	const path = accountsRefPath(status);
-	const direct = readRefCache<Account[]>(path);
-	if (isNonEmptyList(direct)) return enrichAccountsWithCachedBalances(direct);
+): Wallet[] | null {
+	const path = walletsRefPath(status);
+	const direct = readRefCache<Wallet[]>(path);
+	if (isNonEmptyList(direct)) return enrichWalletsWithCachedBalances(direct);
 
-	const all = readRefCache<Account[]>('/api/v1/accounts');
+	const all = readRefCache<Wallet[]>('/api/v2/wallets');
 	if (isNonEmptyList(all)) {
 		const filtered = status ? all.filter((row) => row.status === status) : all;
-		if (isNonEmptyList(filtered)) return enrichAccountsWithCachedBalances(filtered);
+		if (isNonEmptyList(filtered)) return enrichWalletsWithCachedBalances(filtered);
 	}
 
 	if (!status || status === 'active') {
-		const dash = readRefCache<Dashboard>('/api/v1/dashboard');
-		if (isNonEmptyList(dash?.accounts)) {
-			return dash.accounts.map((row) => accountFromBalanceSummary(row));
+		const dash = readRefCache<Dashboard>('/api/v2/dashboard');
+		if (isNonEmptyList(dash?.wallets)) {
+			return dash.wallets.map((row) => walletFromBalanceSummary(row));
 		}
 	}
 
 	const meta = readRefCache<UIMeta>(UI_META_PATH);
-	if (!meta?.accounts?.length) {
+	if (!meta?.wallets?.length) {
 		const stable = readStableOfflineCatalog();
-		if (stable?.accounts?.length) {
+		if (stable?.wallets?.length) {
 			const banks = Array.isArray(stable.banks) ? (stable.banks as Bank[]) : [];
-			const dash = readRefCache<Dashboard>('/api/v1/dashboard');
-			const summaryById = new Map((dash?.accounts ?? []).map((row) => [row.id, row]));
-			let refs = stable.accounts;
+			const dash = readRefCache<Dashboard>('/api/v2/dashboard');
+			const summaryById = new Map((dash?.wallets ?? []).map((row) => [row.id, row]));
+			let refs = stable.wallets;
 			if (status) refs = refs.filter((row) => row.status === status);
 			if (refs.length) {
-				return enrichAccountsWithCachedBalances(
-					refs.map((ref) => accountFromUIMetaRef(ref, banks, summaryById.get(ref.id)))
+				return enrichWalletsWithCachedBalances(
+					refs.map((ref) => walletFromUIMetaRef(ref, banks, summaryById.get(ref.id)))
 				);
 			}
 		}
 		return null;
 	}
-	const dash = readRefCache<Dashboard>('/api/v1/dashboard');
-	const summaryById = new Map((dash?.accounts ?? []).map((row) => [row.id, row]));
-	let refs = meta.accounts;
+	const dash = readRefCache<Dashboard>('/api/v2/dashboard');
+	const summaryById = new Map((dash?.wallets ?? []).map((row) => [row.id, row]));
+	let refs = meta.wallets;
 	if (status) refs = refs.filter((row) => row.status === status);
 	if (!refs.length) return null;
-	return enrichAccountsWithCachedBalances(
-		refs.map((ref) => accountFromUIMetaRef(ref, meta.banks, summaryById.get(ref.id)))
+	return enrichWalletsWithCachedBalances(
+		refs.map((ref) => walletFromUIMetaRef(ref, meta.banks, summaryById.get(ref.id)))
 	);
 }

@@ -43,11 +43,11 @@
     <string name="widget_upcoming_description">Upcoming payments and due dates</string>
     <string name="widget_upcoming_empty">Nothing upcoming</string>
 
-    <string name="widget_account_title">Account</string>
-    <string name="widget_account_description">Selected account balance</string>
-    <string name="widget_account_pick">Pick an account</string>
-    <string name="widget_account_configure_hint">Choose an account for the widget</string>
-    <string name="widget_account_configure_empty">No accounts. Open the app and sync data.</string>
+    <string name="widget_wallet_title">Wallet</string>
+    <string name="widget_wallet_description">Selected wallet balance</string>
+    <string name="widget_wallet_pick">Pick a wallet</string>
+    <string name="widget_wallet_configure_hint">Choose a wallet for the widget</string>
+    <string name="widget_wallet_configure_empty">No wallets. Open the app and sync data.</string>
 
     <string name="clone_blocked_title">Cloning is disabled</string>
     <string name="clone_blocked_message">The developer has disabled cloning of this app.\n\nSee the documentation for details.</string>

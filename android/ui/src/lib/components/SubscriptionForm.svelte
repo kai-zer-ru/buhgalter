@@ -5,8 +5,8 @@
 	import { tr } from '$lib/i18n';
 	import {
 		getTransaction,
-		listAccounts,
-		type Account,
+		listWallets,
+		type Wallet,
 		type Subscription,
 		type SubscriptionPeriod
 	} from '$lib/api/client';
@@ -18,9 +18,9 @@
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import Select from '$lib/components/Select.svelte';
 	import { todayDateLocal, fromDatetimeLocalValue, toDatetimeLocalValue } from '$lib/dates';
-	import { defaultAccountId } from '$lib/accounts';
+	import { defaultWalletId } from '$lib/wallets';
 	import { formatMoneyForInput, toAPIAmount } from '$lib/money';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions } from '$lib/select-options';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
 	import {
@@ -46,13 +46,13 @@
 		onsaved
 	}: Props = $props();
 
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let name = $state('');
 	let amount = $state('');
 	let description = $state('');
 	let icon = $state('subscription');
 	let websiteUrl = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let period = $state<SubscriptionPeriod>('month');
 	let weekday = $state('1');
 	let dayOfMonth = $state('1');
@@ -67,7 +67,7 @@
 
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const isEdit = $derived(Boolean(subscription?.id));
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const pageTitle = $derived.by(() => {
 		void $locale;
 		return isEdit ? tr('common.edit') : tr('subscriptions.add');
@@ -133,8 +133,8 @@
 		const current = subscription;
 		const txId = fromTxId;
 		try {
-			const list = await listAccounts('active');
-			accounts = list;
+			const list = await listWallets('active');
+			wallets = list;
 
 			if (current) {
 				name = current.name;
@@ -142,7 +142,7 @@
 				description = current.description ?? '';
 				icon = current.icon || 'subscription';
 				websiteUrl = current.website_url ?? '';
-				accountId = current.account_id;
+				walletId = current.wallet_id;
 				period = current.period;
 				weekday = String(current.weekday ?? 1);
 				dayOfMonth = String(current.day_of_month ?? 1);
@@ -159,7 +159,7 @@
 				description = '';
 				icon = 'subscription';
 				websiteUrl = '';
-				accountId = defaultAccountId(list);
+				walletId = defaultWalletId(list);
 				period = 'month';
 				weekday = '1';
 				dayOfMonth = '1';
@@ -188,7 +188,7 @@
 			name = (tx.description ?? tx.category_name ?? '').trim() || tr('subscriptions.title');
 			amount = formatMoneyForInput(tx.amount_display);
 			description = tx.description ?? '';
-			accountId = tx.account_id;
+			walletId = tx.wallet_id;
 			const local = toDatetimeLocalValue(tx.transaction_date, tz);
 			startDate = (local.split('T')[0] ?? todayDateLocal(tz).slice(0, 10)) as string;
 			syncDayOfMonthFromStartDate(period, startDate);
@@ -211,7 +211,7 @@
 				description: description.trim() || undefined,
 				icon: icon.trim() || undefined,
 				website_url: websiteUrl.trim() || undefined,
-				account_id: accountId,
+				wallet_id: walletId,
 				period,
 				weekday: period === 'week' || period === 'two_weeks' ? Number(weekday) : undefined,
 				day_of_month: usesDayOfMonth(period)
@@ -306,9 +306,9 @@
 				/>
 			</div>
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={accountId}
-				options={accountOptions}
+				label={$_('transactions.field.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
 				usePortal
 			/>
 			<div>

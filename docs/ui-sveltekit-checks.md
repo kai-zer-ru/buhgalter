@@ -38,11 +38,11 @@ await goto(resolveAppPath(`/transactions?${qs}`));
 await leaveForm(returnTo); // обычные формы; мастер кредита — gotoReplace
 ```
 
-Литералы без динамики — обычный `resolve('/accounts')`.
+Литералы без динамики — обычный `resolve('/wallets')`.
 
 ### Web (`web/`)
 
-Динамические сегменты и `returnTo` — `as Pathname` (или один литерал), как в `BackLink` / `accounts/new`:
+Динамические сегменты и `returnTo` — `as Pathname` (или один литерал), как в `BackLink` / `wallets/new`:
 
 ```ts
 await goto(resolve(returnTo as Pathname));
@@ -93,7 +93,7 @@ vi.mock('svelte/store', async (importOriginal) => {
 
 ## Svelte 5: `$derived` / `$state`
 
-Не ссылаться в `$derived` на переменную, объявленную ниже в том же `<script>` — ошибка «used before its declaration» (как `accounts` на `/accounts`).
+Не ссылаться в `$derived` на переменную, объявленную ниже в том же `<script>` — ошибка «used before its declaration» (как `wallets` на `/wallets`).
 
 Порядок: сначала `$state` / `$derived.by`, затем производные `$derived`, которые их читают.
 

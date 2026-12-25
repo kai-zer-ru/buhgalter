@@ -11,15 +11,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/accountbalance"
-	"github.com/kai-zer-ru/buhgalter/internal/balancehooks"
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_hooks"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/recurring"
 	"github.com/kai-zer-ru/buhgalter/internal/schedule"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 type Subscription struct {
@@ -32,8 +32,8 @@ type Subscription struct {
 	WebsiteURL      *string  `json:"website_url"`
 	Amount          int64    `json:"amount"`
 	AmountDisplay   string   `json:"amount_display"`
-	AccountID       string   `json:"account_id"`
-	AccountName     string   `json:"account_name"`
+	WalletID        string   `json:"wallet_id"`
+	WalletName      string   `json:"wallet_name"`
 	SubcategoryID   *string  `json:"subcategory_id"`
 	SubcategoryName *string  `json:"subcategory_name"`
 	SubcategoryIcon *string  `json:"subcategory_icon"`
@@ -56,7 +56,7 @@ type Input struct {
 	Icon           *string
 	WebsiteURL     *string
 	Amount         int64
-	AccountID      string
+	WalletID       string
 	Period         string
 	Weekday        *int64
 	DayOfMonth     *int64
@@ -85,8 +85,8 @@ type SummaryByCurrency struct {
 
 type CandidateTransaction struct {
 	ID              string   `json:"id"`
-	AccountID       string   `json:"account_id"`
-	AccountName     string   `json:"account_name"`
+	WalletID        string   `json:"wallet_id"`
+	WalletName      string   `json:"wallet_name"`
 	Amount          int64    `json:"amount"`
 	AmountDisplay   string   `json:"amount_display"`
 	Description     *string  `json:"description"`
@@ -121,12 +121,11 @@ var (
 	ErrInvalidWeekday    = schedule.ErrInvalidWeekday
 	ErrInvalidDay        = schedule.ErrInvalidDay
 	ErrInvalidTime       = schedule.ErrInvalidTime
-	ErrInvalidAccount    = errors.New("invalid account")
-	ErrAccountArchived   = errors.New("account archived")
+	ErrInvalidWallet     = errors.New("invalid wallet")
+	ErrWalletArchived    = errors.New("wallet archived")
 	ErrInvalidURL        = errors.New("invalid website url")
 	ErrInvalidType       = errors.New("invalid type")
 	ErrRecurringNotFound = errors.New("recurring operation not found")
-	ErrAttachForbidden   = errors.New("transaction cannot be attached")
 )
 
 func queries(db sqlcdb.DBTX) *sqlcdb.Queries { return sqlcdb.New(db) }
@@ -143,12 +142,12 @@ func fromRow(row sqlcdb.ListSubscriptionsByUserRow) Subscription {
 	return Subscription{
 		ID: row.ID, OwnerUserID: row.UserID, Name: row.Name, Description: row.Description, Icon: row.Icon, WebsiteURL: row.WebsiteUrl,
 		Amount: row.Amount, AmountDisplay: money.FormatRubles(row.Amount),
-		AccountID: row.AccountID, AccountName: row.AccountName,
+		WalletID: row.WalletID, WalletName: row.WalletName,
 		SubcategoryID: row.SubcategoryID, SubcategoryName: row.SubcategoryName, SubcategoryIcon: row.SubcategoryIcon,
 		Period: row.Period, Weekday: row.Weekday, DayOfMonth: row.DayOfMonth,
 		StartDate: row.StartDate, TimeLocal: row.TimeLocal, NextRunAt: row.NextRunAt,
 		UpcomingRunAts: upcomingFromStored(row.UpcomingRunAts), LastRunAt: row.LastRunAt,
-		Active: row.Active == 1, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		Active: row.Active, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -156,12 +155,12 @@ func fromGet(row sqlcdb.GetSubscriptionByIDRow) Subscription {
 	return Subscription{
 		ID: row.ID, OwnerUserID: row.UserID, Name: row.Name, Description: row.Description, Icon: row.Icon, WebsiteURL: row.WebsiteUrl,
 		Amount: row.Amount, AmountDisplay: money.FormatRubles(row.Amount),
-		AccountID: row.AccountID, AccountName: row.AccountName,
+		WalletID: row.WalletID, WalletName: row.WalletName,
 		SubcategoryID: row.SubcategoryID, SubcategoryName: row.SubcategoryName, SubcategoryIcon: row.SubcategoryIcon,
 		Period: row.Period, Weekday: row.Weekday, DayOfMonth: row.DayOfMonth,
 		StartDate: row.StartDate, TimeLocal: row.TimeLocal, NextRunAt: row.NextRunAt,
 		UpcomingRunAts: upcomingFromStored(row.UpcomingRunAts), LastRunAt: row.LastRunAt,
-		Active: row.Active == 1, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		Active: row.Active, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -210,19 +209,19 @@ func Create(ctx context.Context, db *sql.DB, userID string, in Input) (Subscript
 	if err != nil {
 		return Subscription{}, err
 	}
-	now := timeutil.NowUTC()
+	now := time_util.NowUTC()
 	dates, encoded, err := resolveUpcoming(in, tz, now)
 	if err != nil {
 		return Subscription{}, err
 	}
 	id := uuid.NewString()
-	ts := timeutil.FormatUTC(now)
+	ts := time_util.FormatUTC(now)
 	if err := queries(db).InsertSubscription(ctx, sqlcdb.InsertSubscriptionParams{
 		ID: id, UserID: userID, Name: strings.TrimSpace(in.Name), Description: in.Description,
-		Icon: in.Icon, WebsiteUrl: in.WebsiteURL, Amount: in.Amount, AccountID: in.AccountID,
+		Icon: in.Icon, WebsiteUrl: in.WebsiteURL, Amount: in.Amount, WalletID: in.WalletID,
 		SubcategoryID: nil, Period: in.Period, Weekday: in.Weekday, DayOfMonth: in.DayOfMonth,
-		StartDate: timeutil.FormatUTC(in.StartDate), TimeLocal: in.TimeLocal,
-		NextRunAt: dates[0], UpcomingRunAts: encoded, LastRunAt: nil, Active: boolToInt(in.Active),
+		StartDate: time_util.FormatUTC(in.StartDate), TimeLocal: in.TimeLocal,
+		NextRunAt: dates[0], UpcomingRunAts: encoded, LastRunAt: nil, Active: in.Active,
 		CreatedAt: ts, UpdatedAt: ts,
 	}); err != nil {
 		return Subscription{}, err
@@ -242,14 +241,14 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in Input) (Subsc
 	if err != nil {
 		return Subscription{}, err
 	}
-	dates, encoded, err := resolveUpcoming(in, tz, timeutil.NowUTC())
+	dates, encoded, err := resolveUpcoming(in, tz, time_util.NowUTC())
 	if err != nil {
 		return Subscription{}, err
 	}
 	newName := strings.TrimSpace(in.Name)
 	subID := prev.SubcategoryID
 	if prev.SubcategoryID != nil && *prev.SubcategoryID != "" && newName != prev.Name {
-		sid, err := renameSubcategory(ctx, db, userID, id, *prev.SubcategoryID, prev.Name, newName, in.Icon)
+		sid, err := renameSubcategory(ctx, db, userID, id, *prev.SubcategoryID, newName, in.Icon)
 		if err != nil {
 			return Subscription{}, err
 		}
@@ -261,11 +260,11 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in Input) (Subsc
 	}
 	n, err := queries(db).UpdateSubscription(ctx, sqlcdb.UpdateSubscriptionParams{
 		Name: newName, Description: in.Description, Icon: in.Icon, WebsiteUrl: in.WebsiteURL,
-		Amount: in.Amount, AccountID: in.AccountID, SubcategoryID: subID,
+		Amount: in.Amount, WalletID: in.WalletID, SubcategoryID: subID,
 		Period: in.Period, Weekday: in.Weekday, DayOfMonth: in.DayOfMonth,
-		StartDate: timeutil.FormatUTC(in.StartDate), TimeLocal: in.TimeLocal,
-		NextRunAt: dates[0], UpcomingRunAts: encoded, Active: boolToInt(in.Active),
-		UpdatedAt: timeutil.FormatUTC(timeutil.NowUTC()),
+		StartDate: time_util.FormatUTC(in.StartDate), TimeLocal: in.TimeLocal,
+		NextRunAt: dates[0], UpcomingRunAts: encoded, Active: in.Active,
+		UpdatedAt: time_util.FormatUTC(time_util.NowUTC()),
 		ID:        id, UserID: userID,
 	})
 	if err != nil {
@@ -296,22 +295,22 @@ func SummaryForUser(ctx context.Context, db *sql.DB, userID string, upcomingDays
 	if err != nil {
 		return Summary{}, err
 	}
-	profile, err := account.ProfileCurrency(ctx, db, userID)
+	profile, err := wallet.ProfileCurrency(ctx, db, userID)
 	if err != nil {
 		return Summary{}, err
 	}
 	monthlyBy := map[string]int64{}
 	upcoming := make([]Subscription, 0)
-	now := timeutil.NowUTC()
+	now := time_util.NowUTC()
 	until := now.AddDate(0, 0, upcomingDays)
 	for _, row := range rows {
 		s := fromRow(row)
 		if !s.Active {
 			continue
 		}
-		cur := money.ProfileOrDefault(row.AccountCurrency)
+		cur := money.ProfileOrDefault(row.WalletCurrency)
 		monthlyBy[cur] += monthlyEquivalent(s.Amount, s.Period)
-		if next, err := timeutil.ParseUTC(s.NextRunAt); err == nil {
+		if next, err := time_util.ParseUTC(s.NextRunAt); err == nil {
 			if !next.After(until) {
 				upcoming = append(upcoming, s)
 			}
@@ -360,7 +359,7 @@ func monthlyEquivalent(amount int64, period string) int64 {
 }
 
 func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz string) (int, error) {
-	cutoff := timeutil.FormatUTC(now)
+	cutoff := time_util.FormatUTC(now)
 	due, err := queries(db).ListDueSubscriptions(ctx, sqlcdb.ListDueSubscriptionsParams{UserID: userID, NextRunAt: cutoff})
 	if err != nil {
 		return 0, err
@@ -373,14 +372,14 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 	affected := map[string]struct{}{}
 	var lastAsOf time.Time
 	for _, op := range due {
-		if _, err := q.GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: op.AccountID, OwnerIds: []string{userID}}); err != nil {
+		if _, err := q.GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: op.WalletID, OwnerIds: []string{userID}}); err != nil {
 			continue
 		}
 		subCatID, err := ensureSubcategory(ctx, db, userID, op.ID, op.Name, op.Icon)
 		if err != nil {
 			continue
 		}
-		catID, err := categoryseed.SubscriptionsCategoryID(ctx, db, userID)
+		catID, err := category_seed.SubscriptionsCategoryID(ctx, db, userID)
 		if err != nil {
 			continue
 		}
@@ -405,20 +404,20 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 		}
 
 		txID := uuid.NewString()
-		createdAt := timeutil.FormatUTC(now)
+		createdAt := time_util.FormatUTC(now)
 		if err := chargeDueSubscription(ctx, db, sqlcdb.InsertTransactionParams{
-			ID: txID, UserID: userID, AccountID: op.AccountID, Type: "expense", Kind: "manual",
+			ID: txID, UserID: userID, WalletID: op.WalletID, Type: "expense", Kind: "manual",
 			Amount: op.Amount, Description: op.Description, CategoryID: &catID, SubcategoryID: &subCatID,
-			TransferGroupID: nil, TransferAccountID: nil, TransactionDate: op.NextRunAt,
-			AffectsBalance: 1, SubscriptionID: &op.ID, CreatedAt: createdAt, UpdatedAt: createdAt,
+			TransferGroupID: nil, TransferWalletID: nil, TransactionDate: op.NextRunAt,
+			AffectsBalance: true, SubscriptionID: &op.ID, CreatedAt: createdAt, UpdatedAt: createdAt,
 		}, sqlcdb.MarkSubscriptionRanParams{
 			NextRunAt: advanced[0], UpcomingRunAts: encoded, LastRunAt: strPtr(op.NextRunAt),
 			SubcategoryID: &subCatID, UpdatedAt: createdAt, ID: op.ID, UserID: userID,
 		}); err != nil {
 			continue
 		}
-		affected[op.AccountID] = struct{}{}
-		if runAt, err := timeutil.ParseUTC(op.NextRunAt); err == nil {
+		affected[op.WalletID] = struct{}{}
+		if runAt, err := time_util.ParseUTC(op.NextRunAt); err == nil {
 			lastAsOf = runAt
 		}
 		applied++
@@ -428,10 +427,10 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 		for id := range affected {
 			ids = append(ids, id)
 		}
-		if err := accountbalance.Refresh(ctx, db, userID, ids...); err != nil {
+		if err := wallet_balance.Refresh(ctx, db, userID, ids...); err != nil {
 			return applied, err
 		}
-		balancehooks.NotifyRefresh(ctx, db, userID, lastAsOf, ids...)
+		balance_hooks.NotifyRefresh(ctx, db, userID, lastAsOf, ids...)
 	}
 	return applied, nil
 }
@@ -465,7 +464,7 @@ func AttachTransactions(ctx context.Context, db *sql.DB, userID, subscriptionID 
 	if err != nil {
 		return AttachResult{}, err
 	}
-	catID, err := categoryseed.SubscriptionsCategoryID(ctx, db, userID)
+	catID, err := category_seed.SubscriptionsCategoryID(ctx, db, userID)
 	if err != nil {
 		return AttachResult{}, err
 	}
@@ -475,7 +474,7 @@ func AttachTransactions(ctx context.Context, db *sql.DB, userID, subscriptionID 
 		ok   bool
 	}
 	attached := make([]attachedTx, 0, len(txIDs))
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	q := queries(db)
 	for _, txID := range txIDs {
 		row, err := q.GetTransactionByID(ctx, sqlcdb.GetTransactionByIDParams{ID: txID, OwnerIds: []string{userID}})
@@ -488,12 +487,12 @@ func AttachTransactions(ctx context.Context, db *sql.DB, userID, subscriptionID 
 		if row.SubscriptionID != nil {
 			continue
 		}
-		if row.CategoryIsSystem != nil && *row.CategoryIsSystem == 1 {
+		if row.CategoryIsSystem != nil && *row.CategoryIsSystem {
 			catName := ""
 			if row.CategoryName != nil {
 				catName = *row.CategoryName
 			}
-			if catName != categoryseed.SubscriptionsCategoryName {
+			if catName != category_seed.SubscriptionsCategoryName {
 				continue
 			}
 		}
@@ -509,7 +508,7 @@ func AttachTransactions(ctx context.Context, db *sql.DB, userID, subscriptionID 
 			continue
 		}
 		item := attachedTx{id: txID}
-		if txDate, err := timeutil.ParseUTC(row.TransactionDate); err == nil {
+		if txDate, err := time_util.ParseUTC(row.TransactionDate); err == nil {
 			item.date = txDate
 			item.ok = true
 		}
@@ -600,7 +599,7 @@ func ConvertFromRecurring(ctx context.Context, db *sql.DB, userID, recurringID, 
 			subName = "Подписка"
 		}
 	}
-	start, err := timeutil.ParseUTC(found.StartDate)
+	start, err := time_util.ParseUTC(found.StartDate)
 	if err != nil {
 		return ConvertResult{}, err
 	}
@@ -610,7 +609,7 @@ func ConvertFromRecurring(ctx context.Context, db *sql.DB, userID, recurringID, 
 	}
 	in := Input{
 		Name: subName, Description: description, Icon: icon, WebsiteURL: websiteURL,
-		Amount: found.Amount, AccountID: found.AccountID, Period: found.Period,
+		Amount: found.Amount, WalletID: found.WalletID, Period: found.Period,
 		Weekday: found.Weekday, DayOfMonth: found.DayOfMonth, StartDate: start,
 		TimeLocal: timeLocal, Active: found.Active,
 	}
@@ -628,7 +627,7 @@ func ConvertFromRecurring(ctx context.Context, db *sql.DB, userID, recurringID, 
 type CandidateFilter struct {
 	Mode           string
 	Query          string
-	AccountID      *string
+	WalletID       *string
 	AmountMin      *int64
 	AmountMax      *int64
 	DateFrom       *string
@@ -653,9 +652,9 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	var accountID, amountMin, amountMax, dateFrom, dateTo interface{}
-	if f.AccountID != nil {
-		accountID = *f.AccountID
+	var walletID, amountMin, amountMax, dateFrom, dateTo interface{}
+	if f.WalletID != nil {
+		walletID = *f.WalletID
 	}
 	if f.AmountMin != nil {
 		amountMin = *f.AmountMin
@@ -670,7 +669,7 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 		dateTo = *f.DateTo
 	}
 	rows, err := queries(db).ListCandidateExpenseTransactions(ctx, sqlcdb.ListCandidateExpenseTransactionsParams{
-		UserID: userID, AccountID: accountID, AmountMin: amountMin, AmountMax: amountMax,
+		UserID: userID, WalletID: walletID, AmountMin: amountMin, AmountMax: amountMax,
 		DateFrom: dateFrom, DateTo: dateTo,
 	})
 	if err != nil {
@@ -679,31 +678,30 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 	ref := refText(sub.Name, sub.Description, f.RefDescription)
 	items := make([]CandidateTransaction, 0, len(rows))
 	for _, row := range rows {
-		if row.CategoryIsSystem != nil && *row.CategoryIsSystem == 1 {
+		if row.CategoryIsSystem != nil && *row.CategoryIsSystem {
 			name := ""
 			if row.CategoryName != nil {
 				name = *row.CategoryName
 			}
-			if name != categoryseed.SubscriptionsCategoryName {
+			if name != category_seed.SubscriptionsCategoryName {
 				continue
 			}
 		}
-		sc, reasons := scoreCandidate(scoreInput{
-			TxAccountID: row.AccountID, TxAmount: row.Amount, TxDescription: row.Description,
-			SubAccountID: sub.AccountID, SubAmount: sub.Amount, RefText: ref, Query: f.Query,
+		sc, reasons := ScoreCandidate(ScoreInput{
+			TxWalletID: row.WalletID, TxAmount: row.Amount, TxDescription: row.Description,
+			SubWalletID: sub.WalletID, SubAmount: sub.Amount, RefText: ref, Query: f.Query,
 		})
 		if f.Mode == "auto" && sc < f.MinScore {
 			continue
 		}
 		items = append(items, CandidateTransaction{
-			ID: row.ID, AccountID: row.AccountID, AccountName: row.AccountName,
+			ID: row.ID, WalletID: row.WalletID, WalletName: row.WalletName,
 			Amount: row.Amount, AmountDisplay: money.FormatRubles(row.Amount),
 			Description: row.Description, CategoryID: row.CategoryID, CategoryName: row.CategoryName,
 			SubcategoryID: row.SubcategoryID, SubcategoryName: row.SubcategoryName,
 			TransactionDate: row.TransactionDate, Score: sc, MatchReasons: reasons,
 		})
 	}
-	// sort by score desc, then date desc (already roughly date desc from SQL; stable re-sort)
 	for i := 0; i < len(items); i++ {
 		for j := i + 1; j < len(items); j++ {
 			if items[j].Score > items[i].Score ||
@@ -724,7 +722,7 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 }
 
 func ensureSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, name string, icon *string) (string, error) {
-	catID, err := categoryseed.SubscriptionsCategoryID(ctx, db, userID)
+	catID, err := category_seed.SubscriptionsCategoryID(ctx, db, userID)
 	if err != nil {
 		return "", err
 	}
@@ -738,7 +736,7 @@ func ensureSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, 
 			_ = q.UpdateSubcategory(ctx, sqlcdb.UpdateSubcategoryParams{Name: name, Icon: iconVal, ID: existing.ID})
 		}
 		_, _ = q.SetSubscriptionSubcategory(ctx, sqlcdb.SetSubscriptionSubcategoryParams{
-			SubcategoryID: &existing.ID, UpdatedAt: timeutil.FormatUTC(timeutil.NowUTC()),
+			SubcategoryID: &existing.ID, UpdatedAt: time_util.FormatUTC(time_util.NowUTC()),
 			ID: subscriptionID, UserID: userID,
 		})
 		return existing.ID, nil
@@ -762,18 +760,18 @@ func ensureSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, 
 	id := uuid.NewString()
 	if err := q.InsertSubcategory(ctx, sqlcdb.InsertSubcategoryParams{
 		ID: id, CategoryID: catID, Name: name, Icon: iconVal, SortOrder: maxSort + 1,
-		CreatedAt: timeutil.FormatUTC(timeutil.NowUTC()),
+		CreatedAt: time_util.FormatUTC(time_util.NowUTC()),
 	}); err != nil {
 		return "", err
 	}
 	_, _ = q.SetSubscriptionSubcategory(ctx, sqlcdb.SetSubscriptionSubcategoryParams{
-		SubcategoryID: &id, UpdatedAt: timeutil.FormatUTC(timeutil.NowUTC()),
+		SubcategoryID: &id, UpdatedAt: time_util.FormatUTC(time_util.NowUTC()),
 		ID: subscriptionID, UserID: userID,
 	})
 	return id, nil
 }
 
-func renameSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, subID, oldName, newName string, icon *string) (*string, error) {
+func renameSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, subID, newName string, icon *string) (*string, error) {
 	count, err := queries(db).CountSubscriptionsBySubcategory(ctx, sqlcdb.CountSubscriptionsBySubcategoryParams{
 		UserID: userID, SubcategoryID: &subID,
 	})
@@ -783,7 +781,7 @@ func renameSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, 
 	iconVal := iconOrDefault(icon)
 	if count <= 1 {
 		// sole owner — rename in place (or merge if target name exists)
-		catID, err := categoryseed.SubscriptionsCategoryID(ctx, db, userID)
+		catID, err := category_seed.SubscriptionsCategoryID(ctx, db, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -800,7 +798,7 @@ func renameSubcategory(ctx context.Context, db *sql.DB, userID, subscriptionID, 
 	}
 	// shared — split: clear link; next ensure creates/finds new name
 	_, _ = queries(db).SetSubscriptionSubcategory(ctx, sqlcdb.SetSubscriptionSubcategoryParams{
-		SubcategoryID: nil, UpdatedAt: timeutil.FormatUTC(timeutil.NowUTC()),
+		SubcategoryID: nil, UpdatedAt: time_util.FormatUTC(time_util.NowUTC()),
 		ID: subscriptionID, UserID: userID,
 	})
 	return nil, nil
@@ -825,15 +823,15 @@ func validateInput(ctx context.Context, db *sql.DB, userID string, in Input) err
 			return ErrInvalidURL
 		}
 	}
-	acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: in.AccountID, OwnerIds: []string{userID}})
+	acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: in.WalletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
 	}
 	if acc.Status != "active" {
-		return ErrAccountArchived
+		return ErrWalletArchived
 	}
 	return nil
 }
@@ -849,15 +847,8 @@ func userTimezone(ctx context.Context, db *sql.DB, userID string) (string, error
 	return tz, nil
 }
 
-func boolToInt(v bool) int64 {
-	if v {
-		return 1
-	}
-	return 0
-}
-
 func mustParse(v string) time.Time {
-	t, err := timeutil.ParseUTC(v)
+	t, err := time_util.ParseUTC(v)
 	if err != nil {
 		panic(fmt.Sprintf("invalid stored datetime: %s", v))
 	}

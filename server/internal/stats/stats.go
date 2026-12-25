@@ -8,10 +8,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 var ErrInvalidDate = errors.New("invalid stats date")
@@ -21,10 +21,10 @@ type Filters struct {
 	From          string
 	To            string
 	Type          string
-	AccountID     string
+	WalletID      string
 	CategoryID    string
 	StoreID       string
-	MerchantID    string
+	ShopID        string
 	Kind          string
 	Search        string
 	IncludeFuture bool
@@ -107,8 +107,8 @@ func (s *Service) Summary(ctx context.Context, userID string, f Filters, factual
 		return Summary{}, nil
 	}
 	var income, expense, count int64
-	if f.AccountID != "" {
-		row, err := queries(s.db).StatsSummaryAccount(ctx, toAccountSummaryParams(userID, f))
+	if f.WalletID != "" {
+		row, err := queries(s.db).StatsSummaryWallet(ctx, toWalletSummaryParams(userID, f))
 		if err != nil {
 			return Summary{}, err
 		}
@@ -312,7 +312,7 @@ func (s *Service) ByPeriod(ctx context.Context, userID string, groupBy string, f
 	}
 	m := map[string]*PeriodItem{}
 	for _, row := range rows {
-		ts, err := timeutil.ParseUTC(row.TransactionDate)
+		ts, err := time_util.ParseUTC(row.TransactionDate)
 		if err != nil {
 			return nil, ErrInvalidDate
 		}
@@ -347,13 +347,13 @@ func (s *Service) ContextDefault(ctx context.Context, userID string, f Filters) 
 	return ContextSummary{Summary: summary, Scope: "all"}, nil
 }
 
-func (s *Service) ContextAccount(ctx context.Context, userID, accountID string, f Filters) (ContextSummary, error) {
-	f.AccountID = accountID
+func (s *Service) ContextWallet(ctx context.Context, userID, walletID string, f Filters) (ContextSummary, error) {
+	f.WalletID = walletID
 	summary, err := s.Summary(ctx, userID, f, contextFactualOnly(f))
 	if err != nil {
 		return ContextSummary{}, err
 	}
-	return ContextSummary{Summary: summary, Scope: "account", ScopeID: accountID}, nil
+	return ContextSummary{Summary: summary, Scope: "wallet", ScopeID: walletID}, nil
 }
 
 func (s *Service) ContextDebtor(ctx context.Context, userID, debtorID string, f Filters) (ContextSummary, error) {
@@ -365,11 +365,11 @@ func (s *Service) ContextDebtor(ctx context.Context, userID, debtorID string, f 
 		Currency:          f.Currency,
 		OwnerIds:          ownerIDsOrUser(userID, f),
 		DebtorID:          debtorID,
-		Column4:           f.Kind,
+		Column3:           f.Kind,
 		Kind:              f.Kind,
-		Column6:           f.From,
+		Column5:           f.From,
 		TransactionDate:   f.From,
-		Column8:           f.To,
+		Column7:           f.To,
 		TransactionDate_2: f.To,
 	})
 	if err != nil {
@@ -399,11 +399,11 @@ func (s *Service) ContextCredit(ctx context.Context, userID, creditID string, f 
 		Currency:          f.Currency,
 		OwnerIds:          ownerIDsOrUser(userID, f),
 		ID:                creditID,
-		Column4:           f.Kind,
+		Column3:           f.Kind,
 		Kind:              f.Kind,
-		Column6:           f.From,
+		Column5:           f.From,
 		TransactionDate:   f.From,
-		Column8:           f.To,
+		Column7:           f.To,
 		TransactionDate_2: f.To,
 	})
 	if err != nil {
@@ -454,11 +454,11 @@ func (s *Service) ContextDebts(ctx context.Context, userID string, f Filters) (C
 	row, err := queries(s.db).StatsContextDebts(ctx, sqlcdb.StatsContextDebtsParams{
 		Currency:          f.Currency,
 		OwnerIds:          ownerIDsOrUser(userID, f),
-		Column3:           f.Kind,
+		Column2:           f.Kind,
 		Kind:              f.Kind,
-		Column5:           f.From,
+		Column4:           f.From,
 		TransactionDate:   f.From,
-		Column7:           f.To,
+		Column6:           f.To,
 		TransactionDate_2: f.To,
 	})
 	if err != nil {
@@ -472,6 +472,10 @@ func (s *Service) ContextDebts(ctx context.Context, userID string, f Filters) (C
 		},
 		Scope: "debts",
 	}, nil
+}
+
+func Percentage(total, value int64) float64 {
+	return percentage(total, value)
 }
 
 func percentage(total, value int64) float64 {
@@ -496,7 +500,7 @@ func (s *Service) prepareFilters(ctx context.Context, userID string, f Filters, 
 		return Filters{}, err
 	}
 	if f.Currency == "" {
-		cur, err := account.ProfileCurrency(ctx, s.db, userID)
+		cur, err := wallet.ProfileCurrency(ctx, s.db, userID)
 		if err != nil {
 			return Filters{}, err
 		}
@@ -512,12 +516,12 @@ func (s *Service) prepareFilters(ctx context.Context, userID string, f Filters, 
 
 func normalizeFilters(f Filters, factualOnly bool) (Filters, error) {
 	if f.From != "" {
-		if _, err := timeutil.ParseUTC(f.From); err != nil {
+		if _, err := time_util.ParseUTC(f.From); err != nil {
 			return Filters{}, ErrInvalidDate
 		}
 	}
 	if f.To != "" {
-		if _, err := timeutil.ParseUTC(f.To); err != nil {
+		if _, err := time_util.ParseUTC(f.To); err != nil {
 			return Filters{}, ErrInvalidDate
 		}
 	}
@@ -525,12 +529,16 @@ func normalizeFilters(f Filters, factualOnly bool) (Filters, error) {
 		if f.Kind == "" {
 			f.Kind = "manual"
 		}
-		now := timeutil.FormatUTC(timeutil.NowUTC())
+		now := time_util.FormatUTC(time_util.NowUTC())
 		if f.To == "" || f.To > now {
 			f.To = now
 		}
 	}
 	return f, nil
+}
+
+func PeriodKey(t time.Time, groupBy string) string {
+	return periodKey(t, groupBy)
 }
 
 func periodKey(t time.Time, groupBy string) string {
@@ -560,34 +568,8 @@ func toSummaryParams(userID string, f Filters) sqlcdb.StatsSummaryParams {
 	return sqlcdb.StatsSummaryParams{
 		Currency:          f.Currency,
 		OwnerIds:          ownerIDs,
-		Column3:           f.AccountID,
-		AccountID:         f.AccountID,
-		Column5:           f.CategoryID,
-		CategoryID:        categoryID,
-		Column7:           f.Type,
-		Type:              f.Type,
-		Column9:           f.Kind,
-		Kind:              f.Kind,
-		Column11:          f.From,
-		TransactionDate:   f.From,
-		Column13:          f.To,
-		TransactionDate_2: f.To,
-		Column15:          f.Search,
-		Column16:          search,
-		Column17:          f.StoreID,
-		StoreID:           strPtr(f.StoreID),
-		Column19:          f.MerchantID,
-		MerchantID:        strPtr(f.MerchantID),
-	}
-}
-
-func toAccountSummaryParams(userID string, f Filters) sqlcdb.StatsSummaryAccountParams {
-	search := strPtr(f.Search)
-	categoryID := strPtr(f.CategoryID)
-	return sqlcdb.StatsSummaryAccountParams{
-		Currency:          f.Currency,
-		OwnerIds:          ownerIDsOrUser(userID, f),
-		AccountID:         f.AccountID,
+		Column2:           f.WalletID,
+		WalletID:          f.WalletID,
 		Column4:           f.CategoryID,
 		CategoryID:        categoryID,
 		Column6:           f.Type,
@@ -602,21 +584,22 @@ func toAccountSummaryParams(userID string, f Filters) sqlcdb.StatsSummaryAccount
 		Column15:          search,
 		Column16:          f.StoreID,
 		StoreID:           strPtr(f.StoreID),
-		Column18:          f.MerchantID,
-		MerchantID:        strPtr(f.MerchantID),
+		Column18:          f.ShopID,
+		ShopID:            strPtr(f.ShopID),
 	}
 }
 
-func toStoreParams(userID string, f Filters) sqlcdb.StatsByStoreParams {
+func toWalletSummaryParams(userID string, f Filters) sqlcdb.StatsSummaryWalletParams {
 	search := strPtr(f.Search)
 	categoryID := strPtr(f.CategoryID)
-	return sqlcdb.StatsByStoreParams{
+	return sqlcdb.StatsSummaryWalletParams{
 		Currency:          f.Currency,
 		OwnerIds:          ownerIDsOrUser(userID, f),
-		Column3:           f.AccountID,
-		AccountID:         f.AccountID,
-		Column5:           f.CategoryID,
+		WalletID:          f.WalletID,
+		Column3:           f.CategoryID,
 		CategoryID:        categoryID,
+		Column5:           f.Type,
+		Type:              f.Type,
 		Column7:           f.Kind,
 		Kind:              f.Kind,
 		Column9:           f.From,
@@ -627,8 +610,33 @@ func toStoreParams(userID string, f Filters) sqlcdb.StatsByStoreParams {
 		Column14:          search,
 		Column15:          f.StoreID,
 		StoreID:           strPtr(f.StoreID),
-		Column17:          f.MerchantID,
-		MerchantID:        strPtr(f.MerchantID),
+		Column17:          f.ShopID,
+		ShopID:            strPtr(f.ShopID),
+	}
+}
+
+func toStoreParams(userID string, f Filters) sqlcdb.StatsByStoreParams {
+	search := strPtr(f.Search)
+	categoryID := strPtr(f.CategoryID)
+	return sqlcdb.StatsByStoreParams{
+		Currency:          f.Currency,
+		OwnerIds:          ownerIDsOrUser(userID, f),
+		Column2:           f.WalletID,
+		WalletID:          f.WalletID,
+		Column4:           f.CategoryID,
+		CategoryID:        categoryID,
+		Column6:           f.Kind,
+		Kind:              f.Kind,
+		Column8:           f.From,
+		TransactionDate:   f.From,
+		Column10:          f.To,
+		TransactionDate_2: f.To,
+		Column12:          f.Search,
+		Column13:          search,
+		Column14:          f.StoreID,
+		StoreID:           strPtr(f.StoreID),
+		Column16:          f.ShopID,
+		ShopID:            strPtr(f.ShopID),
 	}
 }
 
@@ -651,24 +659,24 @@ func toSubcategoryReceiptLinesParams(userID string, f Filters) sqlcdb.StatsBySub
 	return sqlcdb.StatsBySubcategoryReceiptLinesParams{
 		Currency:          p.Currency,
 		OwnerIds:          p.OwnerIds,
-		Column3:           p.Column3,
-		AccountID:         p.AccountID,
-		Column5:           p.Column5,
+		Column2:           p.Column2,
+		WalletID:          p.WalletID,
+		Column4:           p.Column4,
 		CategoryID:        categoryID,
-		Column7:           p.Column7,
+		Column6:           p.Column6,
 		Type:              p.Type,
-		Column9:           p.Column9,
+		Column8:           p.Column8,
 		Kind:              p.Kind,
-		Column11:          p.Column11,
+		Column10:          p.Column10,
 		TransactionDate:   p.TransactionDate,
-		Column13:          p.Column13,
+		Column12:          p.Column12,
 		TransactionDate_2: p.TransactionDate_2,
+		Column14:          p.Column14,
 		Column15:          p.Column15,
 		Column16:          p.Column16,
-		Column17:          p.Column17,
 		StoreID:           p.StoreID,
-		Column19:          p.Column19,
-		MerchantID:        p.MerchantID,
+		Column18:          p.Column18,
+		ShopID:            p.ShopID,
 	}
 }
 

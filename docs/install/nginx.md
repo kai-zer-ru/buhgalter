@@ -31,12 +31,25 @@ server {
 
 ---
 
-## WebSocket (`/api/v1/realtime`)
+## WebSocket (`/api/v2/realtime`, `/api/v2/restore/ws`)
 
-Веб держит постоянное соединение для инвалидации кеша. Без `Upgrade` клиент тихо откатывается на SWR с cooldown.
+Веб держит постоянное соединение `/api/v2/realtime` для инвалидации кеша. Без `Upgrade` клиент тихо откатывается на SWR с cooldown.
+
+Восстановление БД идёт по `/api/v2/restore/ws` (админка и `/setup`). Этому location тоже нужны `Upgrade` и длинный `proxy_read_timeout`.
 
 ```nginx
-location /api/v1/realtime {
+location /api/v2/realtime {
+    proxy_pass http://127.0.0.1:8765;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+}
+
+location /api/v2/restore/ws {
     proxy_pass http://127.0.0.1:8765;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;

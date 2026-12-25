@@ -1,17 +1,17 @@
 import type {
-	Account,
+	Wallet,
 	BudgetItem,
 	Category,
 	Credit,
 	Debt,
 	Debtor,
-	Merchant,
+	Shop,
 	RecurringOperation,
 	Subcategory,
 	Subscription,
 	Tag,
 	Transaction,
-	UIMetaAccountRef
+	UIMetaWalletRef
 } from '$lib/api/client';
 import {
 	categoriesRefPath,
@@ -31,20 +31,20 @@ import {
 	resolveDebtorDetailOffline
 } from '$lib/offline/section-fallbacks';
 
-const UI_META_PATH = '/api/v1/ui/meta';
-const DEBTORS_PATH = '/api/v1/debtors';
-const MERCHANTS_PATH = '/api/v1/merchants';
-const TAGS_PATH = '/api/v1/tags';
-const ACCOUNTS_ACTIVE = '/api/v1/accounts?status=active';
-const ACCOUNTS_ARCHIVED = '/api/v1/accounts?status=archived';
-const ACCOUNTS_ALL = '/api/v1/accounts';
-const CREDITS_ACTIVE = '/api/v1/credits?status=active';
-const CREDITS_CLOSED = '/api/v1/credits?status=closed';
-const RECURRING_PATH = '/api/v1/recurring-operations';
-const SUBSCRIPTIONS_PATH = '/api/v1/subscriptions';
+const UI_META_PATH = '/api/v2/ui/meta';
+const DEBTORS_PATH = '/api/v2/debtors';
+const MERCHANTS_PATH = '/api/v2/shops';
+const TAGS_PATH = '/api/v2/tags';
+const ACCOUNTS_ACTIVE = '/api/v2/wallets?status=active';
+const ACCOUNTS_ARCHIVED = '/api/v2/wallets?status=archived';
+const ACCOUNTS_ALL = '/api/v2/wallets';
+const CREDITS_ACTIVE = '/api/v2/credits?status=active';
+const CREDITS_CLOSED = '/api/v2/credits?status=closed';
+const RECURRING_PATH = '/api/v2/recurring-operations';
+const SUBSCRIPTIONS_PATH = '/api/v2/subscriptions';
 
 export function creditDetailPath(id: string): string {
-	return `/api/v1/credits/${id}`;
+	return `/api/v2/credits/${id}`;
 }
 
 export function patchRefCacheList<T>(path: string, mutator: (list: T[]) => T[]): boolean {
@@ -218,9 +218,9 @@ export function ensureSubcategoryInCacheFromTransaction(
 
 export function onDebtCreated(debt: Debt): void {
 	if (!debt.is_settled) {
-		prependRefCacheList('/api/v1/debts?settled=false', debt);
+		prependRefCacheList('/api/v2/debts?settled=false', debt);
 	} else {
-		prependRefCacheList('/api/v1/debts?settled=true', debt);
+		prependRefCacheList('/api/v2/debts?settled=true', debt);
 	}
 	refreshDebtsSummaryCache();
 	ensureDebtorInCache(debt);
@@ -249,20 +249,20 @@ function ensureDebtorInCache(debt: Debt): void {
 	}
 }
 
-function ensureMerchantInCache(merchant: Merchant): void {
-	const list = readRefCache<Merchant[]>(MERCHANTS_PATH);
-	if (list !== null && !list.some((row) => row.id === merchant.id)) {
-		prependRefCacheList(MERCHANTS_PATH, merchant);
+function ensureMerchantInCache(shop: Shop): void {
+	const list = readRefCache<Shop[]>(MERCHANTS_PATH);
+	if (list !== null && !list.some((row) => row.id === shop.id)) {
+		prependRefCacheList(MERCHANTS_PATH, shop);
 	} else if (list === null) {
-		publishRefCachePath(MERCHANTS_PATH, [merchant]);
+		publishRefCachePath(MERCHANTS_PATH, [shop]);
 	}
-	const meta = readRefCache<{ merchants?: Merchant[] } & Record<string, unknown>>(UI_META_PATH);
+	const meta = readRefCache<{ shops?: Shop[] } & Record<string, unknown>>(UI_META_PATH);
 	if (meta) {
-		const merchants = meta.merchants ?? [];
-		if (!merchants.some((row) => row.id === merchant.id)) {
+		const shops = meta.shops ?? [];
+		if (!shops.some((row) => row.id === shop.id)) {
 			publishRefCachePath(UI_META_PATH, {
 				...meta,
-				merchants: [merchant, ...merchants]
+				shops: [shop, ...shops]
 			});
 		}
 	}
@@ -293,30 +293,30 @@ function rowId(row: unknown): string | null {
 	return typeof id === 'string' ? id : null;
 }
 
-/** Replace `/api/v1/merchants` with the list still on screen and drop `id` from ui/meta
+/** Replace `/api/v2/shops` with the list still on screen and drop `id` from ui/meta
  * and the stable offline catalog. The preserved snapshot is not filtered: the screen
  * list is written as-is. Unlock re-seeds from meta and the stable catalog, so the id
- * has to leave both or the next offline list brings the merchant back.
+ * has to leave both or the next offline list brings the shop back.
  */
-export function onMerchantDeleted(id: string, remaining: Merchant[]): void {
+export function onMerchantDeleted(id: string, remaining: Shop[]): void {
 	publishRefCachePath(MERCHANTS_PATH, remaining);
-	const meta = readRefCacheActive<{ merchants?: Merchant[] } & Record<string, unknown>>(
+	const meta = readRefCacheActive<{ shops?: Shop[] } & Record<string, unknown>>(
 		UI_META_PATH
 	);
-	if (meta && Array.isArray(meta.merchants) && meta.merchants.some((row) => row.id === id)) {
+	if (meta && Array.isArray(meta.shops) && meta.shops.some((row) => row.id === id)) {
 		publishRefCachePath(UI_META_PATH, {
 			...meta,
-			merchants: meta.merchants.filter((row) => row.id !== id)
+			shops: meta.shops.filter((row) => row.id !== id)
 		});
 	}
 	const stable = readStableOfflineCatalog();
-	if (!stable || !Array.isArray(stable.merchants)) return;
-	if (!stable.merchants.some((row) => rowId(row) === id)) return;
+	if (!stable || !Array.isArray(stable.shops)) return;
+	if (!stable.shops.some((row) => rowId(row) === id)) return;
 	persistStableOfflineCatalog({
-		accounts: stable.accounts,
+		wallets: stable.wallets,
 		expense_categories: stable.expense_categories,
 		income_categories: stable.income_categories,
-		merchants: stable.merchants.filter((row) => rowId(row) !== id),
+		shops: stable.shops.filter((row) => rowId(row) !== id),
 		tags: stable.tags,
 		debtors: stable.debtors,
 		banks: stable.banks,
@@ -324,21 +324,21 @@ export function onMerchantDeleted(id: string, remaining: Merchant[]): void {
 	});
 }
 
-/** Patch merchants/tags ref-cache when a transaction creates or links them. */
+/** Patch shops/tags ref-cache when a transaction creates or links them. */
 export function ensureMerchantsTagsFromTransaction(
 	tx: Transaction,
 	opts?: { merchantName?: string; tagNames?: string[] }
 ): void {
 	const createdAt = tx.created_at;
-	if (tx.merchant_id && (tx.merchant_name || opts?.merchantName)) {
+	if (tx.shop_id && (tx.shop_name || opts?.merchantName)) {
 		ensureMerchantInCache({
-			id: tx.merchant_id,
-			name: tx.merchant_name || opts?.merchantName || '',
-			icon: tx.merchant_icon || 'default',
+			id: tx.shop_id,
+			name: tx.shop_name || opts?.merchantName || '',
+			icon: tx.shop_icon || 'default',
 			created_at: createdAt
 		});
 	} else if (opts?.merchantName) {
-		const existing = readRefCache<Merchant[]>(MERCHANTS_PATH);
+		const existing = readRefCache<Shop[]>(MERCHANTS_PATH);
 		const wanted = opts.merchantName.toLowerCase();
 		const byName = existing?.find(
 			(m) =>
@@ -380,8 +380,8 @@ export function ensureMerchantsTagsFromTransaction(
 }
 
 export function onDebtUpdated(debt: Debt): void {
-	const activePath = '/api/v1/debts?settled=false';
-	const settledPath = '/api/v1/debts?settled=true';
+	const activePath = '/api/v2/debts?settled=false';
+	const settledPath = '/api/v2/debts?settled=true';
 	removeRefCacheListItem<Debt>(activePath, debt.id);
 	removeRefCacheListItem<Debt>(settledPath, debt.id);
 	if (debt.is_settled) {
@@ -395,10 +395,10 @@ export function onDebtUpdated(debt: Debt): void {
 
 export function onDebtDeleted(id: string): void {
 	const previous =
-		readRefCache<Debt[]>('/api/v1/debts?settled=false')?.find((row) => row.id === id) ??
-		readRefCache<Debt[]>('/api/v1/debts?settled=true')?.find((row) => row.id === id);
-	removeRefCacheListItem<Debt>('/api/v1/debts?settled=false', id);
-	removeRefCacheListItem<Debt>('/api/v1/debts?settled=true', id);
+		readRefCache<Debt[]>('/api/v2/debts?settled=false')?.find((row) => row.id === id) ??
+		readRefCache<Debt[]>('/api/v2/debts?settled=true')?.find((row) => row.id === id);
+	removeRefCacheListItem<Debt>('/api/v2/debts?settled=false', id);
+	removeRefCacheListItem<Debt>('/api/v2/debts?settled=true', id);
 	refreshDebtsSummaryCache();
 	if (previous?.debtor_id) refreshDebtorDetailCache(previous.debtor_id);
 }
@@ -406,10 +406,10 @@ export function onDebtDeleted(id: string): void {
 function refreshDebtsSummaryCache(): void {
 	const summary = recomputeDebtsSummaryFromCache();
 	if (summary) {
-		publishRefCachePath('/api/v1/debts/summary', summary);
+		publishRefCachePath('/api/v2/debts/summary', summary);
 		return;
 	}
-	invalidateRefCache('/api/v1/debts/summary');
+	invalidateRefCache('/api/v2/debts/summary');
 }
 
 function refreshDebtorDetailCache(debtorId: string): void {
@@ -423,54 +423,54 @@ export function touchDebtsSummary(): void {
 	refreshDebtsSummaryCache();
 }
 
-function toAccountRef(account: Account): UIMetaAccountRef {
+function toWalletRef(wallet: Wallet): UIMetaWalletRef {
 	return {
-		id: account.id,
-		name: account.name,
-		type: account.type,
-		status: account.status,
-		bank_id: account.bank_id ?? undefined
+		id: wallet.id,
+		name: wallet.name,
+		type: wallet.type,
+		status: wallet.status,
+		bank_id: wallet.bank_id ?? undefined
 	};
 }
 
-function patchUIMetaAccounts(mutator: (list: UIMetaAccountRef[]) => UIMetaAccountRef[]): void {
-	const meta = readRefCache<{ accounts: UIMetaAccountRef[] } & Record<string, unknown>>(
+function patchUIMetaWallets(mutator: (list: UIMetaWalletRef[]) => UIMetaWalletRef[]): void {
+	const meta = readRefCache<{ wallets: UIMetaWalletRef[] } & Record<string, unknown>>(
 		UI_META_PATH
 	);
 	if (!meta) return;
 	publishRefCachePath(UI_META_PATH, {
 		...meta,
-		accounts: mutator([...meta.accounts])
+		wallets: mutator([...meta.wallets])
 	});
 }
 
-export function onAccountCreated(account: Account): void {
-	prependRefCacheList(ACCOUNTS_ACTIVE, account);
-	prependRefCacheList(ACCOUNTS_ALL, account);
-	patchUIMetaAccounts((list) => [
-		toAccountRef(account),
-		...list.filter((a) => a.id !== account.id)
+export function onWalletCreated(wallet: Wallet): void {
+	prependRefCacheList(ACCOUNTS_ACTIVE, wallet);
+	prependRefCacheList(ACCOUNTS_ALL, wallet);
+	patchUIMetaWallets((list) => [
+		toWalletRef(wallet),
+		...list.filter((a) => a.id !== wallet.id)
 	]);
-	invalidateRefCache('/api/v1/dashboard');
+	invalidateRefCache('/api/v2/dashboard');
 }
 
-export function onAccountUpdated(account: Account): void {
-	replaceRefCacheListItem(ACCOUNTS_ACTIVE, account);
-	replaceRefCacheListItem(ACCOUNTS_ARCHIVED, account);
-	replaceRefCacheListItem(ACCOUNTS_ALL, account);
-	if (account.status === 'archived') {
-		removeRefCacheListItem<Account>(ACCOUNTS_ACTIVE, account.id);
-		prependRefCacheList(ACCOUNTS_ARCHIVED, account);
-	} else if (account.status === 'active') {
-		removeRefCacheListItem<Account>(ACCOUNTS_ARCHIVED, account.id);
-		const active = readRefCache<Account[]>(ACCOUNTS_ACTIVE);
-		if (active && !active.some((a) => a.id === account.id)) {
-			prependRefCacheList(ACCOUNTS_ACTIVE, account);
+export function onWalletUpdated(wallet: Wallet): void {
+	replaceRefCacheListItem(ACCOUNTS_ACTIVE, wallet);
+	replaceRefCacheListItem(ACCOUNTS_ARCHIVED, wallet);
+	replaceRefCacheListItem(ACCOUNTS_ALL, wallet);
+	if (wallet.status === 'archived') {
+		removeRefCacheListItem<Wallet>(ACCOUNTS_ACTIVE, wallet.id);
+		prependRefCacheList(ACCOUNTS_ARCHIVED, wallet);
+	} else if (wallet.status === 'active') {
+		removeRefCacheListItem<Wallet>(ACCOUNTS_ARCHIVED, wallet.id);
+		const active = readRefCache<Wallet[]>(ACCOUNTS_ACTIVE);
+		if (active && !active.some((a) => a.id === wallet.id)) {
+			prependRefCacheList(ACCOUNTS_ACTIVE, wallet);
 		}
 	}
-	patchUIMetaAccounts((list) => {
-		const ref = toAccountRef(account);
-		const idx = list.findIndex((a) => a.id === account.id);
+	patchUIMetaWallets((list) => {
+		const ref = toWalletRef(wallet);
+		const idx = list.findIndex((a) => a.id === wallet.id);
 		if (idx >= 0) {
 			const next = [...list];
 			next[idx] = ref;
@@ -478,53 +478,53 @@ export function onAccountUpdated(account: Account): void {
 		}
 		return [ref, ...list];
 	});
-	invalidateRefCache('/api/v1/dashboard');
+	invalidateRefCache('/api/v2/dashboard');
 }
 
-export function onAccountArchived(account: Account): void {
-	removeRefCacheListItem<Account>(ACCOUNTS_ACTIVE, account.id);
-	prependRefCacheList(ACCOUNTS_ARCHIVED, { ...account, status: 'archived' });
-	replaceRefCacheListItem(ACCOUNTS_ALL, { ...account, status: 'archived' });
-	patchUIMetaAccounts((list) =>
-		list.map((a) => (a.id === account.id ? { ...a, status: 'archived' as const } : a))
+export function onWalletArchived(wallet: Wallet): void {
+	removeRefCacheListItem<Wallet>(ACCOUNTS_ACTIVE, wallet.id);
+	prependRefCacheList(ACCOUNTS_ARCHIVED, { ...wallet, status: 'archived' });
+	replaceRefCacheListItem(ACCOUNTS_ALL, { ...wallet, status: 'archived' });
+	patchUIMetaWallets((list) =>
+		list.map((a) => (a.id === wallet.id ? { ...a, status: 'archived' as const } : a))
 	);
-	invalidateRefCache('/api/v1/dashboard');
+	invalidateRefCache('/api/v2/dashboard');
 }
 
-export function onAccountUnarchived(account: Account): void {
-	removeRefCacheListItem<Account>(ACCOUNTS_ARCHIVED, account.id);
-	prependRefCacheList(ACCOUNTS_ACTIVE, { ...account, status: 'active' });
-	replaceRefCacheListItem(ACCOUNTS_ALL, { ...account, status: 'active' });
-	patchUIMetaAccounts((list) =>
-		list.map((a) => (a.id === account.id ? { ...a, status: 'active' as const } : a))
+export function onWalletUnarchived(wallet: Wallet): void {
+	removeRefCacheListItem<Wallet>(ACCOUNTS_ARCHIVED, wallet.id);
+	prependRefCacheList(ACCOUNTS_ACTIVE, { ...wallet, status: 'active' });
+	replaceRefCacheListItem(ACCOUNTS_ALL, { ...wallet, status: 'active' });
+	patchUIMetaWallets((list) =>
+		list.map((a) => (a.id === wallet.id ? { ...a, status: 'active' as const } : a))
 	);
-	invalidateRefCache('/api/v1/dashboard');
+	invalidateRefCache('/api/v2/dashboard');
 }
 
 export function onBudgetCreated(item: BudgetItem, month?: string): void {
 	const m = month ?? item.month;
 	if (m) {
-		prependRefCacheList(`/api/v1/budgets?month=${encodeURIComponent(m)}`, item);
-		invalidateRefCache(`/api/v1/budgets/summary?month=${encodeURIComponent(m)}`);
+		prependRefCacheList(`/api/v2/budgets?month=${encodeURIComponent(m)}`, item);
+		invalidateRefCache(`/api/v2/budgets/summary?month=${encodeURIComponent(m)}`);
 	}
-	invalidateRefCache('/api/v1/budgets/summary');
+	invalidateRefCache('/api/v2/budgets/summary');
 }
 
 export function onBudgetUpdated(item: BudgetItem, month?: string): void {
 	const m = month ?? item.month;
 	if (m) {
-		replaceRefCacheListItem(`/api/v1/budgets?month=${encodeURIComponent(m)}`, item);
-		invalidateRefCache(`/api/v1/budgets/summary?month=${encodeURIComponent(m)}`);
+		replaceRefCacheListItem(`/api/v2/budgets?month=${encodeURIComponent(m)}`, item);
+		invalidateRefCache(`/api/v2/budgets/summary?month=${encodeURIComponent(m)}`);
 	}
-	invalidateRefCache('/api/v1/budgets/summary');
+	invalidateRefCache('/api/v2/budgets/summary');
 }
 
 export function onBudgetDeleted(id: string, month?: string): void {
 	if (month) {
-		removeRefCacheListItem<BudgetItem>(`/api/v1/budgets?month=${encodeURIComponent(month)}`, id);
-		invalidateRefCache(`/api/v1/budgets/summary?month=${encodeURIComponent(month)}`);
+		removeRefCacheListItem<BudgetItem>(`/api/v2/budgets?month=${encodeURIComponent(month)}`, id);
+		invalidateRefCache(`/api/v2/budgets/summary?month=${encodeURIComponent(month)}`);
 	}
-	invalidateRefCache('/api/v1/budgets/summary');
+	invalidateRefCache('/api/v2/budgets/summary');
 }
 
 export function onCreditUpdated(credit: Credit): void {
@@ -551,20 +551,20 @@ export function onCreditDeleted(id: string): void {
 
 /** Pay/complete/delete payment may change balances — drop stale snapshots until next warm. */
 export function touchBalancesAfterCreditMutation(): void {
-	invalidateRefCache('/api/v1/dashboard');
+	invalidateRefCache('/api/v2/dashboard');
 	invalidateRefCache(ACCOUNTS_ACTIVE);
 	invalidateRefCache(ACCOUNTS_ALL);
 	invalidateRefCache(ACCOUNTS_ARCHIVED);
 }
 
-/** Online tx/transfer write — drop balance overlays so listAccounts/home cannot enrich from pre-mutation dashboard.
+/** Online tx/transfer write — drop balance overlays so listWallets/home cannot enrich from pre-mutation dashboard.
  * Do not wipe `/transactions*` lists: home «Последние операции» then has no snapshot, warm
  * suppresses reload, and an offline follow-up GET is a cache miss (empty / «Загрузка…»).
  * Lists are patched via applyCachedTransactionUpsert/Deleted instead. */
 export function touchLedgerAfterTransactionMutation(): void {
 	touchBalancesAfterCreditMutation();
 	// Detail/balance keys survive preserveAuthMe; prefix wipe also bumps cacheEpoch.
-	invalidateRefCachePrefix('/api/v1/accounts/');
+	invalidateRefCachePrefix('/api/v2/wallets/');
 }
 
 export function onRecurringCreated(item: RecurringOperation): void {
@@ -580,7 +580,7 @@ export function onRecurringDeleted(id: string): void {
 }
 
 function touchSubscriptionSummaryCache(): void {
-	invalidateRefCachePrefix('/api/v1/subscriptions/summary');
+	invalidateRefCachePrefix('/api/v2/subscriptions/summary');
 }
 
 export function onSubscriptionCreated(item: Subscription): void {

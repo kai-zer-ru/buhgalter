@@ -5,13 +5,10 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-// ResetUserData deletes the user's ledger (accounts, transactions, debts, credits,
-// budgets, subscriptions, dictionaries) and reseeds default categories.
-// Profile, password, sessions, API tokens and notification channel settings stay.
 func ResetUserData(ctx context.Context, database *sql.DB, userID string) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -35,10 +32,10 @@ func ResetUserData(ctx context.Context, database *sql.DB, userID string) error {
 		{"templates", func() error { return q.DeleteUserTransactionTemplates(ctx, userID) }},
 		{"category rules", func() error { return q.DeleteUserCategoryRules(ctx, userID) }},
 		{"transactions", func() error { return q.DeleteUserTransactions(ctx, userID) }},
-		{"merchants", func() error { return q.DeleteUserMerchants(ctx, userID) }},
+		{"shops", func() error { return q.DeleteUserMerchants(ctx, userID) }},
 		{"tags", func() error { return q.DeleteUserTags(ctx, userID) }},
-		{"account refs", func() error { return q.ClearUserAccountSelfRefs(ctx, userID) }},
-		{"accounts", func() error { return q.DeleteUserAccounts(ctx, userID) }},
+		{"wallet refs", func() error { return q.ClearUserWalletSelfRefs(ctx, userID) }},
+		{"wallets", func() error { return q.DeleteUserWallets(ctx, userID) }},
 		{"categories", func() error { return q.DeleteUserCategories(ctx, userID) }},
 		{"import jobs", func() error { return q.DeleteUserImportJobs(ctx, userID) }},
 		{"import keys", func() error { return q.DeleteUserImportIdempotency(ctx, userID) }},
@@ -52,7 +49,7 @@ func ResetUserData(ctx context.Context, database *sql.DB, userID string) error {
 			return fmt.Errorf("%s: %w", step.name, err)
 		}
 	}
-	if err := categoryseed.SeedDefaults(ctx, tx, userID); err != nil {
+	if err := category_seed.SeedDefaults(ctx, tx, userID); err != nil {
 		return fmt.Errorf("seed categories: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -100,7 +100,7 @@ const SEMANTIC_DEDUP_WINDOW_MS = 2 * 60 * 60 * 1000;
 function isSemanticDuplicate(
 	existing: InterceptDraft,
 	incoming: ParsedPurchase,
-	extraMerchantName?: string
+	extraShopName?: string
 ): boolean {
 	if (!samePurchaseSource(existing.parsed, incoming)) return false;
 	if (existing.parsed.amount !== incoming.amount) return false;
@@ -114,7 +114,7 @@ function isSemanticDuplicate(
 	}
 
 	const a = normMerchant(existing.merchantName || existing.parsed.merchantText || '');
-	const b = normMerchant(extraMerchantName || incoming.merchantText || '');
+	const b = normMerchant(extraShopName || incoming.merchantText || '');
 	if (a && b && a !== b && !a.includes(b) && !b.includes(a)) {
 		return false;
 	}
@@ -127,8 +127,8 @@ function isSemanticDuplicate(
 export function addInterceptDraft(
 	parsed: ParsedPurchase,
 	extra: {
-		accountId?: string;
-		merchantId?: string;
+		walletId?: string;
+		shopId?: string;
 		merchantName?: string;
 		categoryId?: string;
 		subcategoryId?: string;
@@ -148,8 +148,8 @@ export function addInterceptDraft(
 		id: newId(),
 		createdAt: new Date().toISOString(),
 		parsed,
-		accountId: extra.accountId,
-		merchantId: extra.merchantId,
+		walletId: extra.walletId,
+		shopId: extra.shopId,
 		merchantName: extra.merchantName,
 		categoryId: extra.categoryId,
 		subcategoryId: extra.subcategoryId
@@ -164,7 +164,7 @@ export function updateInterceptDraft(
 	patch: Partial<
 		Pick<
 			InterceptDraft,
-			'accountId' | 'merchantId' | 'merchantName' | 'categoryId' | 'subcategoryId'
+			'walletId' | 'shopId' | 'merchantName' | 'categoryId' | 'subcategoryId'
 		>
 	>,
 	userId?: string | null
@@ -211,7 +211,7 @@ const CANCEL_MATCH_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Drop a purchase draft that matches a cancel/refund push (same amount + bank,
- * preferably merchant / last4). Returns how many drafts were removed (0 or 1).
+ * preferably shop / last4). Returns how many drafts were removed (0 or 1).
  */
 export function removeDraftMatchingCancel(cancel: ParsedPurchase, userId?: string | null): number {
 	const id = userId ?? get(user)?.id;
@@ -245,7 +245,7 @@ export function removeDraftMatchingCancel(cancel: ParsedPurchase, userId?: strin
 			) {
 				score += 4;
 			} else {
-				continue; // both have merchant names but they disagree
+				continue; // both have shop names but they disagree
 			}
 		}
 		// Prefer newest draft when several match.

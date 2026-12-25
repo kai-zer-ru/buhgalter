@@ -14,7 +14,7 @@ import {
 function tx(overrides: Partial<Transaction> = {}): Transaction {
 	return {
 		id: 'tx-1',
-		account_id: 'acc-1',
+		wallet_id: 'acc-1',
 		type: 'expense',
 		amount: 1000,
 		amount_display: '10.00',
@@ -46,6 +46,7 @@ describe('canRepeatTransaction', () => {
 	it('blocks credit-linked payments like edit', () => {
 		expect(canRepeatTransaction(tx({ credit_payment_linked: true }))).toBe(false);
 		expect(canEditTransaction(tx({ credit_payment_linked: true }))).toBe(false);
+		expect(canEditTransaction(tx({ interest_accrual: true }))).toBe(false);
 	});
 
 	it('blocks income and expense with system category', () => {
@@ -121,13 +122,13 @@ describe('dedupeTransferLegs', () => {
 });
 
 describe('masked transfers', () => {
-	it('hides edit and delete when the other account is masked', () => {
+	it('hides edit and delete when the other wallet is masked', () => {
 		const masked = tx({
 			type: 'transfer',
 			transfer_group_id: 'g1',
 			transfer_is_out: true,
-			transfer_account_masked: true,
-			transfer_account_label: 'Личный счёт Иван'
+			transfer_wallet_masked: true,
+			transfer_wallet_label: 'Личный счёт Иван'
 		});
 		expect(canEditTransaction(masked)).toBe(false);
 		expect(canDeleteTransaction(masked)).toBe(false);
@@ -135,11 +136,11 @@ describe('masked transfers', () => {
 });
 
 describe('transactionContributor', () => {
-	it('hides the line for own household transactions', () => {
+	it('hides the line for own family transactions', () => {
 		expect(
 			transactionContributor(
 				{
-					scope: 'household',
+					scope: 'family',
 					created_by: { user_id: 'me', display_name: 'Max' }
 				},
 				'me'
@@ -151,13 +152,13 @@ describe('transactionContributor', () => {
 		expect(
 			transactionContributor(
 				{
-					scope: 'household',
+					scope: 'family',
 					created_by: { user_id: 'b', display_name: 'Ivan' }
 				},
 				'me'
 			)
 		).toEqual({ kind: 'other', name: 'Ivan' });
-		expect(transactionContributor({ scope: 'household', created_by: null }, 'me')).toEqual({
+		expect(transactionContributor({ scope: 'family', created_by: null }, 'me')).toEqual({
 			kind: 'deleted'
 		});
 	});

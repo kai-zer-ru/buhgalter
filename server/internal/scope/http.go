@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 )
 
 func WriteCreateError(w http.ResponseWriter, r *http.Request, err error) bool {
@@ -12,12 +12,12 @@ func WriteCreateError(w http.ResponseWriter, r *http.Request, err error) bool {
 		return false
 	}
 	switch {
-	case errors.Is(err, ErrNoHousehold):
-		apperror.WriteR(w, r, http.StatusConflict, "ERR_HOUSEHOLD_NOT_MEMBER")
+	case errors.Is(err, ErrNoFamily):
+		app_error.WriteR(w, r, http.StatusConflict, "ERR_FAMILY_NOT_MEMBER")
 	case errors.Is(err, ErrInvalidScope):
-		apperror.WriteR(w, r, http.StatusBadRequest, "ERR_SCOPE_MISMATCH")
+		app_error.WriteR(w, r, http.StatusBadRequest, "ERR_SCOPE_MISMATCH")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
 }

@@ -16,21 +16,21 @@
 
 | Метод | Путь | Описание |
 |------|------|----------|
-| `POST` | `/api/v1/auth/login` | Вход, выдаёт session + token в ответе |
-| `POST` | `/api/v1/auth/logout` | Выход и инвалидирование сессии |
-| `POST` | `/api/v1/auth/register` | Регистрация (если включена); статус `pending`, без сессии |
-| `GET` | `/api/v1/auth/verify` | Проверка валидности токена |
-| `GET` | `/api/v1/auth/me` | Текущий пользователь |
-| `POST` | `/api/v1/auth/request-password-reset` | Запрос сброса пароля (body: `{ "login" }`; ответ `204`) |
-| `GET` | `/api/v1/admin/password-reset-requests` | Ожидающие запросы (админ) |
-| `POST` | `/api/v1/admin/password-reset-requests/{id}/ack` | Скрыть запрос из очереди (админ) |
-| `PUT` | `/api/v1/admin/users/{id}/password` | Задать новый пароль пользователю (админ) |
-| `GET` | `/api/v1/ui/meta` | Агрегированные справочники для старта UI |
-| `PUT` | `/api/v1/user/password` | Смена пароля; остальные сессии отзываются |
-| `GET` | `/api/v1/user/tokens` | Список API-токенов |
-| `POST` | `/api/v1/user/tokens` | Создать API-токен |
-| `DELETE` | `/api/v1/user/tokens/{id}` | Отозвать API-токен (только свой) |
-| `DELETE` | `/api/v1/user/data` | Сброс учёта: удалить операции, счета, долги, кредиты и остальное; категории — как у нового пользователя. Профиль, сессии и API-токены сохраняются |
+| `POST` | `/api/v2/auth/login` | Вход, выдаёт session + token в ответе |
+| `POST` | `/api/v2/auth/logout` | Выход и инвалидирование сессии |
+| `POST` | `/api/v2/auth/register` | Регистрация (если включена); статус `pending`, без сессии |
+| `GET` | `/api/v2/auth/verify` | Проверка валидности токена |
+| `GET` | `/api/v2/auth/me` | Текущий пользователь |
+| `POST` | `/api/v2/auth/request-password-reset` | Запрос сброса пароля (body: `{ "login" }`; ответ `204`) |
+| `GET` | `/api/v2/admin/password-reset-requests` | Ожидающие запросы (админ) |
+| `POST` | `/api/v2/admin/password-reset-requests/{id}/ack` | Скрыть запрос из очереди (админ) |
+| `PUT` | `/api/v2/admin/users/{id}/password` | Задать новый пароль пользователю (админ) |
+| `GET` | `/api/v2/ui/meta` | Агрегированные справочники для старта UI |
+| `PUT` | `/api/v2/user/password` | Смена пароля; остальные сессии отзываются |
+| `GET` | `/api/v2/user/tokens` | Список API-токенов |
+| `POST` | `/api/v2/user/tokens` | Создать API-токен |
+| `DELETE` | `/api/v2/user/tokens/{id}` | Отозвать API-токен (только свой) |
+| `DELETE` | `/api/v2/user/data` | Сброс учёта: удалить операции, счета, долги, кредиты и остальное; категории — как у нового пользователя. Профиль, сессии и API-токены сохраняются |
 
 ### API-токены
 
@@ -58,9 +58,9 @@
 
 Self-service смены пароля по e-mail **нет**. Сценарий для self-hosted:
 
-1. Пользователь: `POST /api/v1/auth/request-password-reset` с логином. Ответ всегда `204` (не раскрывает, существует ли учётка). Rate limit: 5 запросов/мин с IP.
-2. Администратор: `GET /api/v1/admin/password-reset-requests` — список ожидающих; `POST .../ack` — скрыть запрос из очереди.
-3. Администратор: `PUT /api/v1/admin/users/{id}/password` — новый пароль; сессии пользователя инвалидируются.
+1. Пользователь: `POST /api/v2/auth/request-password-reset` с логином. Ответ всегда `204` (не раскрывает, существует ли учётка). Rate limit: 5 запросов/мин с IP.
+2. Администратор: `GET /api/v2/admin/password-reset-requests` — список ожидающих; `POST .../ack` — скрыть запрос из очереди.
+3. Администратор: `PUT /api/v2/admin/users/{id}/password` — новый пароль; сессии пользователя инвалидируются.
 
 Схемы в [openapi.yaml](openapi.yaml): `PasswordResetRequest`, пути выше + `GET /ui/meta` (`UIMetaResponse`).
 
@@ -84,7 +84,7 @@ Self-service смены пароля по e-mail **нет**. Сценарий д
 }
 ```
 
-Поле **`field`** опционально: заполняется для ошибок валидации (`ERR_CREDIT_*`, `ERR_INVALID_*`, `ERR_ACCOUNT_*` и аналогичных), чтобы UI мог подсветить конкретное поле формы.
+Поле **`field`** опционально: заполняется для ошибок валидации (`ERR_CREDIT_*`, `ERR_INVALID_*`, `ERR_WALLET_*` и аналогичных), чтобы UI мог подсветить конкретное поле формы.
 
 В интерфейсе код (`ERR_…`) не показывают: `formatApiError` берёт `errors.{code}` из каталога клиента, иначе локализованный `error.message` из `server/locales/`. Если сообщение совпадает с кодом — общий `common.error`. Каждый код из `WriteR` / `WriteL` должен быть в `server/locales/{ru,en}.json` и в `errors.{code}` web и Android (`make ui-i18n-check` → `scripts/check_api_error_i18n.py`).
 

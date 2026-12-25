@@ -8,9 +8,8 @@ import (
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-// GuardTransactionUpdate blocks editing transactions linked to paid credit installments.
 func GuardTransactionUpdate(ctx context.Context, db *sql.DB, userID, txID string) error {
-	_, err := queries(db).GetCreditPaymentLinkByTransactionID(ctx, sqlcdb.GetCreditPaymentLinkByTransactionIDParams{
+	_, err := Queries(db).GetCreditPaymentLinkByTransactionID(ctx, sqlcdb.GetCreditPaymentLinkByTransactionIDParams{
 		TransactionID: &txID,
 		OwnerIds:      []string{userID},
 	})

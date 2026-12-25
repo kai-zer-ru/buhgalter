@@ -16,7 +16,7 @@ describe('parsePostLoginPath', () => {
 		expect(parsePostLoginPath('/register')).toBe('/');
 		expect(parsePostLoginPath('/setup')).toBe('/');
 		expect(parsePostLoginPath(null)).toBe('/');
-		expect(parsePostLoginPath('', '/accounts')).toBe('/accounts');
+		expect(parsePostLoginPath('', '/wallets')).toBe('/wallets');
 	});
 });
 

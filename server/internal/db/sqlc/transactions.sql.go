@@ -7,57 +7,22 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
-
-const accountsWithFutureInMonth = `-- name: AccountsWithFutureInMonth :many
-SELECT DISTINCT account_id
-FROM transactions
-WHERE user_id = ? AND kind = 'future'
-  AND transaction_date >= ? AND transaction_date <= ?
-`
-
-type AccountsWithFutureInMonthParams struct {
-	UserID            string `json:"user_id"`
-	TransactionDate   string `json:"transaction_date"`
-	TransactionDate_2 string `json:"transaction_date_2"`
-}
-
-func (q *Queries) AccountsWithFutureInMonth(ctx context.Context, arg AccountsWithFutureInMonthParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, accountsWithFutureInMonth, arg.UserID, arg.TransactionDate, arg.TransactionDate_2)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var account_id string
-		if err := rows.Scan(&account_id); err != nil {
-			return nil, err
-		}
-		items = append(items, account_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
 
 const activateAppliedCreditFutureTransactions = `-- name: ActivateAppliedCreditFutureTransactions :execrows
 UPDATE transactions
-SET kind = 'manual', updated_at = ?
-WHERE user_id = ?
+SET kind = 'manual', updated_at = $1
+WHERE user_id = $2
   AND kind = 'future'
-  AND transaction_date <= ?
+  AND transaction_date <= $3
   AND id IN (
     SELECT cp.transaction_id
     FROM credit_payments cp
     WHERE cp.transaction_id IS NOT NULL
-      AND cp.is_applied = 1
-      AND cp.exclude_from_stats = 0
+      AND cp.is_applied = TRUE
+      AND cp.exclude_from_stats = FALSE
   )
 `
 
@@ -77,10 +42,10 @@ func (q *Queries) ActivateAppliedCreditFutureTransactions(ctx context.Context, a
 
 const activateFutureTransactionsBefore = `-- name: ActivateFutureTransactionsBefore :execrows
 UPDATE transactions
-SET kind = 'manual', updated_at = ?
-WHERE user_id = ?
+SET kind = 'manual', updated_at = $1
+WHERE user_id = $2
   AND kind = 'future'
-  AND transaction_date <= ?
+  AND transaction_date <= $3
 `
 
 type ActivateFutureTransactionsBeforeParams struct {
@@ -98,7 +63,7 @@ func (q *Queries) ActivateFutureTransactionsBefore(ctx context.Context, arg Acti
 }
 
 const activateTransaction = `-- name: ActivateTransaction :execrows
-UPDATE transactions SET kind = 'manual', updated_at = ? WHERE id = ? AND user_id = ? AND kind = 'future'
+UPDATE transactions SET kind = 'manual', updated_at = $1 WHERE id = $2 AND user_id = $3 AND kind = 'future'
 `
 
 type ActivateTransactionParams struct {
@@ -117,8 +82,8 @@ func (q *Queries) ActivateTransaction(ctx context.Context, arg ActivateTransacti
 
 const clearTransactionSubcategoriesByCategory = `-- name: ClearTransactionSubcategoriesByCategory :exec
 UPDATE transactions
-SET subcategory_id = NULL, updated_at = ?
-WHERE user_id = ? AND category_id = ? AND type = 'transfer'
+SET subcategory_id = NULL, updated_at = $1
+WHERE user_id = $2 AND category_id = $3 AND type = 'transfer'
 `
 
 type ClearTransactionSubcategoriesByCategoryParams struct {
@@ -135,24 +100,14 @@ func (q *Queries) ClearTransactionSubcategoriesByCategory(ctx context.Context, a
 const countInboxTransactions = `-- name: CountInboxTransactions :one
 SELECT COUNT(*) AS count
 FROM transactions t
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($1::text[])
   AND t.type IN ('income', 'expense')
   AND t.category_id IS NULL
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
 `
 
 func (q *Queries) CountInboxTransactions(ctx context.Context, ownerIds []string) (int64, error) {
-	query := countInboxTransactions
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, countInboxTransactions, pq.Array(ownerIds))
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -161,26 +116,26 @@ func (q *Queries) CountInboxTransactions(ctx context.Context, ownerIds []string)
 const countTransactionsFiltered = `-- name: CountTransactionsFiltered :one
 SELECT COUNT(*) AS count
 FROM transactions t
-LEFT JOIN accounts a ON a.id = t.account_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.merchant_id = ?)
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR EXISTS (
+LEFT JOIN wallets a ON a.id = t.wallet_id
+WHERE t.user_id = ANY($24::text[])
+  AND ($1 = '' OR t.wallet_id = $2)
+  AND ($3 = '' OR t.type = $4)
+  AND ($5 = '' OR t.category_id = $6)
+  AND ($7 = '' OR t.kind = $8)
+  AND ($9 = '' OR t.transaction_date >= $10)
+  AND ($11 = '' OR t.transaction_date <= $12)
+  AND ($13 = '' OR t.description LIKE '%' || $14 || '%')
+  AND ($15 = '' OR t.shop_id = $16)
+  AND ($17 = '' OR t.store_id = $18)
+  AND ($19 = '' OR EXISTS (
     SELECT 1 FROM transaction_tags tt
-    WHERE tt.transaction_id = t.id AND tt.tag_id = ?
+    WHERE tt.transaction_id = t.id AND tt.tag_id = $20
   ))
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
-  -- One journal operation per transfer, unless the list is scoped to a single account
-  -- (that account keeps its own leg). Commission stays inside the transfer.
+  -- One journal operation per transfer, unless the list is scoped to a single wallet
+  -- (that wallet keeps its own leg). Commission stays inside the transfer.
   AND (
-    ? != ''
+    $21 != ''
     OR t.type != 'transfer'
     OR t.transfer_group_id IS NULL
     OR t.id = (
@@ -191,78 +146,70 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?)
       LIMIT 1
     )
   )
-  AND (? = '' OR a.currency = ?)
+  AND ($22 = '' OR a.currency = $23)
 `
 
 type CountTransactionsFilteredParams struct {
-	OwnerIds          []string    `json:"owner_ids"`
-	Column2           interface{} `json:"column_2"`
-	AccountID         string      `json:"account_id"`
-	Column4           interface{} `json:"column_4"`
+	Column1           interface{} `json:"column_1"`
+	WalletID          string      `json:"wallet_id"`
+	Column3           interface{} `json:"column_3"`
 	Type              string      `json:"type"`
-	Column6           interface{} `json:"column_6"`
+	Column5           interface{} `json:"column_5"`
 	CategoryID        *string     `json:"category_id"`
-	Column8           interface{} `json:"column_8"`
+	Column7           interface{} `json:"column_7"`
 	Kind              string      `json:"kind"`
-	Column10          interface{} `json:"column_10"`
+	Column9           interface{} `json:"column_9"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column12          interface{} `json:"column_12"`
+	Column11          interface{} `json:"column_11"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column14          interface{} `json:"column_14"`
-	Column15          *string     `json:"column_15"`
-	Column16          interface{} `json:"column_16"`
-	MerchantID        *string     `json:"merchant_id"`
-	Column18          interface{} `json:"column_18"`
+	Column13          interface{} `json:"column_13"`
+	Column14          *string     `json:"column_14"`
+	Column15          interface{} `json:"column_15"`
+	ShopID            *string     `json:"shop_id"`
+	Column17          interface{} `json:"column_17"`
 	StoreID           *string     `json:"store_id"`
-	Column20          interface{} `json:"column_20"`
+	Column19          interface{} `json:"column_19"`
 	TagID             string      `json:"tag_id"`
+	Column21          interface{} `json:"column_21"`
 	Column22          interface{} `json:"column_22"`
-	Column23          interface{} `json:"column_23"`
 	Currency          string      `json:"currency"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 func (q *Queries) CountTransactionsFiltered(ctx context.Context, arg CountTransactionsFilteredParams) (int64, error) {
-	query := countTransactionsFiltered
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column2)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column10)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column12)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column14)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.MerchantID)
-	queryParams = append(queryParams, arg.Column18)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column20)
-	queryParams = append(queryParams, arg.TagID)
-	queryParams = append(queryParams, arg.Column22)
-	queryParams = append(queryParams, arg.Column23)
-	queryParams = append(queryParams, arg.Currency)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, countTransactionsFiltered,
+		arg.Column1,
+		arg.WalletID,
+		arg.Column3,
+		arg.Type,
+		arg.Column5,
+		arg.CategoryID,
+		arg.Column7,
+		arg.Kind,
+		arg.Column9,
+		arg.TransactionDate,
+		arg.Column11,
+		arg.TransactionDate_2,
+		arg.Column13,
+		arg.Column14,
+		arg.Column15,
+		arg.ShopID,
+		arg.Column17,
+		arg.StoreID,
+		arg.Column19,
+		arg.TagID,
+		arg.Column21,
+		arg.Column22,
+		arg.Currency,
+		pq.Array(arg.OwnerIds),
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const deleteTransaction = `-- name: DeleteTransaction :execrows
-DELETE FROM transactions WHERE id = ? AND user_id = ?
+DELETE FROM transactions WHERE id = $1 AND user_id = $2
 `
 
 type DeleteTransactionParams struct {
@@ -279,7 +226,7 @@ func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionPa
 }
 
 const deleteTransactionsByGroup = `-- name: DeleteTransactionsByGroup :execrows
-DELETE FROM transactions WHERE transfer_group_id = ? AND user_id = ?
+DELETE FROM transactions WHERE transfer_group_id = $1 AND user_id = $2
 `
 
 type DeleteTransactionsByGroupParams struct {
@@ -298,7 +245,7 @@ func (q *Queries) DeleteTransactionsByGroup(ctx context.Context, arg DeleteTrans
 const getCategoryByNameAndType = `-- name: GetCategoryByNameAndType :one
 SELECT id, name, type, icon, sort_order, is_primary, is_system, created_at
 FROM categories
-WHERE user_id = ? AND name = ? AND type = ?
+WHERE user_id = $1 AND name = $2 AND type = $3
 `
 
 type GetCategoryByNameAndTypeParams struct {
@@ -313,8 +260,8 @@ type GetCategoryByNameAndTypeRow struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 }
 
@@ -334,24 +281,24 @@ func (q *Queries) GetCategoryByNameAndType(ctx context.Context, arg GetCategoryB
 	return i, err
 }
 
-const getLatestTransactionCreatedAtForAccount = `-- name: GetLatestTransactionCreatedAtForAccount :one
+const getLatestTransactionCreatedAtForWallet = `-- name: GetLatestTransactionCreatedAtForWallet :one
 SELECT created_at
 FROM transactions
-WHERE user_id = ?
-  AND account_id = ?
-  AND transaction_date = ?
+WHERE user_id = $1
+  AND wallet_id = $2
+  AND transaction_date = $3
 ORDER BY created_at DESC, id DESC
 LIMIT 1
 `
 
-type GetLatestTransactionCreatedAtForAccountParams struct {
+type GetLatestTransactionCreatedAtForWalletParams struct {
 	UserID          string `json:"user_id"`
-	AccountID       string `json:"account_id"`
+	WalletID        string `json:"wallet_id"`
 	TransactionDate string `json:"transaction_date"`
 }
 
-func (q *Queries) GetLatestTransactionCreatedAtForAccount(ctx context.Context, arg GetLatestTransactionCreatedAtForAccountParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLatestTransactionCreatedAtForAccount, arg.UserID, arg.AccountID, arg.TransactionDate)
+func (q *Queries) GetLatestTransactionCreatedAtForWallet(ctx context.Context, arg GetLatestTransactionCreatedAtForWalletParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getLatestTransactionCreatedAtForWallet, arg.UserID, arg.WalletID, arg.TransactionDate)
 	var created_at string
 	err := row.Scan(&created_at)
 	return created_at, err
@@ -363,7 +310,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -371,27 +318,27 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     CASE
         WHEN t.transfer_group_id IS NULL THEN 0
@@ -407,7 +354,7 @@ SELECT
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     CASE
         WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL THEN (
-            SELECT COALESCE(SUM(x.amount), 0)
+            SELECT CAST(COALESCE(SUM(x.amount), 0) AS BIGINT)
             FROM transactions x
             WHERE x.transfer_group_id = t.transfer_group_id
               AND x.type = 'expense'
@@ -415,15 +362,15 @@ SELECT
         ELSE 0
     END AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.id = ?1 AND t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.id = $1 AND t.user_id = ANY($2::text[])
 `
 
 type GetTransactionByIDParams struct {
@@ -432,65 +379,54 @@ type GetTransactionByIDParams struct {
 }
 
 type GetTransactionByIDRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) GetTransactionByID(ctx context.Context, arg GetTransactionByIDParams) (GetTransactionByIDRow, error) {
-	query := getTransactionByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getTransactionByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetTransactionByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
 		&i.CreatedByUserID,
 		&i.CreatedByDisplayName,
-		&i.AccountID,
+		&i.WalletID,
 		&i.Type,
 		&i.Kind,
 		&i.Amount,
@@ -498,27 +434,27 @@ func (q *Queries) GetTransactionByID(ctx context.Context, arg GetTransactionByID
 		&i.CategoryID,
 		&i.SubcategoryID,
 		&i.TransferGroupID,
-		&i.TransferAccountID,
+		&i.TransferWalletID,
 		&i.SubscriptionID,
-		&i.MerchantID,
+		&i.ShopID,
 		&i.StoreID,
 		&i.ReceiptImportID,
 		&i.ReceiptItemIndex,
 		&i.TransactionDate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.MerchantName,
-		&i.MerchantIcon,
+		&i.ShopName,
+		&i.ShopIcon,
 		&i.CategoryName,
 		&i.CategoryIcon,
 		&i.CategoryIsSystem,
 		&i.SubcategoryName,
 		&i.SubcategoryIcon,
-		&i.AccountName,
-		&i.AccountStatus,
-		&i.AccountCurrency,
-		&i.TransferAccountName,
-		&i.TransferAccountStatus,
+		&i.WalletName,
+		&i.WalletStatus,
+		&i.WalletCurrency,
+		&i.TransferWalletName,
+		&i.TransferWalletStatus,
 		&i.StoreName,
 		&i.TransferIsOut,
 		&i.CreditPaymentLinked,
@@ -528,7 +464,7 @@ func (q *Queries) GetTransactionByID(ctx context.Context, arg GetTransactionByID
 }
 
 const getUserTimezone = `-- name: GetUserTimezone :one
-SELECT timezone FROM users WHERE id = ?
+SELECT timezone FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserTimezone(ctx context.Context, id string) (string, error) {
@@ -541,13 +477,13 @@ func (q *Queries) GetUserTimezone(ctx context.Context, id string) (string, error
 const hasFutureInMonth = `-- name: HasFutureInMonth :one
 SELECT COUNT(*) AS count
 FROM transactions
-WHERE user_id = ? AND account_id = ? AND kind = 'future'
-  AND transaction_date >= ? AND transaction_date <= ?
+WHERE user_id = $1 AND wallet_id = $2 AND kind = 'future'
+  AND transaction_date >= $3 AND transaction_date <= $4
 `
 
 type HasFutureInMonthParams struct {
 	UserID            string `json:"user_id"`
-	AccountID         string `json:"account_id"`
+	WalletID          string `json:"wallet_id"`
 	TransactionDate   string `json:"transaction_date"`
 	TransactionDate_2 string `json:"transaction_date_2"`
 }
@@ -555,7 +491,7 @@ type HasFutureInMonthParams struct {
 func (q *Queries) HasFutureInMonth(ctx context.Context, arg HasFutureInMonthParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasFutureInMonth,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.TransactionDate,
 		arg.TransactionDate_2,
 	)
@@ -566,42 +502,42 @@ func (q *Queries) HasFutureInMonth(ctx context.Context, arg HasFutureInMonthPara
 
 const insertTransaction = `-- name: InsertTransaction :exec
 INSERT INTO transactions (
-    id, user_id, account_id, type, kind, amount, description,
-    category_id, subcategory_id, transfer_group_id, transfer_account_id,
+    id, user_id, wallet_id, type, kind, amount, description,
+    category_id, subcategory_id, transfer_group_id, transfer_wallet_id,
     store_id, receipt_import_id, receipt_item_index,
-    transaction_date, affects_balance, subscription_id, merchant_id, created_by_user_id, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    transaction_date, affects_balance, subscription_id, shop_id, created_by_user_id, created_at, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 `
 
 type InsertTransactionParams struct {
-	ID                string  `json:"id"`
-	UserID            string  `json:"user_id"`
-	AccountID         string  `json:"account_id"`
-	Type              string  `json:"type"`
-	Kind              string  `json:"kind"`
-	Amount            int64   `json:"amount"`
-	Description       *string `json:"description"`
-	CategoryID        *string `json:"category_id"`
-	SubcategoryID     *string `json:"subcategory_id"`
-	TransferGroupID   *string `json:"transfer_group_id"`
-	TransferAccountID *string `json:"transfer_account_id"`
-	StoreID           *string `json:"store_id"`
-	ReceiptImportID   *string `json:"receipt_import_id"`
-	ReceiptItemIndex  *int64  `json:"receipt_item_index"`
-	TransactionDate   string  `json:"transaction_date"`
-	AffectsBalance    int64   `json:"affects_balance"`
-	SubscriptionID    *string `json:"subscription_id"`
-	MerchantID        *string `json:"merchant_id"`
-	CreatedByUserID   *string `json:"created_by_user_id"`
-	CreatedAt         string  `json:"created_at"`
-	UpdatedAt         string  `json:"updated_at"`
+	ID               string  `json:"id"`
+	UserID           string  `json:"user_id"`
+	WalletID         string  `json:"wallet_id"`
+	Type             string  `json:"type"`
+	Kind             string  `json:"kind"`
+	Amount           int64   `json:"amount"`
+	Description      *string `json:"description"`
+	CategoryID       *string `json:"category_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	TransferGroupID  *string `json:"transfer_group_id"`
+	TransferWalletID *string `json:"transfer_wallet_id"`
+	StoreID          *string `json:"store_id"`
+	ReceiptImportID  *string `json:"receipt_import_id"`
+	ReceiptItemIndex *int64  `json:"receipt_item_index"`
+	TransactionDate  string  `json:"transaction_date"`
+	AffectsBalance   bool    `json:"affects_balance"`
+	SubscriptionID   *string `json:"subscription_id"`
+	ShopID           *string `json:"shop_id"`
+	CreatedByUserID  *string `json:"created_by_user_id"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
 }
 
 func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionParams) error {
 	_, err := q.db.ExecContext(ctx, insertTransaction,
 		arg.ID,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.Type,
 		arg.Kind,
 		arg.Amount,
@@ -609,14 +545,14 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.TransferGroupID,
-		arg.TransferAccountID,
+		arg.TransferWalletID,
 		arg.StoreID,
 		arg.ReceiptImportID,
 		arg.ReceiptItemIndex,
 		arg.TransactionDate,
 		arg.AffectsBalance,
 		arg.SubscriptionID,
-		arg.MerchantID,
+		arg.ShopID,
 		arg.CreatedByUserID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -628,7 +564,7 @@ const listDueFutureTransactions = `-- name: ListDueFutureTransactions :many
 SELECT
     t.id,
     t.user_id,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -636,9 +572,9 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
@@ -646,57 +582,46 @@ SELECT
     t.affects_balance,
     t.created_at,
     t.updated_at,
-    a.currency AS account_currency
+    a.currency AS wallet_currency
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = t.wallet_id
+WHERE t.user_id = ANY($2::text[])
   AND t.kind = 'future'
-  AND t.transaction_date <= ?
+  AND t.transaction_date <= $1
 ORDER BY t.transaction_date ASC, t.created_at ASC
 `
 
 type ListDueFutureTransactionsParams struct {
-	OwnerIds        []string `json:"owner_ids"`
 	TransactionDate string   `json:"transaction_date"`
+	OwnerIds        []string `json:"owner_ids"`
 }
 
 type ListDueFutureTransactionsRow struct {
-	ID                string  `json:"id"`
-	UserID            string  `json:"user_id"`
-	AccountID         string  `json:"account_id"`
-	Type              string  `json:"type"`
-	Kind              string  `json:"kind"`
-	Amount            int64   `json:"amount"`
-	Description       *string `json:"description"`
-	CategoryID        *string `json:"category_id"`
-	SubcategoryID     *string `json:"subcategory_id"`
-	TransferGroupID   *string `json:"transfer_group_id"`
-	TransferAccountID *string `json:"transfer_account_id"`
-	SubscriptionID    *string `json:"subscription_id"`
-	MerchantID        *string `json:"merchant_id"`
-	StoreID           *string `json:"store_id"`
-	ReceiptImportID   *string `json:"receipt_import_id"`
-	ReceiptItemIndex  *int64  `json:"receipt_item_index"`
-	TransactionDate   string  `json:"transaction_date"`
-	AffectsBalance    int64   `json:"affects_balance"`
-	CreatedAt         string  `json:"created_at"`
-	UpdatedAt         string  `json:"updated_at"`
-	AccountCurrency   string  `json:"account_currency"`
+	ID               string  `json:"id"`
+	UserID           string  `json:"user_id"`
+	WalletID         string  `json:"wallet_id"`
+	Type             string  `json:"type"`
+	Kind             string  `json:"kind"`
+	Amount           int64   `json:"amount"`
+	Description      *string `json:"description"`
+	CategoryID       *string `json:"category_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	TransferGroupID  *string `json:"transfer_group_id"`
+	TransferWalletID *string `json:"transfer_wallet_id"`
+	SubscriptionID   *string `json:"subscription_id"`
+	ShopID           *string `json:"shop_id"`
+	StoreID          *string `json:"store_id"`
+	ReceiptImportID  *string `json:"receipt_import_id"`
+	ReceiptItemIndex *int64  `json:"receipt_item_index"`
+	TransactionDate  string  `json:"transaction_date"`
+	AffectsBalance   bool    `json:"affects_balance"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
+	WalletCurrency   string  `json:"wallet_currency"`
 }
 
 func (q *Queries) ListDueFutureTransactions(ctx context.Context, arg ListDueFutureTransactionsParams) ([]ListDueFutureTransactionsRow, error) {
-	query := listDueFutureTransactions
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.TransactionDate)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listDueFutureTransactions, arg.TransactionDate, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +632,7 @@ func (q *Queries) ListDueFutureTransactions(ctx context.Context, arg ListDueFutu
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -715,9 +640,9 @@ func (q *Queries) ListDueFutureTransactions(ctx context.Context, arg ListDueFutu
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
@@ -725,7 +650,7 @@ func (q *Queries) ListDueFutureTransactions(ctx context.Context, arg ListDueFutu
 			&i.AffectsBalance,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.AccountCurrency,
+			&i.WalletCurrency,
 		); err != nil {
 			return nil, err
 		}
@@ -746,7 +671,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -754,108 +679,96 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     0 AS transfer_is_out,
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     0 AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($3::text[])
   AND t.type IN ('income', 'expense')
   AND t.category_id IS NULL
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
 ORDER BY t.transaction_date ASC, t.created_at ASC
-LIMIT ? OFFSET ?
+LIMIT $1 OFFSET $2
 `
 
 type ListInboxTransactionsDateAscParams struct {
-	OwnerIds []string `json:"owner_ids"`
 	Limit    int64    `json:"limit"`
 	Offset   int64    `json:"offset"`
+	OwnerIds []string `json:"owner_ids"`
 }
 
 type ListInboxTransactionsDateAscRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) ListInboxTransactionsDateAsc(ctx context.Context, arg ListInboxTransactionsDateAscParams) ([]ListInboxTransactionsDateAscRow, error) {
-	query := listInboxTransactionsDateAsc
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Limit)
-	queryParams = append(queryParams, arg.Offset)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listInboxTransactionsDateAsc, arg.Limit, arg.Offset, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -868,7 +781,7 @@ func (q *Queries) ListInboxTransactionsDateAsc(ctx context.Context, arg ListInbo
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -876,27 +789,27 @@ func (q *Queries) ListInboxTransactionsDateAsc(ctx context.Context, arg ListInbo
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 			&i.CreditPaymentLinked,
@@ -921,7 +834,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -929,108 +842,96 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     0 AS transfer_is_out,
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     0 AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($3::text[])
   AND t.type IN ('income', 'expense')
   AND t.category_id IS NULL
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
 ORDER BY t.transaction_date DESC, t.created_at DESC
-LIMIT ? OFFSET ?
+LIMIT $1 OFFSET $2
 `
 
 type ListInboxTransactionsDateDescParams struct {
-	OwnerIds []string `json:"owner_ids"`
 	Limit    int64    `json:"limit"`
 	Offset   int64    `json:"offset"`
+	OwnerIds []string `json:"owner_ids"`
 }
 
 type ListInboxTransactionsDateDescRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) ListInboxTransactionsDateDesc(ctx context.Context, arg ListInboxTransactionsDateDescParams) ([]ListInboxTransactionsDateDescRow, error) {
-	query := listInboxTransactionsDateDesc
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Limit)
-	queryParams = append(queryParams, arg.Offset)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listInboxTransactionsDateDesc, arg.Limit, arg.Offset, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -1043,7 +944,7 @@ func (q *Queries) ListInboxTransactionsDateDesc(ctx context.Context, arg ListInb
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -1051,27 +952,27 @@ func (q *Queries) ListInboxTransactionsDateDesc(ctx context.Context, arg ListInb
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 			&i.CreditPaymentLinked,
@@ -1096,7 +997,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -1104,27 +1005,27 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     CASE
         WHEN t.transfer_group_id IS NULL THEN 0
@@ -1140,7 +1041,7 @@ SELECT
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     CASE
         WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL THEN (
-            SELECT COALESCE(SUM(x.amount), 0)
+            SELECT CAST(COALESCE(SUM(x.amount), 0) AS BIGINT)
             FROM transactions x
             WHERE x.transfer_group_id = t.transfer_group_id
               AND x.type = 'expense'
@@ -1148,15 +1049,15 @@ SELECT
         ELSE 0
     END AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($2::text[])
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
   AND (
     t.type != 'transfer'
@@ -1170,67 +1071,56 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?)
     )
   )
 ORDER BY t.transaction_date DESC, t.created_at DESC
-LIMIT ?
+LIMIT $1
 `
 
 type ListRecentTransactionsParams struct {
-	OwnerIds []string `json:"owner_ids"`
 	Limit    int64    `json:"limit"`
+	OwnerIds []string `json:"owner_ids"`
 }
 
 type ListRecentTransactionsRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) ListRecentTransactions(ctx context.Context, arg ListRecentTransactionsParams) ([]ListRecentTransactionsRow, error) {
-	query := listRecentTransactions
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Limit)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listRecentTransactions, arg.Limit, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -1243,7 +1133,7 @@ func (q *Queries) ListRecentTransactions(ctx context.Context, arg ListRecentTran
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -1251,27 +1141,27 @@ func (q *Queries) ListRecentTransactions(ctx context.Context, arg ListRecentTran
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 			&i.CreditPaymentLinked,
@@ -1296,7 +1186,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -1304,27 +1194,27 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     CASE
         WHEN t.transfer_group_id IS NULL THEN 0
@@ -1338,14 +1228,14 @@ SELECT
         ELSE 0
     END AS transfer_is_out
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
-WHERE t.transfer_group_id = ?1 AND t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.transfer_group_id = $1 AND t.user_id = ANY($2::text[])
 ORDER BY t.created_at ASC, t.id ASC
 `
 
@@ -1355,56 +1245,45 @@ type ListTransactionsByTransferGroupParams struct {
 }
 
 type ListTransactionsByTransferGroupRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
 }
 
 func (q *Queries) ListTransactionsByTransferGroup(ctx context.Context, arg ListTransactionsByTransferGroupParams) ([]ListTransactionsByTransferGroupRow, error) {
-	query := listTransactionsByTransferGroup
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.TransferGroupID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTransactionsByTransferGroup, arg.TransferGroupID, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -1417,7 +1296,7 @@ func (q *Queries) ListTransactionsByTransferGroup(ctx context.Context, arg ListT
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -1425,27 +1304,27 @@ func (q *Queries) ListTransactionsByTransferGroup(ctx context.Context, arg ListT
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 		); err != nil {
@@ -1468,7 +1347,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -1476,27 +1355,27 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     CASE
         WHEN t.transfer_group_id IS NULL THEN 0
@@ -1512,7 +1391,7 @@ SELECT
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     CASE
         WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL THEN (
-            SELECT COALESCE(SUM(x.amount), 0)
+            SELECT CAST(COALESCE(SUM(x.amount), 0) AS BIGINT)
             FROM transactions x
             WHERE x.transfer_group_id = t.transfer_group_id
               AND x.type = 'expense'
@@ -1520,33 +1399,33 @@ SELECT
         ELSE 0
     END AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.merchant_id = ?)
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR EXISTS (
+WHERE t.user_id = ANY($26::text[])
+  AND ($1 = '' OR t.wallet_id = $2)
+  AND ($3 = '' OR t.type = $4)
+  AND ($5 = '' OR t.category_id = $6)
+  AND ($7 = '' OR t.kind = $8)
+  AND ($9 = '' OR t.transaction_date >= $10)
+  AND ($11 = '' OR t.transaction_date <= $12)
+  AND ($13 = '' OR t.description LIKE '%' || $14 || '%')
+  AND ($15 = '' OR t.shop_id = $16)
+  AND ($17 = '' OR t.store_id = $18)
+  AND ($19 = '' OR EXISTS (
     SELECT 1 FROM transaction_tags tt
-    WHERE tt.transaction_id = t.id AND tt.tag_id = ?
+    WHERE tt.transaction_id = t.id AND tt.tag_id = $20
   ))
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
-  -- One journal operation per transfer, unless the list is scoped to a single account
-  -- (that account keeps its own leg). Commission stays inside the transfer.
+  -- One journal operation per transfer, unless the list is scoped to a single wallet
+  -- (that wallet keeps its own leg). Commission stays inside the transfer.
   AND (
-    ? != ''
+    $21 != ''
     OR t.type != 'transfer'
     OR t.transfer_group_id IS NULL
     OR t.id = (
@@ -1557,117 +1436,109 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?)
       LIMIT 1
     )
   )
-  AND (? = '' OR a.currency = ?)
+  AND ($22 = '' OR a.currency = $23)
 ORDER BY t.transaction_date ASC, t.created_at ASC
-LIMIT ? OFFSET ?
+LIMIT $24 OFFSET $25
 `
 
 type ListTransactionsFilteredDateAscParams struct {
-	OwnerIds          []string    `json:"owner_ids"`
-	Column2           interface{} `json:"column_2"`
-	AccountID         string      `json:"account_id"`
-	Column4           interface{} `json:"column_4"`
+	Column1           interface{} `json:"column_1"`
+	WalletID          string      `json:"wallet_id"`
+	Column3           interface{} `json:"column_3"`
 	Type              string      `json:"type"`
-	Column6           interface{} `json:"column_6"`
+	Column5           interface{} `json:"column_5"`
 	CategoryID        *string     `json:"category_id"`
-	Column8           interface{} `json:"column_8"`
+	Column7           interface{} `json:"column_7"`
 	Kind              string      `json:"kind"`
-	Column10          interface{} `json:"column_10"`
+	Column9           interface{} `json:"column_9"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column12          interface{} `json:"column_12"`
+	Column11          interface{} `json:"column_11"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column14          interface{} `json:"column_14"`
-	Column15          *string     `json:"column_15"`
-	Column16          interface{} `json:"column_16"`
-	MerchantID        *string     `json:"merchant_id"`
-	Column18          interface{} `json:"column_18"`
+	Column13          interface{} `json:"column_13"`
+	Column14          *string     `json:"column_14"`
+	Column15          interface{} `json:"column_15"`
+	ShopID            *string     `json:"shop_id"`
+	Column17          interface{} `json:"column_17"`
 	StoreID           *string     `json:"store_id"`
-	Column20          interface{} `json:"column_20"`
+	Column19          interface{} `json:"column_19"`
 	TagID             string      `json:"tag_id"`
+	Column21          interface{} `json:"column_21"`
 	Column22          interface{} `json:"column_22"`
-	Column23          interface{} `json:"column_23"`
 	Currency          string      `json:"currency"`
 	Limit             int64       `json:"limit"`
 	Offset            int64       `json:"offset"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type ListTransactionsFilteredDateAscRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) ListTransactionsFilteredDateAsc(ctx context.Context, arg ListTransactionsFilteredDateAscParams) ([]ListTransactionsFilteredDateAscRow, error) {
-	query := listTransactionsFilteredDateAsc
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column2)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column10)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column12)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column14)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.MerchantID)
-	queryParams = append(queryParams, arg.Column18)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column20)
-	queryParams = append(queryParams, arg.TagID)
-	queryParams = append(queryParams, arg.Column22)
-	queryParams = append(queryParams, arg.Column23)
-	queryParams = append(queryParams, arg.Currency)
-	queryParams = append(queryParams, arg.Limit)
-	queryParams = append(queryParams, arg.Offset)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTransactionsFilteredDateAsc,
+		arg.Column1,
+		arg.WalletID,
+		arg.Column3,
+		arg.Type,
+		arg.Column5,
+		arg.CategoryID,
+		arg.Column7,
+		arg.Kind,
+		arg.Column9,
+		arg.TransactionDate,
+		arg.Column11,
+		arg.TransactionDate_2,
+		arg.Column13,
+		arg.Column14,
+		arg.Column15,
+		arg.ShopID,
+		arg.Column17,
+		arg.StoreID,
+		arg.Column19,
+		arg.TagID,
+		arg.Column21,
+		arg.Column22,
+		arg.Currency,
+		arg.Limit,
+		arg.Offset,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1680,7 +1551,7 @@ func (q *Queries) ListTransactionsFilteredDateAsc(ctx context.Context, arg ListT
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -1688,27 +1559,27 @@ func (q *Queries) ListTransactionsFilteredDateAsc(ctx context.Context, arg ListT
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 			&i.CreditPaymentLinked,
@@ -1733,7 +1604,7 @@ SELECT
     t.user_id,
     t.created_by_user_id,
     COALESCE(cb.display_name, '') AS created_by_display_name,
-    t.account_id,
+    t.wallet_id,
     t.type,
     t.kind,
     t.amount,
@@ -1741,27 +1612,27 @@ SELECT
     t.category_id,
     t.subcategory_id,
     t.transfer_group_id,
-    t.transfer_account_id,
+    t.transfer_wallet_id,
     t.subscription_id,
-    t.merchant_id,
+    t.shop_id,
     t.store_id,
     t.receipt_import_id,
     t.receipt_item_index,
     t.transaction_date,
     t.created_at,
     t.updated_at,
-    m.name AS merchant_name,
-    m.icon AS merchant_icon,
+    m.name AS shop_name,
+    m.icon AS shop_icon,
     c.name AS category_name,
     c.icon AS category_icon,
     c.is_system AS category_is_system,
     s.name AS subcategory_name,
     s.icon AS subcategory_icon,
-    a.name AS account_name,
-    a.status AS account_status,
-    a.currency AS account_currency,
-    ta.name AS transfer_account_name,
-    ta.status AS transfer_account_status,
+    a.name AS wallet_name,
+    a.status AS wallet_status,
+    a.currency AS wallet_currency,
+    ta.name AS transfer_wallet_name,
+    ta.status AS transfer_wallet_status,
     st.name AS store_name,
     CASE
         WHEN t.transfer_group_id IS NULL THEN 0
@@ -1777,7 +1648,7 @@ SELECT
     CASE WHEN cp.id IS NOT NULL THEN 1 ELSE 0 END AS credit_payment_linked,
     CASE
         WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL THEN (
-            SELECT COALESCE(SUM(x.amount), 0)
+            SELECT CAST(COALESCE(SUM(x.amount), 0) AS BIGINT)
             FROM transactions x
             WHERE x.transfer_group_id = t.transfer_group_id
               AND x.type = 'expense'
@@ -1785,33 +1656,33 @@ SELECT
         ELSE 0
     END AS commission
 FROM transactions t
-LEFT JOIN merchants m ON m.id = t.merchant_id
+LEFT JOIN shops m ON m.id = t.shop_id
 LEFT JOIN stores st ON st.id = t.store_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-LEFT JOIN accounts a ON a.id = t.account_id
-LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+LEFT JOIN wallets a ON a.id = t.wallet_id
+LEFT JOIN wallets ta ON ta.id = t.transfer_wallet_id
 LEFT JOIN users cb ON cb.id = t.created_by_user_id
 LEFT JOIN credit_payments cp ON cp.transaction_id = t.id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.merchant_id = ?)
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR EXISTS (
+WHERE t.user_id = ANY($26::text[])
+  AND ($1 = '' OR t.wallet_id = $2)
+  AND ($3 = '' OR t.type = $4)
+  AND ($5 = '' OR t.category_id = $6)
+  AND ($7 = '' OR t.kind = $8)
+  AND ($9 = '' OR t.transaction_date >= $10)
+  AND ($11 = '' OR t.transaction_date <= $12)
+  AND ($13 = '' OR t.description LIKE '%' || $14 || '%')
+  AND ($15 = '' OR t.shop_id = $16)
+  AND ($17 = '' OR t.store_id = $18)
+  AND ($19 = '' OR EXISTS (
     SELECT 1 FROM transaction_tags tt
-    WHERE tt.transaction_id = t.id AND tt.tag_id = ?
+    WHERE tt.transaction_id = t.id AND tt.tag_id = $20
   ))
   AND NOT (t.type = 'expense' AND t.transfer_group_id IS NOT NULL)
-  -- One journal operation per transfer, unless the list is scoped to a single account
-  -- (that account keeps its own leg). Commission stays inside the transfer.
+  -- One journal operation per transfer, unless the list is scoped to a single wallet
+  -- (that wallet keeps its own leg). Commission stays inside the transfer.
   AND (
-    ? != ''
+    $21 != ''
     OR t.type != 'transfer'
     OR t.transfer_group_id IS NULL
     OR t.id = (
@@ -1822,117 +1693,109 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?)
       LIMIT 1
     )
   )
-  AND (? = '' OR a.currency = ?)
+  AND ($22 = '' OR a.currency = $23)
 ORDER BY t.transaction_date DESC, t.created_at DESC
-LIMIT ? OFFSET ?
+LIMIT $24 OFFSET $25
 `
 
 type ListTransactionsFilteredDateDescParams struct {
-	OwnerIds          []string    `json:"owner_ids"`
-	Column2           interface{} `json:"column_2"`
-	AccountID         string      `json:"account_id"`
-	Column4           interface{} `json:"column_4"`
+	Column1           interface{} `json:"column_1"`
+	WalletID          string      `json:"wallet_id"`
+	Column3           interface{} `json:"column_3"`
 	Type              string      `json:"type"`
-	Column6           interface{} `json:"column_6"`
+	Column5           interface{} `json:"column_5"`
 	CategoryID        *string     `json:"category_id"`
-	Column8           interface{} `json:"column_8"`
+	Column7           interface{} `json:"column_7"`
 	Kind              string      `json:"kind"`
-	Column10          interface{} `json:"column_10"`
+	Column9           interface{} `json:"column_9"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column12          interface{} `json:"column_12"`
+	Column11          interface{} `json:"column_11"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column14          interface{} `json:"column_14"`
-	Column15          *string     `json:"column_15"`
-	Column16          interface{} `json:"column_16"`
-	MerchantID        *string     `json:"merchant_id"`
-	Column18          interface{} `json:"column_18"`
+	Column13          interface{} `json:"column_13"`
+	Column14          *string     `json:"column_14"`
+	Column15          interface{} `json:"column_15"`
+	ShopID            *string     `json:"shop_id"`
+	Column17          interface{} `json:"column_17"`
 	StoreID           *string     `json:"store_id"`
-	Column20          interface{} `json:"column_20"`
+	Column19          interface{} `json:"column_19"`
 	TagID             string      `json:"tag_id"`
+	Column21          interface{} `json:"column_21"`
 	Column22          interface{} `json:"column_22"`
-	Column23          interface{} `json:"column_23"`
 	Currency          string      `json:"currency"`
 	Limit             int64       `json:"limit"`
 	Offset            int64       `json:"offset"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type ListTransactionsFilteredDateDescRow struct {
-	ID                    string  `json:"id"`
-	UserID                string  `json:"user_id"`
-	CreatedByUserID       *string `json:"created_by_user_id"`
-	CreatedByDisplayName  string  `json:"created_by_display_name"`
-	AccountID             string  `json:"account_id"`
-	Type                  string  `json:"type"`
-	Kind                  string  `json:"kind"`
-	Amount                int64   `json:"amount"`
-	Description           *string `json:"description"`
-	CategoryID            *string `json:"category_id"`
-	SubcategoryID         *string `json:"subcategory_id"`
-	TransferGroupID       *string `json:"transfer_group_id"`
-	TransferAccountID     *string `json:"transfer_account_id"`
-	SubscriptionID        *string `json:"subscription_id"`
-	MerchantID            *string `json:"merchant_id"`
-	StoreID               *string `json:"store_id"`
-	ReceiptImportID       *string `json:"receipt_import_id"`
-	ReceiptItemIndex      *int64  `json:"receipt_item_index"`
-	TransactionDate       string  `json:"transaction_date"`
-	CreatedAt             string  `json:"created_at"`
-	UpdatedAt             string  `json:"updated_at"`
-	MerchantName          *string `json:"merchant_name"`
-	MerchantIcon          *string `json:"merchant_icon"`
-	CategoryName          *string `json:"category_name"`
-	CategoryIcon          *string `json:"category_icon"`
-	CategoryIsSystem      *int64  `json:"category_is_system"`
-	SubcategoryName       *string `json:"subcategory_name"`
-	SubcategoryIcon       *string `json:"subcategory_icon"`
-	AccountName           *string `json:"account_name"`
-	AccountStatus         *string `json:"account_status"`
-	AccountCurrency       *string `json:"account_currency"`
-	TransferAccountName   *string `json:"transfer_account_name"`
-	TransferAccountStatus *string `json:"transfer_account_status"`
-	StoreName             *string `json:"store_name"`
-	TransferIsOut         int64   `json:"transfer_is_out"`
-	CreditPaymentLinked   int64   `json:"credit_payment_linked"`
-	Commission            int64   `json:"commission"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"user_id"`
+	CreatedByUserID      *string `json:"created_by_user_id"`
+	CreatedByDisplayName string  `json:"created_by_display_name"`
+	WalletID             string  `json:"wallet_id"`
+	Type                 string  `json:"type"`
+	Kind                 string  `json:"kind"`
+	Amount               int64   `json:"amount"`
+	Description          *string `json:"description"`
+	CategoryID           *string `json:"category_id"`
+	SubcategoryID        *string `json:"subcategory_id"`
+	TransferGroupID      *string `json:"transfer_group_id"`
+	TransferWalletID     *string `json:"transfer_wallet_id"`
+	SubscriptionID       *string `json:"subscription_id"`
+	ShopID               *string `json:"shop_id"`
+	StoreID              *string `json:"store_id"`
+	ReceiptImportID      *string `json:"receipt_import_id"`
+	ReceiptItemIndex     *int64  `json:"receipt_item_index"`
+	TransactionDate      string  `json:"transaction_date"`
+	CreatedAt            string  `json:"created_at"`
+	UpdatedAt            string  `json:"updated_at"`
+	ShopName             *string `json:"shop_name"`
+	ShopIcon             *string `json:"shop_icon"`
+	CategoryName         *string `json:"category_name"`
+	CategoryIcon         *string `json:"category_icon"`
+	CategoryIsSystem     *bool   `json:"category_is_system"`
+	SubcategoryName      *string `json:"subcategory_name"`
+	SubcategoryIcon      *string `json:"subcategory_icon"`
+	WalletName           *string `json:"wallet_name"`
+	WalletStatus         *string `json:"wallet_status"`
+	WalletCurrency       *string `json:"wallet_currency"`
+	TransferWalletName   *string `json:"transfer_wallet_name"`
+	TransferWalletStatus *string `json:"transfer_wallet_status"`
+	StoreName            *string `json:"store_name"`
+	TransferIsOut        int32   `json:"transfer_is_out"`
+	CreditPaymentLinked  int32   `json:"credit_payment_linked"`
+	Commission           int32   `json:"commission"`
 }
 
 func (q *Queries) ListTransactionsFilteredDateDesc(ctx context.Context, arg ListTransactionsFilteredDateDescParams) ([]ListTransactionsFilteredDateDescRow, error) {
-	query := listTransactionsFilteredDateDesc
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column2)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column10)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column12)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column14)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.MerchantID)
-	queryParams = append(queryParams, arg.Column18)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column20)
-	queryParams = append(queryParams, arg.TagID)
-	queryParams = append(queryParams, arg.Column22)
-	queryParams = append(queryParams, arg.Column23)
-	queryParams = append(queryParams, arg.Currency)
-	queryParams = append(queryParams, arg.Limit)
-	queryParams = append(queryParams, arg.Offset)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTransactionsFilteredDateDesc,
+		arg.Column1,
+		arg.WalletID,
+		arg.Column3,
+		arg.Type,
+		arg.Column5,
+		arg.CategoryID,
+		arg.Column7,
+		arg.Kind,
+		arg.Column9,
+		arg.TransactionDate,
+		arg.Column11,
+		arg.TransactionDate_2,
+		arg.Column13,
+		arg.Column14,
+		arg.Column15,
+		arg.ShopID,
+		arg.Column17,
+		arg.StoreID,
+		arg.Column19,
+		arg.TagID,
+		arg.Column21,
+		arg.Column22,
+		arg.Currency,
+		arg.Limit,
+		arg.Offset,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1945,7 +1808,7 @@ func (q *Queries) ListTransactionsFilteredDateDesc(ctx context.Context, arg List
 			&i.UserID,
 			&i.CreatedByUserID,
 			&i.CreatedByDisplayName,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -1953,27 +1816,27 @@ func (q *Queries) ListTransactionsFilteredDateDesc(ctx context.Context, arg List
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.TransferGroupID,
-			&i.TransferAccountID,
+			&i.TransferWalletID,
 			&i.SubscriptionID,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.StoreID,
 			&i.ReceiptImportID,
 			&i.ReceiptItemIndex,
 			&i.TransactionDate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MerchantName,
-			&i.MerchantIcon,
+			&i.ShopName,
+			&i.ShopIcon,
 			&i.CategoryName,
 			&i.CategoryIcon,
 			&i.CategoryIsSystem,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
-			&i.AccountName,
-			&i.AccountStatus,
-			&i.AccountCurrency,
-			&i.TransferAccountName,
-			&i.TransferAccountStatus,
+			&i.WalletName,
+			&i.WalletStatus,
+			&i.WalletCurrency,
+			&i.TransferWalletName,
+			&i.TransferWalletStatus,
 			&i.StoreName,
 			&i.TransferIsOut,
 			&i.CreditPaymentLinked,
@@ -1993,16 +1856,16 @@ func (q *Queries) ListTransactionsFilteredDateDesc(ctx context.Context, arg List
 }
 
 const listTransferGroupRows = `-- name: ListTransferGroupRows :many
-SELECT id, user_id, account_id, type, category_id
+SELECT id, user_id, wallet_id, type, category_id
 FROM transactions
-WHERE transfer_group_id = ?1
+WHERE transfer_group_id = $1
 ORDER BY created_at ASC, id ASC
 `
 
 type ListTransferGroupRowsRow struct {
 	ID         string  `json:"id"`
 	UserID     string  `json:"user_id"`
-	AccountID  string  `json:"account_id"`
+	WalletID   string  `json:"wallet_id"`
 	Type       string  `json:"type"`
 	CategoryID *string `json:"category_id"`
 }
@@ -2019,7 +1882,7 @@ func (q *Queries) ListTransferGroupRows(ctx context.Context, transferGroupID *st
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Type,
 			&i.CategoryID,
 		); err != nil {
@@ -2040,7 +1903,7 @@ const listUsersWithDueFutureTransactions = `-- name: ListUsersWithDueFutureTrans
 SELECT DISTINCT user_id
 FROM transactions
 WHERE kind = 'future'
-  AND transaction_date <= ?
+  AND transaction_date <= $1
 `
 
 func (q *Queries) ListUsersWithDueFutureTransactions(ctx context.Context, transactionDate string) ([]string, error) {
@@ -2068,8 +1931,8 @@ func (q *Queries) ListUsersWithDueFutureTransactions(ctx context.Context, transa
 
 const reassignTransactionSubcategory = `-- name: ReassignTransactionSubcategory :exec
 UPDATE transactions
-SET subcategory_id = ?, updated_at = ?
-WHERE user_id = ? AND subcategory_id = ?
+SET subcategory_id = $1, updated_at = $2
+WHERE user_id = $3 AND subcategory_id = $4
 `
 
 type ReassignTransactionSubcategoryParams struct {
@@ -2091,8 +1954,8 @@ func (q *Queries) ReassignTransactionSubcategory(ctx context.Context, arg Reassi
 
 const reassignTransactionsCategoryByFilter = `-- name: ReassignTransactionsCategoryByFilter :exec
 UPDATE transactions
-SET category_id = ?, updated_at = ?
-WHERE user_id = ? AND category_id = ? AND type != ?
+SET category_id = $1, updated_at = $2
+WHERE user_id = $3 AND category_id = $4 AND type != $5
 `
 
 type ReassignTransactionsCategoryByFilterParams struct {
@@ -2116,8 +1979,8 @@ func (q *Queries) ReassignTransactionsCategoryByFilter(ctx context.Context, arg 
 
 const setTransactionSubscriptionID = `-- name: SetTransactionSubscriptionID :exec
 UPDATE transactions
-SET subscription_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET subscription_id = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type SetTransactionSubscriptionIDParams struct {
@@ -2138,16 +2001,16 @@ func (q *Queries) SetTransactionSubscriptionID(ctx context.Context, arg SetTrans
 }
 
 const sumAppliedCreditExpenseAfterCutoff = `-- name: SumAppliedCreditExpenseAfterCutoff :many
-SELECT t.account_id, COALESCE(SUM(t.amount), 0) AS total
+SELECT t.wallet_id, CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total
 FROM transactions t
-INNER JOIN credit_payments cp ON cp.transaction_id = t.id AND cp.is_applied = 1
-WHERE t.user_id = ?1
+INNER JOIN credit_payments cp ON cp.transaction_id = t.id AND cp.is_applied = TRUE
+WHERE t.user_id = $1
   AND t.type = 'expense'
   AND t.kind = 'manual'
-  AND t.affects_balance = 1
-  AND t.transaction_date > ?2
-  AND t.transaction_date <= ?3
-GROUP BY t.account_id
+  AND t.affects_balance = TRUE
+  AND t.transaction_date > $2
+  AND t.transaction_date <= $3
+GROUP BY t.wallet_id
 `
 
 type SumAppliedCreditExpenseAfterCutoffParams struct {
@@ -2157,8 +2020,8 @@ type SumAppliedCreditExpenseAfterCutoffParams struct {
 }
 
 type SumAppliedCreditExpenseAfterCutoffRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 // Applied credit payments stay in the current balance when only the clock
@@ -2172,7 +2035,7 @@ func (q *Queries) SumAppliedCreditExpenseAfterCutoff(ctx context.Context, arg Su
 	items := []SumAppliedCreditExpenseAfterCutoffRow{}
 	for rows.Next() {
 		var i SumAppliedCreditExpenseAfterCutoffRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2187,31 +2050,31 @@ func (q *Queries) SumAppliedCreditExpenseAfterCutoff(ctx context.Context, arg Su
 }
 
 const sumExpenseManual = `-- name: SumExpenseManual :one
-SELECT COALESCE(SUM(amount), 0) AS total
+SELECT CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND account_id = ? AND type = 'expense' AND kind = 'manual'
-  AND affects_balance = 1 AND transaction_date <= ?
+WHERE user_id = $1 AND wallet_id = $2 AND type = 'expense' AND kind = 'manual'
+  AND affects_balance = TRUE AND transaction_date <= $3
 `
 
 type SumExpenseManualParams struct {
 	UserID          string `json:"user_id"`
-	AccountID       string `json:"account_id"`
+	WalletID        string `json:"wallet_id"`
 	TransactionDate string `json:"transaction_date"`
 }
 
-func (q *Queries) SumExpenseManual(ctx context.Context, arg SumExpenseManualParams) (interface{}, error) {
-	row := q.db.QueryRowContext(ctx, sumExpenseManual, arg.UserID, arg.AccountID, arg.TransactionDate)
-	var total interface{}
+func (q *Queries) SumExpenseManual(ctx context.Context, arg SumExpenseManualParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumExpenseManual, arg.UserID, arg.WalletID, arg.TransactionDate)
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumExpenseManualByUser = `-- name: SumExpenseManualByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND type = 'expense' AND kind = 'manual'
-  AND affects_balance = 1 AND transaction_date <= ?
-GROUP BY account_id
+WHERE user_id = $1 AND type = 'expense' AND kind = 'manual'
+  AND affects_balance = TRUE AND transaction_date <= $2
+GROUP BY wallet_id
 `
 
 type SumExpenseManualByUserParams struct {
@@ -2220,8 +2083,8 @@ type SumExpenseManualByUserParams struct {
 }
 
 type SumExpenseManualByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumExpenseManualByUser(ctx context.Context, arg SumExpenseManualByUserParams) ([]SumExpenseManualByUserRow, error) {
@@ -2233,7 +2096,7 @@ func (q *Queries) SumExpenseManualByUser(ctx context.Context, arg SumExpenseManu
 	items := []SumExpenseManualByUserRow{}
 	for rows.Next() {
 		var i SumExpenseManualByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2248,11 +2111,11 @@ func (q *Queries) SumExpenseManualByUser(ctx context.Context, arg SumExpenseManu
 }
 
 const sumFutureExpenseByUser = `-- name: SumFutureExpenseByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND type = 'expense' AND kind = 'future'
-  AND affects_balance = 1 AND transaction_date >= ? AND transaction_date <= ?
-GROUP BY account_id
+WHERE user_id = $1 AND type = 'expense' AND kind = 'future'
+  AND affects_balance = TRUE AND transaction_date >= $2 AND transaction_date <= $3
+GROUP BY wallet_id
 `
 
 type SumFutureExpenseByUserParams struct {
@@ -2262,8 +2125,8 @@ type SumFutureExpenseByUserParams struct {
 }
 
 type SumFutureExpenseByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumFutureExpenseByUser(ctx context.Context, arg SumFutureExpenseByUserParams) ([]SumFutureExpenseByUserRow, error) {
@@ -2275,7 +2138,7 @@ func (q *Queries) SumFutureExpenseByUser(ctx context.Context, arg SumFutureExpen
 	items := []SumFutureExpenseByUserRow{}
 	for rows.Next() {
 		var i SumFutureExpenseByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2290,37 +2153,37 @@ func (q *Queries) SumFutureExpenseByUser(ctx context.Context, arg SumFutureExpen
 }
 
 const sumFutureExpenseInRange = `-- name: SumFutureExpenseInRange :one
-SELECT COALESCE(SUM(amount), 0) AS total
+SELECT CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND account_id = ? AND type = 'expense' AND kind = 'future'
-  AND affects_balance = 1 AND transaction_date >= ? AND transaction_date <= ?
+WHERE user_id = $1 AND wallet_id = $2 AND type = 'expense' AND kind = 'future'
+  AND affects_balance = TRUE AND transaction_date >= $3 AND transaction_date <= $4
 `
 
 type SumFutureExpenseInRangeParams struct {
 	UserID            string `json:"user_id"`
-	AccountID         string `json:"account_id"`
+	WalletID          string `json:"wallet_id"`
 	TransactionDate   string `json:"transaction_date"`
 	TransactionDate_2 string `json:"transaction_date_2"`
 }
 
-func (q *Queries) SumFutureExpenseInRange(ctx context.Context, arg SumFutureExpenseInRangeParams) (interface{}, error) {
+func (q *Queries) SumFutureExpenseInRange(ctx context.Context, arg SumFutureExpenseInRangeParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sumFutureExpenseInRange,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.TransactionDate,
 		arg.TransactionDate_2,
 	)
-	var total interface{}
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumFutureIncomeByUser = `-- name: SumFutureIncomeByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND type = 'income' AND kind = 'future'
-  AND affects_balance = 1 AND transaction_date >= ? AND transaction_date <= ?
-GROUP BY account_id
+WHERE user_id = $1 AND type = 'income' AND kind = 'future'
+  AND affects_balance = TRUE AND transaction_date >= $2 AND transaction_date <= $3
+GROUP BY wallet_id
 `
 
 type SumFutureIncomeByUserParams struct {
@@ -2330,8 +2193,8 @@ type SumFutureIncomeByUserParams struct {
 }
 
 type SumFutureIncomeByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumFutureIncomeByUser(ctx context.Context, arg SumFutureIncomeByUserParams) ([]SumFutureIncomeByUserRow, error) {
@@ -2343,7 +2206,7 @@ func (q *Queries) SumFutureIncomeByUser(ctx context.Context, arg SumFutureIncome
 	items := []SumFutureIncomeByUserRow{}
 	for rows.Next() {
 		var i SumFutureIncomeByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2358,75 +2221,63 @@ func (q *Queries) SumFutureIncomeByUser(ctx context.Context, arg SumFutureIncome
 }
 
 const sumFutureIncomeInRange = `-- name: SumFutureIncomeInRange :one
-SELECT COALESCE(SUM(amount), 0) AS total
+SELECT CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND account_id = ? AND type = 'income' AND kind = 'future'
-  AND affects_balance = 1 AND transaction_date >= ? AND transaction_date <= ?
+WHERE user_id = $1 AND wallet_id = $2 AND type = 'income' AND kind = 'future'
+  AND affects_balance = TRUE AND transaction_date >= $3 AND transaction_date <= $4
 `
 
 type SumFutureIncomeInRangeParams struct {
 	UserID            string `json:"user_id"`
-	AccountID         string `json:"account_id"`
+	WalletID          string `json:"wallet_id"`
 	TransactionDate   string `json:"transaction_date"`
 	TransactionDate_2 string `json:"transaction_date_2"`
 }
 
-func (q *Queries) SumFutureIncomeInRange(ctx context.Context, arg SumFutureIncomeInRangeParams) (interface{}, error) {
+func (q *Queries) SumFutureIncomeInRange(ctx context.Context, arg SumFutureIncomeInRangeParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sumFutureIncomeInRange,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.TransactionDate,
 		arg.TransactionDate_2,
 	)
-	var total interface{}
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumFutureTransferInByUser = `-- name: SumFutureTransferInByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM (
     SELECT
-        t.account_id,
+        t.wallet_id,
         t.amount,
         ROW_NUMBER() OVER (
             PARTITION BY t.transfer_group_id
             ORDER BY t.created_at ASC, t.id ASC
         ) AS leg
     FROM transactions t
-    WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.type = 'transfer' AND t.kind = 'future'
-      AND t.affects_balance = 1 AND t.transaction_date >= ? AND t.transaction_date <= ?
+    WHERE t.user_id = ANY($3::text[]) AND t.type = 'transfer' AND t.kind = 'future'
+      AND t.affects_balance = TRUE AND t.transaction_date >= $1 AND t.transaction_date <= $2
       AND t.transfer_group_id IS NOT NULL
 ) ranked
 WHERE leg = 2
-GROUP BY account_id
+GROUP BY wallet_id
 `
 
 type SumFutureTransferInByUserParams struct {
-	OwnerIds          []string `json:"owner_ids"`
 	TransactionDate   string   `json:"transaction_date"`
 	TransactionDate_2 string   `json:"transaction_date_2"`
+	OwnerIds          []string `json:"owner_ids"`
 }
 
 type SumFutureTransferInByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumFutureTransferInByUser(ctx context.Context, arg SumFutureTransferInByUserParams) ([]SumFutureTransferInByUserRow, error) {
-	query := sumFutureTransferInByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, sumFutureTransferInByUser, arg.TransactionDate, arg.TransactionDate_2, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -2434,7 +2285,7 @@ func (q *Queries) SumFutureTransferInByUser(ctx context.Context, arg SumFutureTr
 	items := []SumFutureTransferInByUserRow{}
 	for rows.Next() {
 		var i SumFutureTransferInByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2449,10 +2300,10 @@ func (q *Queries) SumFutureTransferInByUser(ctx context.Context, arg SumFutureTr
 }
 
 const sumFutureTransferInInRange = `-- name: SumFutureTransferInInRange :one
-SELECT COALESCE(SUM(t.amount), 0) AS total
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total
 FROM transactions t
-WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'transfer' AND kind = 'future'
-  AND t.affects_balance = 1 AND t.transaction_date >= ? AND t.transaction_date <= ?
+WHERE t.user_id = ANY($4::text[]) AND t.wallet_id = $1 AND t.type = 'transfer' AND kind = 'future'
+  AND t.affects_balance = TRUE AND t.transaction_date >= $2 AND t.transaction_date <= $3
   AND t.transfer_group_id IS NOT NULL
   AND t.id = (
     SELECT x.id FROM transactions x
@@ -2464,76 +2315,56 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'tra
 `
 
 type SumFutureTransferInInRangeParams struct {
-	OwnerIds          []string `json:"owner_ids"`
-	AccountID         string   `json:"account_id"`
+	WalletID          string   `json:"wallet_id"`
 	TransactionDate   string   `json:"transaction_date"`
 	TransactionDate_2 string   `json:"transaction_date_2"`
+	OwnerIds          []string `json:"owner_ids"`
 }
 
-func (q *Queries) SumFutureTransferInInRange(ctx context.Context, arg SumFutureTransferInInRangeParams) (interface{}, error) {
-	query := sumFutureTransferInInRange
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var total interface{}
+func (q *Queries) SumFutureTransferInInRange(ctx context.Context, arg SumFutureTransferInInRangeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumFutureTransferInInRange,
+		arg.WalletID,
+		arg.TransactionDate,
+		arg.TransactionDate_2,
+		pq.Array(arg.OwnerIds),
+	)
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumFutureTransferOutByUser = `-- name: SumFutureTransferOutByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM (
     SELECT
-        t.account_id,
+        t.wallet_id,
         t.amount,
         ROW_NUMBER() OVER (
             PARTITION BY t.transfer_group_id
             ORDER BY t.created_at ASC, t.id ASC
         ) AS leg
     FROM transactions t
-    WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.type = 'transfer' AND t.kind = 'future'
-      AND t.affects_balance = 1 AND t.transaction_date >= ? AND t.transaction_date <= ?
+    WHERE t.user_id = ANY($3::text[]) AND t.type = 'transfer' AND t.kind = 'future'
+      AND t.affects_balance = TRUE AND t.transaction_date >= $1 AND t.transaction_date <= $2
       AND t.transfer_group_id IS NOT NULL
 ) ranked
 WHERE leg = 1
-GROUP BY account_id
+GROUP BY wallet_id
 `
 
 type SumFutureTransferOutByUserParams struct {
-	OwnerIds          []string `json:"owner_ids"`
 	TransactionDate   string   `json:"transaction_date"`
 	TransactionDate_2 string   `json:"transaction_date_2"`
+	OwnerIds          []string `json:"owner_ids"`
 }
 
 type SumFutureTransferOutByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumFutureTransferOutByUser(ctx context.Context, arg SumFutureTransferOutByUserParams) ([]SumFutureTransferOutByUserRow, error) {
-	query := sumFutureTransferOutByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, sumFutureTransferOutByUser, arg.TransactionDate, arg.TransactionDate_2, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -2541,7 +2372,7 @@ func (q *Queries) SumFutureTransferOutByUser(ctx context.Context, arg SumFutureT
 	items := []SumFutureTransferOutByUserRow{}
 	for rows.Next() {
 		var i SumFutureTransferOutByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2556,10 +2387,10 @@ func (q *Queries) SumFutureTransferOutByUser(ctx context.Context, arg SumFutureT
 }
 
 const sumFutureTransferOutInRange = `-- name: SumFutureTransferOutInRange :one
-SELECT COALESCE(SUM(t.amount), 0) AS total
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total
 FROM transactions t
-WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'transfer' AND kind = 'future'
-  AND t.affects_balance = 1 AND t.transaction_date >= ? AND t.transaction_date <= ?
+WHERE t.user_id = ANY($4::text[]) AND t.wallet_id = $1 AND t.type = 'transfer' AND kind = 'future'
+  AND t.affects_balance = TRUE AND t.transaction_date >= $2 AND t.transaction_date <= $3
   AND t.transfer_group_id IS NOT NULL
   AND t.id = (
     SELECT x.id FROM transactions x
@@ -2571,58 +2402,50 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'tra
 `
 
 type SumFutureTransferOutInRangeParams struct {
-	OwnerIds          []string `json:"owner_ids"`
-	AccountID         string   `json:"account_id"`
+	WalletID          string   `json:"wallet_id"`
 	TransactionDate   string   `json:"transaction_date"`
 	TransactionDate_2 string   `json:"transaction_date_2"`
+	OwnerIds          []string `json:"owner_ids"`
 }
 
-func (q *Queries) SumFutureTransferOutInRange(ctx context.Context, arg SumFutureTransferOutInRangeParams) (interface{}, error) {
-	query := sumFutureTransferOutInRange
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var total interface{}
+func (q *Queries) SumFutureTransferOutInRange(ctx context.Context, arg SumFutureTransferOutInRangeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumFutureTransferOutInRange,
+		arg.WalletID,
+		arg.TransactionDate,
+		arg.TransactionDate_2,
+		pq.Array(arg.OwnerIds),
+	)
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumIncomeManual = `-- name: SumIncomeManual :one
-SELECT COALESCE(SUM(amount), 0) AS total
+SELECT CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND account_id = ? AND type = 'income' AND kind = 'manual'
-  AND affects_balance = 1 AND transaction_date <= ?
+WHERE user_id = $1 AND wallet_id = $2 AND type = 'income' AND kind = 'manual'
+  AND affects_balance = TRUE AND transaction_date <= $3
 `
 
 type SumIncomeManualParams struct {
 	UserID          string `json:"user_id"`
-	AccountID       string `json:"account_id"`
+	WalletID        string `json:"wallet_id"`
 	TransactionDate string `json:"transaction_date"`
 }
 
-func (q *Queries) SumIncomeManual(ctx context.Context, arg SumIncomeManualParams) (interface{}, error) {
-	row := q.db.QueryRowContext(ctx, sumIncomeManual, arg.UserID, arg.AccountID, arg.TransactionDate)
-	var total interface{}
+func (q *Queries) SumIncomeManual(ctx context.Context, arg SumIncomeManualParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumIncomeManual, arg.UserID, arg.WalletID, arg.TransactionDate)
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumIncomeManualByUser = `-- name: SumIncomeManualByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM transactions
-WHERE user_id = ? AND type = 'income' AND kind = 'manual'
-  AND affects_balance = 1 AND transaction_date <= ?
-GROUP BY account_id
+WHERE user_id = $1 AND type = 'income' AND kind = 'manual'
+  AND affects_balance = TRUE AND transaction_date <= $2
+GROUP BY wallet_id
 `
 
 type SumIncomeManualByUserParams struct {
@@ -2631,8 +2454,8 @@ type SumIncomeManualByUserParams struct {
 }
 
 type SumIncomeManualByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumIncomeManualByUser(ctx context.Context, arg SumIncomeManualByUserParams) ([]SumIncomeManualByUserRow, error) {
@@ -2644,7 +2467,7 @@ func (q *Queries) SumIncomeManualByUser(ctx context.Context, arg SumIncomeManual
 	items := []SumIncomeManualByUserRow{}
 	for rows.Next() {
 		var i SumIncomeManualByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2659,10 +2482,10 @@ func (q *Queries) SumIncomeManualByUser(ctx context.Context, arg SumIncomeManual
 }
 
 const sumTransferInManual = `-- name: SumTransferInManual :one
-SELECT COALESCE(SUM(t.amount), 0) AS total
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total
 FROM transactions t
-WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'transfer' AND t.kind = 'manual'
-  AND t.affects_balance = 1 AND t.transaction_date <= ?
+WHERE t.user_id = ANY($3::text[]) AND t.wallet_id = $1 AND t.type = 'transfer' AND t.kind = 'manual'
+  AND t.affects_balance = TRUE AND t.transaction_date <= $2
   AND t.transfer_group_id IS NOT NULL
   AND t.id = (
     SELECT x.id FROM transactions x
@@ -2674,72 +2497,49 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'tra
 `
 
 type SumTransferInManualParams struct {
-	OwnerIds        []string `json:"owner_ids"`
-	AccountID       string   `json:"account_id"`
+	WalletID        string   `json:"wallet_id"`
 	TransactionDate string   `json:"transaction_date"`
+	OwnerIds        []string `json:"owner_ids"`
 }
 
-func (q *Queries) SumTransferInManual(ctx context.Context, arg SumTransferInManualParams) (interface{}, error) {
-	query := sumTransferInManual
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.TransactionDate)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var total interface{}
+func (q *Queries) SumTransferInManual(ctx context.Context, arg SumTransferInManualParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumTransferInManual, arg.WalletID, arg.TransactionDate, pq.Array(arg.OwnerIds))
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumTransferInManualByUser = `-- name: SumTransferInManualByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM (
     SELECT
-        t.account_id,
+        t.wallet_id,
         t.amount,
         ROW_NUMBER() OVER (
             PARTITION BY t.transfer_group_id
             ORDER BY t.created_at ASC, t.id ASC
         ) AS leg
     FROM transactions t
-    WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.type = 'transfer' AND t.kind = 'manual'
-      AND t.affects_balance = 1 AND t.transaction_date <= ?
+    WHERE t.user_id = ANY($2::text[]) AND t.type = 'transfer' AND t.kind = 'manual'
+      AND t.affects_balance = TRUE AND t.transaction_date <= $1
       AND t.transfer_group_id IS NOT NULL
 ) ranked
 WHERE leg = 2
-GROUP BY account_id
+GROUP BY wallet_id
 `
 
 type SumTransferInManualByUserParams struct {
-	OwnerIds        []string `json:"owner_ids"`
 	TransactionDate string   `json:"transaction_date"`
+	OwnerIds        []string `json:"owner_ids"`
 }
 
 type SumTransferInManualByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumTransferInManualByUser(ctx context.Context, arg SumTransferInManualByUserParams) ([]SumTransferInManualByUserRow, error) {
-	query := sumTransferInManualByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.TransactionDate)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, sumTransferInManualByUser, arg.TransactionDate, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -2747,7 +2547,7 @@ func (q *Queries) SumTransferInManualByUser(ctx context.Context, arg SumTransfer
 	items := []SumTransferInManualByUserRow{}
 	for rows.Next() {
 		var i SumTransferInManualByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2762,10 +2562,10 @@ func (q *Queries) SumTransferInManualByUser(ctx context.Context, arg SumTransfer
 }
 
 const sumTransferOutManual = `-- name: SumTransferOutManual :one
-SELECT COALESCE(SUM(t.amount), 0) AS total
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total
 FROM transactions t
-WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'transfer' AND t.kind = 'manual'
-  AND t.affects_balance = 1 AND t.transaction_date <= ?
+WHERE t.user_id = ANY($3::text[]) AND t.wallet_id = $1 AND t.type = 'transfer' AND t.kind = 'manual'
+  AND t.affects_balance = TRUE AND t.transaction_date <= $2
   AND t.transfer_group_id IS NOT NULL
   AND t.id = (
     SELECT x.id FROM transactions x
@@ -2777,72 +2577,49 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.account_id = ? AND t.type = 'tra
 `
 
 type SumTransferOutManualParams struct {
-	OwnerIds        []string `json:"owner_ids"`
-	AccountID       string   `json:"account_id"`
+	WalletID        string   `json:"wallet_id"`
 	TransactionDate string   `json:"transaction_date"`
+	OwnerIds        []string `json:"owner_ids"`
 }
 
-func (q *Queries) SumTransferOutManual(ctx context.Context, arg SumTransferOutManualParams) (interface{}, error) {
-	query := sumTransferOutManual
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.TransactionDate)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var total interface{}
+func (q *Queries) SumTransferOutManual(ctx context.Context, arg SumTransferOutManualParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumTransferOutManual, arg.WalletID, arg.TransactionDate, pq.Array(arg.OwnerIds))
+	var total int64
 	err := row.Scan(&total)
 	return total, err
 }
 
 const sumTransferOutManualByUser = `-- name: SumTransferOutManualByUser :many
-SELECT account_id, COALESCE(SUM(amount), 0) AS total
+SELECT wallet_id, CAST(COALESCE(SUM(amount), 0) AS BIGINT) AS total
 FROM (
     SELECT
-        t.account_id,
+        t.wallet_id,
         t.amount,
         ROW_NUMBER() OVER (
             PARTITION BY t.transfer_group_id
             ORDER BY t.created_at ASC, t.id ASC
         ) AS leg
     FROM transactions t
-    WHERE t.user_id IN (/*SLICE:owner_ids*/?) AND t.type = 'transfer' AND t.kind = 'manual'
-      AND t.affects_balance = 1 AND t.transaction_date <= ?
+    WHERE t.user_id = ANY($2::text[]) AND t.type = 'transfer' AND t.kind = 'manual'
+      AND t.affects_balance = TRUE AND t.transaction_date <= $1
       AND t.transfer_group_id IS NOT NULL
 ) ranked
 WHERE leg = 1
-GROUP BY account_id
+GROUP BY wallet_id
 `
 
 type SumTransferOutManualByUserParams struct {
-	OwnerIds        []string `json:"owner_ids"`
 	TransactionDate string   `json:"transaction_date"`
+	OwnerIds        []string `json:"owner_ids"`
 }
 
 type SumTransferOutManualByUserRow struct {
-	AccountID string      `json:"account_id"`
-	Total     interface{} `json:"total"`
+	WalletID string `json:"wallet_id"`
+	Total    int64  `json:"total"`
 }
 
 func (q *Queries) SumTransferOutManualByUser(ctx context.Context, arg SumTransferOutManualByUserParams) ([]SumTransferOutManualByUserRow, error) {
-	query := sumTransferOutManualByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.TransactionDate)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, sumTransferOutManualByUser, arg.TransactionDate, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -2850,7 +2627,7 @@ func (q *Queries) SumTransferOutManualByUser(ctx context.Context, arg SumTransfe
 	items := []SumTransferOutManualByUserRow{}
 	for rows.Next() {
 		var i SumTransferOutManualByUserRow
-		if err := rows.Scan(&i.AccountID, &i.Total); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2866,20 +2643,20 @@ func (q *Queries) SumTransferOutManualByUser(ctx context.Context, arg SumTransfe
 
 const updateTransaction = `-- name: UpdateTransaction :exec
 UPDATE transactions
-SET account_id = ?, type = ?, kind = ?, amount = ?, description = ?,
-    category_id = ?, subcategory_id = ?, merchant_id = ?, store_id = ?, transaction_date = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET wallet_id = $1, type = $2, kind = $3, amount = $4, description = $5,
+    category_id = $6, subcategory_id = $7, shop_id = $8, store_id = $9, transaction_date = $10, updated_at = $11
+WHERE id = $12 AND user_id = $13
 `
 
 type UpdateTransactionParams struct {
-	AccountID       string  `json:"account_id"`
+	WalletID        string  `json:"wallet_id"`
 	Type            string  `json:"type"`
 	Kind            string  `json:"kind"`
 	Amount          int64   `json:"amount"`
 	Description     *string `json:"description"`
 	CategoryID      *string `json:"category_id"`
 	SubcategoryID   *string `json:"subcategory_id"`
-	MerchantID      *string `json:"merchant_id"`
+	ShopID          *string `json:"shop_id"`
 	StoreID         *string `json:"store_id"`
 	TransactionDate string  `json:"transaction_date"`
 	UpdatedAt       string  `json:"updated_at"`
@@ -2889,14 +2666,14 @@ type UpdateTransactionParams struct {
 
 func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionParams) error {
 	_, err := q.db.ExecContext(ctx, updateTransaction,
-		arg.AccountID,
+		arg.WalletID,
 		arg.Type,
 		arg.Kind,
 		arg.Amount,
 		arg.Description,
 		arg.CategoryID,
 		arg.SubcategoryID,
-		arg.MerchantID,
+		arg.ShopID,
 		arg.StoreID,
 		arg.TransactionDate,
 		arg.UpdatedAt,
@@ -2908,12 +2685,12 @@ func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionPa
 
 const updateTransactionAffectsBalance = `-- name: UpdateTransactionAffectsBalance :execrows
 UPDATE transactions
-SET affects_balance = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET affects_balance = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type UpdateTransactionAffectsBalanceParams struct {
-	AffectsBalance int64  `json:"affects_balance"`
+	AffectsBalance bool   `json:"affects_balance"`
 	UpdatedAt      string `json:"updated_at"`
 	ID             string `json:"id"`
 	UserID         string `json:"user_id"`
@@ -2934,8 +2711,8 @@ func (q *Queries) UpdateTransactionAffectsBalance(ctx context.Context, arg Updat
 
 const updateTransactionDate = `-- name: UpdateTransactionDate :exec
 UPDATE transactions
-SET transaction_date = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET transaction_date = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type UpdateTransactionDateParams struct {
@@ -2955,29 +2732,8 @@ func (q *Queries) UpdateTransactionDate(ctx context.Context, arg UpdateTransacti
 	return err
 }
 
-const updateTransferAccountID = `-- name: UpdateTransferAccountID :exec
-UPDATE transactions SET transfer_account_id = ?, updated_at = ? WHERE id = ? AND user_id = ?
-`
-
-type UpdateTransferAccountIDParams struct {
-	TransferAccountID *string `json:"transfer_account_id"`
-	UpdatedAt         string  `json:"updated_at"`
-	ID                string  `json:"id"`
-	UserID            string  `json:"user_id"`
-}
-
-func (q *Queries) UpdateTransferAccountID(ctx context.Context, arg UpdateTransferAccountIDParams) error {
-	_, err := q.db.ExecContext(ctx, updateTransferAccountID,
-		arg.TransferAccountID,
-		arg.UpdatedAt,
-		arg.ID,
-		arg.UserID,
-	)
-	return err
-}
-
 const updateTransferCreatedAt = `-- name: UpdateTransferCreatedAt :exec
-UPDATE transactions SET created_at = ? WHERE id = ? AND user_id = ?
+UPDATE transactions SET created_at = $1 WHERE id = $2 AND user_id = $3
 `
 
 type UpdateTransferCreatedAtParams struct {
@@ -2993,13 +2749,13 @@ func (q *Queries) UpdateTransferCreatedAt(ctx context.Context, arg UpdateTransfe
 
 const updateTransferLeg = `-- name: UpdateTransferLeg :exec
 UPDATE transactions
-SET account_id = ?, amount = ?, description = ?, transaction_date = ?,
-    kind = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET wallet_id = $1, amount = $2, description = $3, transaction_date = $4,
+    kind = $5, updated_at = $6
+WHERE id = $7 AND user_id = $8
 `
 
 type UpdateTransferLegParams struct {
-	AccountID       string  `json:"account_id"`
+	WalletID        string  `json:"wallet_id"`
 	Amount          int64   `json:"amount"`
 	Description     *string `json:"description"`
 	TransactionDate string  `json:"transaction_date"`
@@ -3011,7 +2767,7 @@ type UpdateTransferLegParams struct {
 
 func (q *Queries) UpdateTransferLeg(ctx context.Context, arg UpdateTransferLegParams) error {
 	_, err := q.db.ExecContext(ctx, updateTransferLeg,
-		arg.AccountID,
+		arg.WalletID,
 		arg.Amount,
 		arg.Description,
 		arg.TransactionDate,
@@ -3021,4 +2777,61 @@ func (q *Queries) UpdateTransferLeg(ctx context.Context, arg UpdateTransferLegPa
 		arg.UserID,
 	)
 	return err
+}
+
+const updateTransferWalletID = `-- name: UpdateTransferWalletID :exec
+UPDATE transactions SET transfer_wallet_id = $1, updated_at = $2 WHERE id = $3 AND user_id = $4
+`
+
+type UpdateTransferWalletIDParams struct {
+	TransferWalletID *string `json:"transfer_wallet_id"`
+	UpdatedAt        string  `json:"updated_at"`
+	ID               string  `json:"id"`
+	UserID           string  `json:"user_id"`
+}
+
+func (q *Queries) UpdateTransferWalletID(ctx context.Context, arg UpdateTransferWalletIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateTransferWalletID,
+		arg.TransferWalletID,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const walletsWithFutureInMonth = `-- name: WalletsWithFutureInMonth :many
+SELECT DISTINCT wallet_id
+FROM transactions
+WHERE user_id = $1 AND kind = 'future'
+  AND transaction_date >= $2 AND transaction_date <= $3
+`
+
+type WalletsWithFutureInMonthParams struct {
+	UserID            string `json:"user_id"`
+	TransactionDate   string `json:"transaction_date"`
+	TransactionDate_2 string `json:"transaction_date_2"`
+}
+
+func (q *Queries) WalletsWithFutureInMonth(ctx context.Context, arg WalletsWithFutureInMonthParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, walletsWithFutureInMonth, arg.UserID, arg.TransactionDate, arg.TransactionDate_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var wallet_id string
+		if err := rows.Scan(&wallet_id); err != nil {
+			return nil, err
+		}
+		items = append(items, wallet_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

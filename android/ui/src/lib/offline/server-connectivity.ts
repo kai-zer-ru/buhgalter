@@ -93,7 +93,7 @@ export async function shouldTryServer(): Promise<boolean> {
 
 async function probeOrigin(origin: string): Promise<boolean> {
 	try {
-		const res = await fetch(`${origin}/api/v1/health`, {
+		const res = await fetch(`${origin}/api/v2/health`, {
 			method: 'GET',
 			headers: { Accept: 'application/json' },
 			credentials: 'omit',

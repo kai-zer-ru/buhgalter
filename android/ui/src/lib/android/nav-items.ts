@@ -28,9 +28,9 @@ export function androidMainNavItems(): AndroidNavItem[] {
 	return filterByFeature([
 		androidHomeNavItem(),
 		{
-			href: resolve('/accounts'),
-			labelKey: 'nav.accounts',
-			isActive: (p) => p.startsWith('/accounts')
+			href: resolve('/wallets'),
+			labelKey: 'nav.wallets',
+			isActive: (p) => p.startsWith('/wallets')
 		},
 		{
 			href: resolve('/transactions'),
@@ -89,15 +89,15 @@ export function androidMainNavItems(): AndroidNavItem[] {
 			isActive: (p) => p.startsWith('/categories')
 		},
 		{
-			href: resolve('/merchants'),
-			labelKey: 'nav.merchants',
-			feature: 'merchants_tags',
-			isActive: (p) => p.startsWith('/merchants')
+			href: resolve('/shops'),
+			labelKey: 'nav.shops',
+			feature: 'shops_tags',
+			isActive: (p) => p.startsWith('/shops')
 		},
 		{
 			href: resolve('/tags'),
 			labelKey: 'nav.tags',
-			feature: 'merchants_tags',
+			feature: 'shops_tags',
 			isActive: (p) => p.startsWith('/tags')
 		},
 		{
@@ -115,7 +115,7 @@ export function androidMainNavItems(): AndroidNavItem[] {
 	]);
 }
 
-export function androidSettingsNavItems(opts?: { householdLabelKey?: string }): AndroidNavItem[] {
+export function androidSettingsNavItems(opts?: { familyLabelKey?: string }): AndroidNavItem[] {
 	return filterByFeature([
 		{
 			href: resolve('/settings/profile'),
@@ -153,13 +153,13 @@ export function androidSettingsNavItems(opts?: { householdLabelKey?: string }): 
 			isActive: (p) => p === '/settings/tokens'
 		},
 		{
-			href: resolve('/settings/household'),
-			labelKey: opts?.householdLabelKey ?? 'settings.tab.household',
-			hintKey: 'settings.hub.household_hint',
+			href: resolve('/settings/family'),
+			labelKey: opts?.familyLabelKey ?? 'settings.tab.family',
+			hintKey: 'settings.hub.family_hint',
 			iconPath:
 				'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
-			feature: 'household',
-			isActive: (p) => p.startsWith('/settings/household')
+			feature: 'family',
+			isActive: (p) => p.startsWith('/settings/family')
 		},
 		{
 			href: resolve('/settings/bank-notifications'),

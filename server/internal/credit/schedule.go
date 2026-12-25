@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type PaymentInterval string
@@ -53,7 +53,7 @@ func (pi PaymentInterval) Valid() bool {
 	}
 }
 
-func nextPaymentDate(from time.Time, interval PaymentInterval) time.Time {
+func NextPaymentDate(from time.Time, interval PaymentInterval) time.Time {
 	switch interval {
 	case IntervalWeek:
 		return from.AddDate(0, 0, 7)
@@ -64,7 +64,6 @@ func nextPaymentDate(from time.Time, interval PaymentInterval) time.Time {
 	}
 }
 
-// GenerateSchedule builds payment schedule entries without persisting.
 func GenerateSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	if in.TermMonths <= 0 {
 		return nil, ErrInvalidTerm
@@ -87,7 +86,7 @@ func GenerateSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 					return nil, ErrInvalidAmount
 				}
 				entries[i] = ScheduleEntry{
-					PaymentDate: timeutil.FormatUTC(seed.PaymentDate),
+					PaymentDate: time_util.FormatUTC(seed.PaymentDate),
 					Amount:      seed.Amount,
 				}
 			}
@@ -109,14 +108,14 @@ func GenerateSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 			return nil, ErrInvalidAmount
 		}
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(seed.PaymentDate),
+			PaymentDate: time_util.FormatUTC(seed.PaymentDate),
 			Amount:      seed.Amount,
 		})
 	}
 
 	var lastDate time.Time
 	if len(entries) > 0 {
-		last, err := timeutil.ParseUTC(entries[len(entries)-1].PaymentDate)
+		last, err := time_util.ParseUTC(entries[len(entries)-1].PaymentDate)
 		if err != nil {
 			return nil, err
 		}
@@ -128,14 +127,14 @@ func GenerateSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	for len(entries) < in.TermMonths {
 		if len(entries) == 0 && in.FirstPaymentToday {
 			entries = append(entries, ScheduleEntry{
-				PaymentDate: timeutil.FormatUTC(in.IssueDate),
+				PaymentDate: time_util.FormatUTC(in.IssueDate),
 				Amount:      in.MonthlyPayment,
 			})
 			continue
 		}
-		lastDate = nextPaymentDate(lastDate, in.PaymentInterval)
+		lastDate = NextPaymentDate(lastDate, in.PaymentInterval)
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(lastDate),
+			PaymentDate: time_util.FormatUTC(lastDate),
 			Amount:      in.MonthlyPayment,
 		})
 	}
@@ -172,14 +171,13 @@ func schedulePaymentDates(in ScheduleInput) ([]time.Time, error) {
 			lastDate = in.IssueDate
 			continue
 		}
-		lastDate = nextPaymentDate(lastDate, in.PaymentInterval)
+		lastDate = NextPaymentDate(lastDate, in.PaymentInterval)
 		dates = append(dates, lastDate)
 	}
 	return dates, nil
 }
 
-// generateInterestSchedule builds an amortizing schedule: equal payments except the
-// last one, which clears the remaining principal plus period interest (bank-style).
+// Equal payments except the last one, which clears the remaining principal plus period interest (bank-style).
 func generateInterestSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	dates, err := schedulePaymentDates(in)
 	if err != nil {
@@ -208,7 +206,7 @@ func generateInterestSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 			balance -= float64(principalPart)
 		}
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(dates[i]),
+			PaymentDate: time_util.FormatUTC(dates[i]),
 			Amount:      amount,
 		})
 	}
@@ -234,8 +232,7 @@ func mortgageEqualPaymentResidual(principal int64, annualRate float64, termMonth
 	return int64(math.Round(balance))
 }
 
-// generateMortgageInterestSchedule builds a mortgage schedule with daily interest accrual.
-// Payments 1..N-1 are equal; the last payment clears remaining principal plus period interest.
+// Daily interest accrual. Payments 1..N-1 are equal; the last payment clears remaining principal plus period interest.
 func generateMortgageInterestSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	dates, err := schedulePaymentDates(in)
 	if err != nil {
@@ -253,7 +250,7 @@ func generateMortgageInterestSchedule(in ScheduleInput) ([]ScheduleEntry, error)
 			return nil, ErrInvalidAmount
 		}
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(dates[i]),
+			PaymentDate: time_util.FormatUTC(dates[i]),
 			Amount:      amount,
 		})
 		prevDate = dates[i]
@@ -269,15 +266,15 @@ func generateMortgageInterestSchedule(in ScheduleInput) ([]ScheduleEntry, error)
 		return nil, ErrInvalidAmount
 	}
 	entries = append(entries, ScheduleEntry{
-		PaymentDate: timeutil.FormatUTC(dates[in.TermMonths-1]),
+		PaymentDate: time_util.FormatUTC(dates[in.TermMonths-1]),
 		Amount:      amount,
 	})
 	return entries, nil
 }
 
-// generateMortgageUserSetSchedule builds a mortgage schedule from a user-provided monthly payment
-// (e.g. copied from a bank contract). Interim rows use the entered amount; the last row closes
-// any positive remainder or keeps the same amount when the bank payment exceeds model payoff.
+// Interim rows use the entered monthly amount;
+// the last row closes any positive remainder or keeps the same amount when the
+// bank payment exceeds model payoff.
 func generateMortgageUserSetSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	dates, err := schedulePaymentDates(in)
 	if err != nil {
@@ -295,7 +292,7 @@ func generateMortgageUserSetSchedule(in ScheduleInput) ([]ScheduleEntry, error) 
 			return nil, ErrInvalidAmount
 		}
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(dates[i]),
+			PaymentDate: time_util.FormatUTC(dates[i]),
 			Amount:      amount,
 		})
 		prevDate = dates[i]
@@ -313,13 +310,13 @@ func generateMortgageUserSetSchedule(in ScheduleInput) ([]ScheduleEntry, error) 
 		return nil, ErrInvalidAmount
 	}
 	entries = append(entries, ScheduleEntry{
-		PaymentDate: timeutil.FormatUTC(dates[in.TermMonths-1]),
+		PaymentDate: time_util.FormatUTC(dates[in.TermMonths-1]),
 		Amount:      amount,
 	})
 	return entries, nil
 }
 
-// normalizeScheduleSum adjusts the last payment so entry amounts sum to principal.
+// Last payment is adjusted so entry amounts sum to principal.
 func normalizeScheduleSum(entries []ScheduleEntry, principal int64) error {
 	if len(entries) == 0 {
 		return nil
@@ -349,7 +346,7 @@ func generateManualSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 			return nil, ErrInvalidAmount
 		}
 		entries = append(entries, ScheduleEntry{
-			PaymentDate: timeutil.FormatUTC(seed.PaymentDate),
+			PaymentDate: time_util.FormatUTC(seed.PaymentDate),
 			Amount:      seed.Amount,
 		})
 	}
@@ -359,7 +356,6 @@ func generateManualSchedule(in ScheduleInput) ([]ScheduleEntry, error) {
 	return entries, nil
 }
 
-// GenerateAutoSchedule builds schedule from issue_date without seed rows.
 func GenerateAutoSchedule(principal int64, term int, monthlyPayment int64, interval PaymentInterval, issueDate time.Time, interestRate float64, creditKind string) ([]ScheduleEntry, error) {
 	return GenerateSchedule(ScheduleInput{
 		Principal:       principal,

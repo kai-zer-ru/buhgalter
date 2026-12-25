@@ -4,43 +4,9 @@
 
 package sqlc
 
-type Account struct {
-	ID                       string  `json:"id"`
-	UserID                   string  `json:"user_id"`
-	Name                     string  `json:"name"`
-	Type                     string  `json:"type"`
-	BankID                   *string `json:"bank_id"`
-	InitialBalance           int64   `json:"initial_balance"`
-	CurrentBalance           int64   `json:"current_balance"`
-	CreditLimit              *int64  `json:"credit_limit"`
-	PaymentAccountID         *string `json:"payment_account_id"`
-	AutoTopupEnabled         int64   `json:"auto_topup_enabled"`
-	AutoTopupThreshold       *int64  `json:"auto_topup_threshold"`
-	AutoTopupTarget          *int64  `json:"auto_topup_target"`
-	AutoTopupSourceAccountID *string `json:"auto_topup_source_account_id"`
-	Status                   string  `json:"status"`
-	IsPrimary                int64   `json:"is_primary"`
-	CreatedAt                string  `json:"created_at"`
-	UpdatedAt                string  `json:"updated_at"`
-	Currency                 string  `json:"currency"`
-	OriginalOwnerUserID      *string `json:"original_owner_user_id"`
-}
-
-type AccountsNew struct {
-	ID               string  `json:"id"`
-	UserID           string  `json:"user_id"`
-	Name             string  `json:"name"`
-	Type             string  `json:"type"`
-	BankID           *string `json:"bank_id"`
-	InitialBalance   int64   `json:"initial_balance"`
-	CurrentBalance   int64   `json:"current_balance"`
-	CreditLimit      *int64  `json:"credit_limit"`
-	PaymentAccountID *string `json:"payment_account_id"`
-	Status           string  `json:"status"`
-	IsPrimary        int64   `json:"is_primary"`
-	CreatedAt        string  `json:"created_at"`
-	UpdatedAt        string  `json:"updated_at"`
-}
+import (
+	"database/sql"
+)
 
 type ApiToken struct {
 	ID          string  `json:"id"`
@@ -70,18 +36,18 @@ type Budget struct {
 	SubcategoryID  *string `json:"subcategory_id"`
 	Amount         int64   `json:"amount"`
 	Period         string  `json:"period"`
-	AccountID      *string `json:"account_id"`
+	WalletID       *string `json:"wallet_id"`
 	Month          string  `json:"month"`
-	CopyForward    int64   `json:"copy_forward"`
-	Rollover       int64   `json:"rollover"`
+	CopyForward    bool    `json:"copy_forward"`
+	Rollover       bool    `json:"rollover"`
 	AlertAtPercent int64   `json:"alert_at_percent"`
-	IsActive       int64   `json:"is_active"`
+	IsActive       bool    `json:"is_active"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
 	Currency       string  `json:"currency"`
 }
 
-type BudgetAlertSent struct {
+type BudgetAlert struct {
 	BudgetID         string `json:"budget_id"`
 	PeriodStart      string `json:"period_start"`
 	ThresholdPercent int64  `json:"threshold_percent"`
@@ -105,22 +71,22 @@ type Category struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 }
 
 type CategoryRule struct {
-	ID               string  `json:"id"`
-	UserID           string  `json:"user_id"`
-	Kind             string  `json:"kind"`
-	Pattern          *string `json:"pattern"`
-	CategoryID       string  `json:"category_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	DefaultAccountID *string `json:"default_account_id"`
-	Priority         int64   `json:"priority"`
-	CreatedAt        string  `json:"created_at"`
-	UpdatedAt        string  `json:"updated_at"`
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
+	Kind            string  `json:"kind"`
+	Pattern         *string `json:"pattern"`
+	CategoryID      string  `json:"category_id"`
+	SubcategoryID   *string `json:"subcategory_id"`
+	DefaultWalletID *string `json:"default_wallet_id"`
+	Priority        int64   `json:"priority"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
 }
 
 type Credit struct {
@@ -131,9 +97,9 @@ type Credit struct {
 	PrincipalAmount           int64   `json:"principal_amount"`
 	PropertyPrice             *int64  `json:"property_price"`
 	DownPayment               int64   `json:"down_payment"`
-	DownPaymentAffectsBalance int64   `json:"down_payment_affects_balance"`
+	DownPaymentAffectsBalance bool    `json:"down_payment_affects_balance"`
 	DownPaymentTransactionID  *string `json:"down_payment_transaction_id"`
-	PrincipalAffectsBalance   int64   `json:"principal_affects_balance"`
+	PrincipalAffectsBalance   bool    `json:"principal_affects_balance"`
 	PrincipalTransactionID    *string `json:"principal_transaction_id"`
 	IssueDate                 string  `json:"issue_date"`
 	TermMonths                int64   `json:"term_months"`
@@ -141,11 +107,11 @@ type Credit struct {
 	PaymentInterval           string  `json:"payment_interval"`
 	PaidAmount                int64   `json:"paid_amount"`
 	MonthlyPayment            int64   `json:"monthly_payment"`
-	DebitAccountID            string  `json:"debit_account_id"`
+	DebitWalletID             string  `json:"debit_wallet_id"`
 	DebitTimeLocal            *string `json:"debit_time_local"`
 	BankID                    *string `json:"bank_id"`
-	BankIDLocked              int64   `json:"bank_id_locked"`
-	AddedRetroactively        int64   `json:"added_retroactively"`
+	BankIDLocked              bool    `json:"bank_id_locked"`
+	AddedRetroactively        bool    `json:"added_retroactively"`
 	RecordedAt                string  `json:"recorded_at"`
 	Status                    string  `json:"status"`
 	ClosedAt                  *string `json:"closed_at"`
@@ -160,8 +126,8 @@ type CreditPayment struct {
 	Amount           int64   `json:"amount"`
 	PaymentDate      string  `json:"payment_date"`
 	Kind             string  `json:"kind"`
-	IsApplied        int64   `json:"is_applied"`
-	ExcludeFromStats int64   `json:"exclude_from_stats"`
+	IsApplied        bool    `json:"is_applied"`
+	ExcludeFromStats bool    `json:"exclude_from_stats"`
 	CreatedAt        string  `json:"created_at"`
 }
 
@@ -171,12 +137,12 @@ type Debt struct {
 	DebtorID       string  `json:"debtor_id"`
 	Direction      string  `json:"direction"`
 	Amount         int64   `json:"amount"`
-	AffectsBalance int64   `json:"affects_balance"`
+	AffectsBalance bool    `json:"affects_balance"`
 	DebtDate       string  `json:"debt_date"`
 	DueDate        string  `json:"due_date"`
 	Description    *string `json:"description"`
 	TransactionID  *string `json:"transaction_id"`
-	IsSettled      int64   `json:"is_settled"`
+	IsSettled      bool    `json:"is_settled"`
 	SettledAt      *string `json:"settled_at"`
 	CreatedAt      string  `json:"created_at"`
 	Currency       string  `json:"currency"`
@@ -195,13 +161,44 @@ type Debtor struct {
 	CreatedAt string `json:"created_at"`
 }
 
-type FeatureFlag struct {
-	Key       string `json:"key"`
-	Enabled   int64  `json:"enabled"`
-	UpdatedAt string `json:"updated_at"`
+type Deposit struct {
+	WalletID          string          `json:"wallet_id"`
+	OpenedOn          string          `json:"opened_on"`
+	TargetAmount      *int64          `json:"target_amount"`
+	TargetDate        *string         `json:"target_date"`
+	InterestRate      sql.NullFloat64 `json:"interest_rate"`
+	InterestPeriod    *string         `json:"interest_period"`
+	InterestAnchor    *string         `json:"interest_anchor"`
+	InterestTimeLocal *string         `json:"interest_time_local"`
+	AlertAtPercent    *int64          `json:"alert_at_percent"`
+	GoalNotifiedMask  int64           `json:"goal_notified_mask"`
+	CreatedAt         string          `json:"created_at"`
+	UpdatedAt         string          `json:"updated_at"`
 }
 
-type Household struct {
+type DepositInterestAccrual struct {
+	ID               string  `json:"id"`
+	WalletID         string  `json:"wallet_id"`
+	TransactionID    *string `json:"transaction_id"`
+	PeriodFrom       string  `json:"period_from"`
+	PeriodTo         string  `json:"period_to"`
+	CalculatedAmount int64   `json:"calculated_amount"`
+	PostedAmount     int64   `json:"posted_amount"`
+	Skipped          bool    `json:"skipped"`
+	CreatedAt        string  `json:"created_at"`
+}
+
+type DepositRateHistory struct {
+	ID             string  `json:"id"`
+	WalletID       string  `json:"wallet_id"`
+	InterestRate   float64 `json:"interest_rate"`
+	InterestPeriod string  `json:"interest_period"`
+	InterestAnchor *string `json:"interest_anchor"`
+	EffectiveFrom  string  `json:"effective_from"`
+	CreatedAt      string  `json:"created_at"`
+}
+
+type Family struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	Kind            string `json:"kind"`
@@ -211,31 +208,29 @@ type Household struct {
 	UpdatedAt       string `json:"updated_at"`
 }
 
-type HouseholdInvite struct {
-	ID          string  `json:"id"`
-	HouseholdID string  `json:"household_id"`
-	Code        string  `json:"code"`
-	Status      string  `json:"status"`
-	CreatedBy   string  `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	ExpiresAt   string  `json:"expires_at"`
-	UsedBy      *string `json:"used_by"`
-	UsedAt      *string `json:"used_at"`
+type FamilyInvite struct {
+	ID        string  `json:"id"`
+	FamilyID  string  `json:"family_id"`
+	Code      string  `json:"code"`
+	Status    string  `json:"status"`
+	CreatedBy string  `json:"created_by"`
+	CreatedAt string  `json:"created_at"`
+	ExpiresAt string  `json:"expires_at"`
+	UsedBy    *string `json:"used_by"`
+	UsedAt    *string `json:"used_at"`
 }
 
-type HouseholdMember struct {
-	HouseholdID string `json:"household_id"`
-	UserID      string `json:"user_id"`
-	Role        string `json:"role"`
-	JoinedAt    string `json:"joined_at"`
+type FamilyMember struct {
+	FamilyID string `json:"family_id"`
+	UserID   string `json:"user_id"`
+	Role     string `json:"role"`
+	JoinedAt string `json:"joined_at"`
 }
 
-type ImportIdempotency struct {
-	ID             string `json:"id"`
-	UserID         string `json:"user_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ResponseJson   string `json:"response_json"`
-	CreatedAt      string `json:"created_at"`
+type Feature struct {
+	Key       string `json:"key"`
+	Enabled   bool   `json:"enabled"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type ImportJob struct {
@@ -251,34 +246,26 @@ type ImportJob struct {
 	UpdatedAt    string  `json:"updated_at"`
 }
 
-type Merchant struct {
-	ID        string `json:"id"`
-	UserID    string `json:"user_id"`
-	Name      string `json:"name"`
-	Icon      string `json:"icon"`
-	CreatedAt string `json:"created_at"`
-}
-
-type MerchantAlias struct {
-	ID         string `json:"id"`
-	UserID     string `json:"user_id"`
-	MerchantID string `json:"merchant_id"`
-	Name       string `json:"name"`
-	CreatedAt  string `json:"created_at"`
+type ImportKey struct {
+	ID             string `json:"id"`
+	UserID         string `json:"user_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ResponseJson   string `json:"response_json"`
+	CreatedAt      string `json:"created_at"`
 }
 
 type NotificationInterceptBankBinding struct {
 	UserID      string `json:"user_id"`
-	AccountID   string `json:"account_id"`
+	WalletID    string `json:"wallet_id"`
 	BankID      string `json:"bank_id"`
 	PackageName string `json:"package_name"`
 }
 
 type NotificationInterceptCardBinding struct {
-	UserID    string `json:"user_id"`
-	BankID    string `json:"bank_id"`
-	Last4     string `json:"last4"`
-	AccountID string `json:"account_id"`
+	UserID   string `json:"user_id"`
+	BankID   string `json:"bank_id"`
+	Last4    string `json:"last4"`
+	WalletID string `json:"wallet_id"`
 }
 
 type NotificationLog struct {
@@ -295,23 +282,25 @@ type NotificationLog struct {
 
 type NotificationSetting struct {
 	UserID                        string  `json:"user_id"`
-	TelegramEnabled               int64   `json:"telegram_enabled"`
+	TelegramEnabled               bool    `json:"telegram_enabled"`
 	TelegramBotToken              *string `json:"telegram_bot_token"`
 	TelegramChatID                *string `json:"telegram_chat_id"`
-	MaxEnabled                    int64   `json:"max_enabled"`
+	MaxEnabled                    bool    `json:"max_enabled"`
 	MaxProvider                   *string `json:"max_provider"`
 	MaxToken                      *string `json:"max_token"`
 	MaxUserID                     *int64  `json:"max_user_id"`
 	MaxRecipientID                *int64  `json:"max_recipient_id"`
-	TriggerDebt                   int64   `json:"trigger_debt"`
-	TriggerCredit                 int64   `json:"trigger_credit"`
-	TriggerPlanned                int64   `json:"trigger_planned"`
-	TriggerNegativeBalance        int64   `json:"trigger_negative_balance"`
-	TriggerBudget                 int64   `json:"trigger_budget"`
-	TriggerAutoTopupDisabled      int64   `json:"trigger_auto_topup_disabled"`
-	TriggerUserRegistration       int64   `json:"trigger_user_registration"`
-	TriggerPasswordReset          int64   `json:"trigger_password_reset"`
-	TriggerSubscription           int64   `json:"trigger_subscription"`
+	TriggerDebt                   bool    `json:"trigger_debt"`
+	TriggerCredit                 bool    `json:"trigger_credit"`
+	TriggerPlanned                bool    `json:"trigger_planned"`
+	TriggerNegativeBalance        bool    `json:"trigger_negative_balance"`
+	TriggerBudget                 bool    `json:"trigger_budget"`
+	TriggerAutoTopupDisabled      bool    `json:"trigger_auto_topup_disabled"`
+	TriggerUserRegistration       bool    `json:"trigger_user_registration"`
+	TriggerPasswordReset          bool    `json:"trigger_password_reset"`
+	TriggerSubscription           bool    `json:"trigger_subscription"`
+	TriggerSavings                bool    `json:"trigger_savings"`
+	SavingsDeadlineDaysBefore     int64   `json:"savings_deadline_days_before"`
 	DebtDaysBefore                int64   `json:"debt_days_before"`
 	MyDebtOverdueDaysLimit        int64   `json:"my_debt_overdue_days_limit"`
 	OwedDebtOverdueStartAfterDays int64   `json:"owed_debt_overdue_start_after_days"`
@@ -359,7 +348,7 @@ type ReceiptImport struct {
 	StoreID              *string `json:"store_id"`
 	TransactionDate      string  `json:"transaction_date"`
 	PayloadJson          string  `json:"payload_json"`
-	FnsCheckUrl          string  `json:"fns_check_url"`
+	CheckUrl             string  `json:"check_url"`
 	CreatedAt            string  `json:"created_at"`
 }
 
@@ -371,25 +360,13 @@ type ReceiptImportItemCategory struct {
 	SubcategoryID   *string `json:"subcategory_id"`
 }
 
-type ReceiptScanJob struct {
-	ID           string  `json:"id"`
-	UserID       string  `json:"user_id"`
-	Status       string  `json:"status"`
-	ErrorMessage *string `json:"error_message"`
-	ResultJson   *string `json:"result_json"`
-	CreatedAt    string  `json:"created_at"`
-	StartedAt    *string `json:"started_at"`
-	FinishedAt   *string `json:"finished_at"`
-	UpdatedAt    string  `json:"updated_at"`
-}
-
 type RecurringOperation struct {
 	ID            string  `json:"id"`
 	UserID        string  `json:"user_id"`
 	Type          string  `json:"type"`
 	Amount        int64   `json:"amount"`
 	Description   *string `json:"description"`
-	AccountID     string  `json:"account_id"`
+	WalletID      string  `json:"wallet_id"`
 	CategoryID    string  `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Period        string  `json:"period"`
@@ -399,7 +376,7 @@ type RecurringOperation struct {
 	TimeLocal     string  `json:"time_local"`
 	NextRunAt     string  `json:"next_run_at"`
 	LastRunAt     *string `json:"last_run_at"`
-	Active        int64   `json:"active"`
+	Active        bool    `json:"active"`
 	CreatedAt     string  `json:"created_at"`
 	UpdatedAt     string  `json:"updated_at"`
 }
@@ -415,12 +392,20 @@ type Session struct {
 	CreatedAt    string  `json:"created_at"`
 }
 
-type SqliteMaster struct {
-	Type     *string `json:"type"`
-	Name     *string `json:"name"`
-	TblName  *string `json:"tbl_name"`
-	Rootpage *int64  `json:"rootpage"`
-	Sql      *string `json:"sql"`
+type Shop struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	Name      string `json:"name"`
+	Icon      string `json:"icon"`
+	CreatedAt string `json:"created_at"`
+}
+
+type ShopAlias struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	ShopID    string `json:"shop_id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Store struct {
@@ -448,7 +433,7 @@ type Subscription struct {
 	Icon           *string `json:"icon"`
 	WebsiteUrl     *string `json:"website_url"`
 	Amount         int64   `json:"amount"`
-	AccountID      string  `json:"account_id"`
+	WalletID       string  `json:"wallet_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Period         string  `json:"period"`
 	Weekday        *int64  `json:"weekday"`
@@ -458,21 +443,20 @@ type Subscription struct {
 	NextRunAt      string  `json:"next_run_at"`
 	UpcomingRunAts string  `json:"upcoming_run_ats"`
 	LastRunAt      *string `json:"last_run_at"`
-	Active         int64   `json:"active"`
+	Active         bool    `json:"active"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
 }
 
 type SystemSetting struct {
 	ID                       int64   `json:"id"`
-	IsConfigured             int64   `json:"is_configured"`
-	DbPath                   string  `json:"db_path"`
+	IsConfigured             bool    `json:"is_configured"`
 	ExternalUrl              *string `json:"external_url"`
 	NotificationSecretKey    string  `json:"notification_secret_key"`
 	ReceiptApiTokenEncrypted string  `json:"receipt_api_token_encrypted"`
 	AppVersion               string  `json:"app_version"`
 	PreviousAppVersion       *string `json:"previous_app_version"`
-	BackupEnabled            int64   `json:"backup_enabled"`
+	BackupEnabled            bool    `json:"backup_enabled"`
 	BackupTime               *string `json:"backup_time"`
 	BackupRetention          int64   `json:"backup_retention"`
 	CreatedAt                string  `json:"created_at"`
@@ -487,27 +471,27 @@ type Tag struct {
 }
 
 type Transaction struct {
-	ID                string  `json:"id"`
-	UserID            string  `json:"user_id"`
-	AccountID         string  `json:"account_id"`
-	Type              string  `json:"type"`
-	Kind              string  `json:"kind"`
-	Amount            int64   `json:"amount"`
-	Description       *string `json:"description"`
-	CategoryID        *string `json:"category_id"`
-	SubcategoryID     *string `json:"subcategory_id"`
-	TransferGroupID   *string `json:"transfer_group_id"`
-	TransferAccountID *string `json:"transfer_account_id"`
-	StoreID           *string `json:"store_id"`
-	ReceiptImportID   *string `json:"receipt_import_id"`
-	ReceiptItemIndex  *int64  `json:"receipt_item_index"`
-	TransactionDate   string  `json:"transaction_date"`
-	AffectsBalance    int64   `json:"affects_balance"`
-	SubscriptionID    *string `json:"subscription_id"`
-	MerchantID        *string `json:"merchant_id"`
-	CreatedByUserID   *string `json:"created_by_user_id"`
-	CreatedAt         string  `json:"created_at"`
-	UpdatedAt         string  `json:"updated_at"`
+	ID               string  `json:"id"`
+	UserID           string  `json:"user_id"`
+	WalletID         string  `json:"wallet_id"`
+	Type             string  `json:"type"`
+	Kind             string  `json:"kind"`
+	Amount           int64   `json:"amount"`
+	Description      *string `json:"description"`
+	CategoryID       *string `json:"category_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	TransferGroupID  *string `json:"transfer_group_id"`
+	TransferWalletID *string `json:"transfer_wallet_id"`
+	StoreID          *string `json:"store_id"`
+	ReceiptImportID  *string `json:"receipt_import_id"`
+	ReceiptItemIndex *int64  `json:"receipt_item_index"`
+	TransactionDate  string  `json:"transaction_date"`
+	AffectsBalance   bool    `json:"affects_balance"`
+	SubscriptionID   *string `json:"subscription_id"`
+	ShopID           *string `json:"shop_id"`
+	CreatedByUserID  *string `json:"created_by_user_id"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
 }
 
 type TransactionTag struct {
@@ -520,13 +504,13 @@ type TransactionTemplate struct {
 	UserID        string  `json:"user_id"`
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
-	AccountID     *string `json:"account_id"`
-	ToAccountID   *string `json:"to_account_id"`
+	WalletID      *string `json:"wallet_id"`
+	ToWalletID    *string `json:"to_wallet_id"`
 	CategoryID    *string `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Amount        *int64  `json:"amount"`
 	Description   *string `json:"description"`
-	MerchantID    *string `json:"merchant_id"`
+	ShopID        *string `json:"shop_id"`
 	Icon          *string `json:"icon"`
 	SortOrder     int64   `json:"sort_order"`
 	CreatedAt     string  `json:"created_at"`
@@ -543,7 +527,7 @@ type User struct {
 	Login        string  `json:"login"`
 	PasswordHash string  `json:"password_hash"`
 	DisplayName  *string `json:"display_name"`
-	IsAdmin      int64   `json:"is_admin"`
+	IsAdmin      bool    `json:"is_admin"`
 	Language     string  `json:"language"`
 	Currency     string  `json:"currency"`
 	Timezone     string  `json:"timezone"`
@@ -561,4 +545,26 @@ type UserChangeEvent struct {
 	EntityID   string `json:"entity_id"`
 	Action     string `json:"action"`
 	OccurredAt string `json:"occurred_at"`
+}
+
+type Wallet struct {
+	ID                      string  `json:"id"`
+	UserID                  string  `json:"user_id"`
+	Name                    string  `json:"name"`
+	Type                    string  `json:"type"`
+	BankID                  *string `json:"bank_id"`
+	InitialBalance          int64   `json:"initial_balance"`
+	CurrentBalance          int64   `json:"current_balance"`
+	CreditLimit             *int64  `json:"credit_limit"`
+	PaymentWalletID         *string `json:"payment_wallet_id"`
+	AutoTopupEnabled        bool    `json:"auto_topup_enabled"`
+	AutoTopupThreshold      *int64  `json:"auto_topup_threshold"`
+	AutoTopupTarget         *int64  `json:"auto_topup_target"`
+	AutoTopupSourceWalletID *string `json:"auto_topup_source_wallet_id"`
+	Status                  string  `json:"status"`
+	IsPrimary               bool    `json:"is_primary"`
+	CreatedAt               string  `json:"created_at"`
+	UpdatedAt               string  `json:"updated_at"`
+	Currency                string  `json:"currency"`
+	OriginalOwnerUserID     *string `json:"original_owner_user_id"`
 }

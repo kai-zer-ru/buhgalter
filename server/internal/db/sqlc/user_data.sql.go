@@ -9,29 +9,20 @@ import (
 	"context"
 )
 
-const clearUserAccountSelfRefs = `-- name: ClearUserAccountSelfRefs :exec
-UPDATE accounts
-SET payment_account_id = NULL,
-    auto_topup_source_account_id = NULL
-WHERE user_id = ?
+const clearUserWalletSelfRefs = `-- name: ClearUserWalletSelfRefs :exec
+UPDATE wallets
+SET payment_wallet_id = NULL,
+    auto_topup_source_wallet_id = NULL
+WHERE user_id = $1
 `
 
-func (q *Queries) ClearUserAccountSelfRefs(ctx context.Context, userID string) error {
-	_, err := q.db.ExecContext(ctx, clearUserAccountSelfRefs, userID)
-	return err
-}
-
-const deleteUserAccounts = `-- name: DeleteUserAccounts :exec
-DELETE FROM accounts WHERE user_id = ?
-`
-
-func (q *Queries) DeleteUserAccounts(ctx context.Context, userID string) error {
-	_, err := q.db.ExecContext(ctx, deleteUserAccounts, userID)
+func (q *Queries) ClearUserWalletSelfRefs(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, clearUserWalletSelfRefs, userID)
 	return err
 }
 
 const deleteUserBudgets = `-- name: DeleteUserBudgets :exec
-DELETE FROM budgets WHERE user_id = ?
+DELETE FROM budgets WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserBudgets(ctx context.Context, userID string) error {
@@ -40,7 +31,7 @@ func (q *Queries) DeleteUserBudgets(ctx context.Context, userID string) error {
 }
 
 const deleteUserCategories = `-- name: DeleteUserCategories :exec
-DELETE FROM categories WHERE user_id = ?
+DELETE FROM categories WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserCategories(ctx context.Context, userID string) error {
@@ -49,7 +40,7 @@ func (q *Queries) DeleteUserCategories(ctx context.Context, userID string) error
 }
 
 const deleteUserCategoryRules = `-- name: DeleteUserCategoryRules :exec
-DELETE FROM category_rules WHERE user_id = ?
+DELETE FROM category_rules WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserCategoryRules(ctx context.Context, userID string) error {
@@ -58,7 +49,7 @@ func (q *Queries) DeleteUserCategoryRules(ctx context.Context, userID string) er
 }
 
 const deleteUserChangeEvents = `-- name: DeleteUserChangeEvents :exec
-DELETE FROM user_change_events WHERE user_id = ?
+DELETE FROM user_change_events WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserChangeEvents(ctx context.Context, userID string) error {
@@ -69,18 +60,18 @@ func (q *Queries) DeleteUserChangeEvents(ctx context.Context, userID string) err
 const deleteUserCreditPayments = `-- name: DeleteUserCreditPayments :exec
 
 DELETE FROM credit_payments
-WHERE credit_id IN (SELECT id FROM credits WHERE user_id = ?)
+WHERE credit_id IN (SELECT id FROM credits WHERE user_id = $1)
 `
 
 // Wipe financial data for one user (keep profile, sessions, API tokens).
-// Household dissolve also deletes notification_settings / templates leftover on the principal.
+// Family dissolve also deletes notification_settings / templates leftover on the principal.
 func (q *Queries) DeleteUserCreditPayments(ctx context.Context, userID string) error {
 	_, err := q.db.ExecContext(ctx, deleteUserCreditPayments, userID)
 	return err
 }
 
 const deleteUserCredits = `-- name: DeleteUserCredits :exec
-DELETE FROM credits WHERE user_id = ?
+DELETE FROM credits WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserCredits(ctx context.Context, userID string) error {
@@ -90,7 +81,7 @@ func (q *Queries) DeleteUserCredits(ctx context.Context, userID string) error {
 
 const deleteUserDebtTransactions = `-- name: DeleteUserDebtTransactions :exec
 DELETE FROM debt_transactions
-WHERE debt_id IN (SELECT id FROM debts WHERE user_id = ?)
+WHERE debt_id IN (SELECT id FROM debts WHERE user_id = $1)
 `
 
 func (q *Queries) DeleteUserDebtTransactions(ctx context.Context, userID string) error {
@@ -99,7 +90,7 @@ func (q *Queries) DeleteUserDebtTransactions(ctx context.Context, userID string)
 }
 
 const deleteUserDebtors = `-- name: DeleteUserDebtors :exec
-DELETE FROM debtors WHERE user_id = ?
+DELETE FROM debtors WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserDebtors(ctx context.Context, userID string) error {
@@ -108,7 +99,7 @@ func (q *Queries) DeleteUserDebtors(ctx context.Context, userID string) error {
 }
 
 const deleteUserDebts = `-- name: DeleteUserDebts :exec
-DELETE FROM debts WHERE user_id = ?
+DELETE FROM debts WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserDebts(ctx context.Context, userID string) error {
@@ -117,7 +108,7 @@ func (q *Queries) DeleteUserDebts(ctx context.Context, userID string) error {
 }
 
 const deleteUserImportIdempotency = `-- name: DeleteUserImportIdempotency :exec
-DELETE FROM import_idempotency WHERE user_id = ?
+DELETE FROM import_keys WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserImportIdempotency(ctx context.Context, userID string) error {
@@ -126,7 +117,7 @@ func (q *Queries) DeleteUserImportIdempotency(ctx context.Context, userID string
 }
 
 const deleteUserImportJobs = `-- name: DeleteUserImportJobs :exec
-DELETE FROM import_jobs WHERE user_id = ?
+DELETE FROM import_jobs WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserImportJobs(ctx context.Context, userID string) error {
@@ -134,17 +125,8 @@ func (q *Queries) DeleteUserImportJobs(ctx context.Context, userID string) error
 	return err
 }
 
-const deleteUserMerchantAliases = `-- name: DeleteUserMerchantAliases :exec
-DELETE FROM merchant_aliases WHERE user_id = ?
-`
-
-func (q *Queries) DeleteUserMerchantAliases(ctx context.Context, userID string) error {
-	_, err := q.db.ExecContext(ctx, deleteUserMerchantAliases, userID)
-	return err
-}
-
 const deleteUserMerchants = `-- name: DeleteUserMerchants :exec
-DELETE FROM merchants WHERE user_id = ?
+DELETE FROM shops WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserMerchants(ctx context.Context, userID string) error {
@@ -153,7 +135,7 @@ func (q *Queries) DeleteUserMerchants(ctx context.Context, userID string) error 
 }
 
 const deleteUserNotificationLog = `-- name: DeleteUserNotificationLog :exec
-DELETE FROM notification_log WHERE user_id = ?
+DELETE FROM notification_log WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserNotificationLog(ctx context.Context, userID string) error {
@@ -162,7 +144,7 @@ func (q *Queries) DeleteUserNotificationLog(ctx context.Context, userID string) 
 }
 
 const deleteUserNotificationSettings = `-- name: DeleteUserNotificationSettings :exec
-DELETE FROM notification_settings WHERE user_id = ?
+DELETE FROM notification_settings WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserNotificationSettings(ctx context.Context, userID string) error {
@@ -171,7 +153,7 @@ func (q *Queries) DeleteUserNotificationSettings(ctx context.Context, userID str
 }
 
 const deleteUserNotificationTemplates = `-- name: DeleteUserNotificationTemplates :exec
-DELETE FROM notification_templates WHERE user_id = ?
+DELETE FROM notification_templates WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserNotificationTemplates(ctx context.Context, userID string) error {
@@ -180,7 +162,7 @@ func (q *Queries) DeleteUserNotificationTemplates(ctx context.Context, userID st
 }
 
 const deleteUserReceiptFiscalPreviews = `-- name: DeleteUserReceiptFiscalPreviews :exec
-DELETE FROM receipt_fiscal_previews WHERE user_id = ?
+DELETE FROM receipt_fiscal_previews WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserReceiptFiscalPreviews(ctx context.Context, userID string) error {
@@ -189,7 +171,7 @@ func (q *Queries) DeleteUserReceiptFiscalPreviews(ctx context.Context, userID st
 }
 
 const deleteUserReceiptImportItemCategories = `-- name: DeleteUserReceiptImportItemCategories :exec
-DELETE FROM receipt_import_item_categories WHERE user_id = ?
+DELETE FROM receipt_import_item_categories WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserReceiptImportItemCategories(ctx context.Context, userID string) error {
@@ -198,7 +180,7 @@ func (q *Queries) DeleteUserReceiptImportItemCategories(ctx context.Context, use
 }
 
 const deleteUserReceiptImports = `-- name: DeleteUserReceiptImports :exec
-DELETE FROM receipt_imports WHERE user_id = ?
+DELETE FROM receipt_imports WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserReceiptImports(ctx context.Context, userID string) error {
@@ -206,17 +188,8 @@ func (q *Queries) DeleteUserReceiptImports(ctx context.Context, userID string) e
 	return err
 }
 
-const deleteUserReceiptScanJobs = `-- name: DeleteUserReceiptScanJobs :exec
-DELETE FROM receipt_scan_jobs WHERE user_id = ?
-`
-
-func (q *Queries) DeleteUserReceiptScanJobs(ctx context.Context, userID string) error {
-	_, err := q.db.ExecContext(ctx, deleteUserReceiptScanJobs, userID)
-	return err
-}
-
 const deleteUserRecurringOperations = `-- name: DeleteUserRecurringOperations :exec
-DELETE FROM recurring_operations WHERE user_id = ?
+DELETE FROM recurring_operations WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserRecurringOperations(ctx context.Context, userID string) error {
@@ -224,8 +197,17 @@ func (q *Queries) DeleteUserRecurringOperations(ctx context.Context, userID stri
 	return err
 }
 
+const deleteUserShopAliases = `-- name: DeleteUserShopAliases :exec
+DELETE FROM shop_aliases WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserShopAliases(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUserShopAliases, userID)
+	return err
+}
+
 const deleteUserStores = `-- name: DeleteUserStores :exec
-DELETE FROM stores WHERE user_id = ?
+DELETE FROM stores WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserStores(ctx context.Context, userID string) error {
@@ -234,7 +216,7 @@ func (q *Queries) DeleteUserStores(ctx context.Context, userID string) error {
 }
 
 const deleteUserSubscriptions = `-- name: DeleteUserSubscriptions :exec
-DELETE FROM subscriptions WHERE user_id = ?
+DELETE FROM subscriptions WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserSubscriptions(ctx context.Context, userID string) error {
@@ -243,7 +225,7 @@ func (q *Queries) DeleteUserSubscriptions(ctx context.Context, userID string) er
 }
 
 const deleteUserTags = `-- name: DeleteUserTags :exec
-DELETE FROM tags WHERE user_id = ?
+DELETE FROM tags WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserTags(ctx context.Context, userID string) error {
@@ -252,7 +234,7 @@ func (q *Queries) DeleteUserTags(ctx context.Context, userID string) error {
 }
 
 const deleteUserTransactionTemplates = `-- name: DeleteUserTransactionTemplates :exec
-DELETE FROM transaction_templates WHERE user_id = ?
+DELETE FROM transaction_templates WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserTransactionTemplates(ctx context.Context, userID string) error {
@@ -261,10 +243,19 @@ func (q *Queries) DeleteUserTransactionTemplates(ctx context.Context, userID str
 }
 
 const deleteUserTransactions = `-- name: DeleteUserTransactions :exec
-DELETE FROM transactions WHERE user_id = ?
+DELETE FROM transactions WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserTransactions(ctx context.Context, userID string) error {
 	_, err := q.db.ExecContext(ctx, deleteUserTransactions, userID)
+	return err
+}
+
+const deleteUserWallets = `-- name: DeleteUserWallets :exec
+DELETE FROM wallets WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserWallets(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUserWallets, userID)
 	return err
 }

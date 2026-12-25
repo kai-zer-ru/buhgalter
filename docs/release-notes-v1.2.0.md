@@ -54,7 +54,7 @@
   - поля `property_price` и `down_payment`
   - сумма кредита считается автоматически как `property_price - down_payment`
   - можно включить/выключить списание первоначального взноса с баланса
-  - при включённом списании можно выбрать отдельный счёт взноса (`down_payment_account_id`)
+  - при включённом списании можно выбрать отдельный счёт взноса (`down_payment_wallet_id`)
   - для ипотеки поддерживается только ежемесячный график (`month`), селектор периодичности в форме скрыт
 - Денежные суммы в кредитах унифицированы: разделители тысяч и символ валюты отображаются единообразно в списке, карточке и графике платежей
 
@@ -79,4 +79,4 @@
   - `server/internal/docs/openapi.yaml`
 - В OpenAPI добавлен endpoint `POST /api/v1/setup/restore` (multipart `file` + `confirm=RESTORE`)
 - В схему `Transaction` добавлено поле `category_is_system`
-- В кредитные схемы добавлены ипотечные поля (`credit_kind`, `property_price`, `down_payment`, `down_payment_affects_balance`) и поле `down_payment_account_id` в `CreateCreditRequest`
+- В кредитные схемы добавлены ипотечные поля (`credit_kind`, `property_price`, `down_payment`, `down_payment_affects_balance`) и поле `down_payment_wallet_id` в `CreateCreditRequest`

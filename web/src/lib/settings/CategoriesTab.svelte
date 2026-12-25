@@ -21,7 +21,7 @@
 		type Subcategory
 	} from '$lib/api/client';
 	import CatalogScopeTabs from '$lib/components/CatalogScopeTabs.svelte';
-	import { householdMe, inHousehold } from '$lib/household/membership';
+	import { familyMe, inFamily } from '$lib/family/membership';
 	import CategoryIcon from '$lib/components/CategoryIcon.svelte';
 	import CategoryIconPicker from '$lib/components/CategoryIconPicker.svelte';
 	import EmptyStateCard from '$lib/components/EmptyStateCard.svelte';
@@ -53,7 +53,7 @@
 	}
 
 	let tab = $state<Tab>(tabFromSearchParams(get(page).url.searchParams));
-	let catalogScope = $state<'personal' | 'household'>('personal');
+	let catalogScope = $state<'personal' | 'family'>('personal');
 	let categories = $state<Category[]>([]);
 	let subs = $state<Record<string, Subcategory[]>>({});
 	let expanded = $state<Record<string, boolean>>({});
@@ -129,7 +129,7 @@
 	async function load() {
 		loading = true;
 		try {
-			categories = await listCategories(tab, inHousehold($householdMe) ? catalogScope : undefined);
+			categories = await listCategories(tab, inFamily($familyMe) ? catalogScope : undefined);
 			loadError = null;
 		} catch (err) {
 			const msg = reportPageLoadFailure(err, { hasData: categories.length > 0 });
@@ -196,7 +196,7 @@
 				name: newName.trim(),
 				type: tab,
 				icon: newIcon,
-				scope: inHousehold($householdMe) ? catalogScope : undefined
+				scope: inFamily($familyMe) ? catalogScope : undefined
 			});
 			newName = '';
 			newIcon = defaultIconForKind(tab);
@@ -356,7 +356,7 @@
 		const actions: RowAction[] = [
 			{
 				icon: 'edit',
-				label: $_('accounts.action.edit'),
+				label: $_('wallets.action.edit'),
 				onclick: () => startEdit(cat)
 			}
 		];
@@ -539,7 +539,7 @@
 									actions={[
 										{
 											icon: 'edit',
-											label: $_('accounts.action.edit'),
+											label: $_('wallets.action.edit'),
 											onclick: () => openEditSub(cat.id, sub)
 										},
 										{
@@ -588,7 +588,7 @@
 			mode="catalog"
 			value={catalogScope}
 			onchange={(next) => {
-				catalogScope = next === 'household' ? 'household' : 'personal';
+				catalogScope = next === 'family' ? 'family' : 'personal';
 				void load();
 			}}
 		/>

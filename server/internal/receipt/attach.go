@@ -10,13 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 	"github.com/kai-zer-ru/buhgalter/internal/store"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
 
-// SumMismatchError is returned when receipt total differs from the transaction amount.
 type SumMismatchError struct {
 	TransactionAmount int64
 	ReceiptTotalSum   int64
@@ -31,7 +30,7 @@ type AttachInput struct {
 	FiscalDriveNumber      string
 	FiscalDocumentNumber   string
 	FiscalSign             string
-	Receipt                fns.ParsedReceipt
+	Receipt                fiscal.ParsedReceipt
 	Items                  []ImportItemInput
 	AcknowledgeSumMismatch bool
 }
@@ -91,7 +90,7 @@ func Attach(ctx context.Context, db *sql.DB, userID string, in AttachInput) (Att
 	}
 
 	var merchantID *string
-	if txRow.MerchantID == nil || strings.TrimSpace(*txRow.MerchantID) == "" {
+	if txRow.ShopID == nil || strings.TrimSpace(*txRow.ShopID) == "" {
 		merchantID, err = resolveReceiptMerchant(ctx, dbTx, userID, in.Receipt.StoreName)
 		if err != nil {
 			return AttachResult{}, err
@@ -102,7 +101,7 @@ func Attach(ctx context.Context, db *sql.DB, userID string, in AttachInput) (Att
 	rows, err := q.AttachReceiptToTransaction(ctx, sqlcdb.AttachReceiptToTransactionParams{
 		ReceiptImportID: &receiptID,
 		StoreID:         storeID,
-		MerchantID:      merchantID,
+		ShopID:          merchantID,
 		UpdatedAt:       now,
 		ID:              txID,
 		UserID:          userID,
@@ -134,7 +133,7 @@ func ensureReceiptImport(
 	dbTx *sql.Tx,
 	q *sqlcdb.Queries,
 	userID, fn, fd, fp string,
-	receipt fns.ParsedReceipt,
+	receipt fiscal.ParsedReceipt,
 ) (receiptID string, storeID *string, err error) {
 	fn = strings.TrimSpace(fn)
 	fd = strings.TrimSpace(fd)
@@ -176,7 +175,7 @@ func ensureReceiptImport(
 		return "", nil, err
 	}
 
-	payload := fns.ToPayload(receipt)
+	payload := fiscal.ToPayload(receipt)
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		return "", nil, err
@@ -184,7 +183,7 @@ func ensureReceiptImport(
 
 	receiptID = uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(receipt.DateTime)
+	txDate := time_util.FormatUTC(receipt.DateTime)
 	if err := q.InsertReceiptImport(ctx, sqlcdb.InsertReceiptImportParams{
 		ID:                   receiptID,
 		UserID:               userID,
@@ -195,7 +194,7 @@ func ensureReceiptImport(
 		StoreID:              sid,
 		TransactionDate:      txDate,
 		PayloadJson:          string(payloadJSON),
-		FnsCheckUrl:          receipt.FNSCheckURL,
+		CheckUrl:             receipt.CheckURL,
 		CreatedAt:            now,
 	}); err != nil {
 		return "", nil, err

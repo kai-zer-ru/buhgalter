@@ -36,6 +36,14 @@
 						><MoneyDisplay cents={current.cash_bank} {currency} class="" /></span
 					>
 				</li>
+				{#if (current.deposits ?? 0) > 0}
+					<li class="flex justify-between gap-2">
+						<span>{$_('stats.netWorth.deposits')}</span>
+						<span class="tabular-nums"
+							><MoneyDisplay cents={current.deposits ?? 0} {currency} class="" /></span
+						>
+					</li>
+				{/if}
 				<li class="flex justify-between gap-2">
 					<span>{$_('stats.netWorth.owedToMe')}</span>
 					<span class="tabular-nums"

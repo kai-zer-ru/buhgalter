@@ -7,12 +7,13 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const deleteRecurringOperation = `-- name: DeleteRecurringOperation :execrows
 DELETE FROM recurring_operations
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteRecurringOperationParams struct {
@@ -35,8 +36,8 @@ SELECT
     ro.type,
     ro.amount,
     ro.description,
-    ro.account_id,
-    a.name AS account_name,
+    ro.wallet_id,
+    a.name AS wallet_name,
     ro.category_id,
     c.name AS category_name,
     ro.subcategory_id,
@@ -52,10 +53,10 @@ SELECT
     ro.created_at,
     ro.updated_at
 FROM recurring_operations ro
-JOIN accounts a ON a.id = ro.account_id
+JOIN wallets a ON a.id = ro.wallet_id
 JOIN categories c ON c.id = ro.category_id
 LEFT JOIN subcategories s ON s.id = ro.subcategory_id
-WHERE ro.id = ?1 AND ro.user_id IN (/*SLICE:owner_ids*/?)
+WHERE ro.id = $1 AND ro.user_id = ANY($2::text[])
 `
 
 type GetRecurringOperationByIDParams struct {
@@ -69,8 +70,8 @@ type GetRecurringOperationByIDRow struct {
 	Type            string  `json:"type"`
 	Amount          int64   `json:"amount"`
 	Description     *string `json:"description"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name"`
 	CategoryID      string  `json:"category_id"`
 	CategoryName    string  `json:"category_name"`
 	SubcategoryID   *string `json:"subcategory_id"`
@@ -82,24 +83,13 @@ type GetRecurringOperationByIDRow struct {
 	TimeLocal       string  `json:"time_local"`
 	NextRunAt       string  `json:"next_run_at"`
 	LastRunAt       *string `json:"last_run_at"`
-	Active          int64   `json:"active"`
+	Active          bool    `json:"active"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) GetRecurringOperationByID(ctx context.Context, arg GetRecurringOperationByIDParams) (GetRecurringOperationByIDRow, error) {
-	query := getRecurringOperationByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getRecurringOperationByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetRecurringOperationByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -107,8 +97,8 @@ func (q *Queries) GetRecurringOperationByID(ctx context.Context, arg GetRecurrin
 		&i.Type,
 		&i.Amount,
 		&i.Description,
-		&i.AccountID,
-		&i.AccountName,
+		&i.WalletID,
+		&i.WalletName,
 		&i.CategoryID,
 		&i.CategoryName,
 		&i.SubcategoryID,
@@ -130,11 +120,11 @@ func (q *Queries) GetRecurringOperationByID(ctx context.Context, arg GetRecurrin
 const insertRecurringOperation = `-- name: InsertRecurringOperation :exec
 INSERT INTO recurring_operations (
     id, user_id, type, amount, description,
-    account_id, category_id, subcategory_id,
+    wallet_id, category_id, subcategory_id,
     period, weekday, day_of_month,
     start_date, time_local, next_run_at, last_run_at, active,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 `
 
 type InsertRecurringOperationParams struct {
@@ -143,7 +133,7 @@ type InsertRecurringOperationParams struct {
 	Type          string  `json:"type"`
 	Amount        int64   `json:"amount"`
 	Description   *string `json:"description"`
-	AccountID     string  `json:"account_id"`
+	WalletID      string  `json:"wallet_id"`
 	CategoryID    string  `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Period        string  `json:"period"`
@@ -153,7 +143,7 @@ type InsertRecurringOperationParams struct {
 	TimeLocal     string  `json:"time_local"`
 	NextRunAt     string  `json:"next_run_at"`
 	LastRunAt     *string `json:"last_run_at"`
-	Active        int64   `json:"active"`
+	Active        bool    `json:"active"`
 	CreatedAt     string  `json:"created_at"`
 	UpdatedAt     string  `json:"updated_at"`
 }
@@ -165,7 +155,7 @@ func (q *Queries) InsertRecurringOperation(ctx context.Context, arg InsertRecurr
 		arg.Type,
 		arg.Amount,
 		arg.Description,
-		arg.AccountID,
+		arg.WalletID,
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.Period,
@@ -186,7 +176,7 @@ const listActiveRecurringForForecast = `-- name: ListActiveRecurringForForecast 
 SELECT
     type,
     amount,
-    account_id,
+    wallet_id,
     period,
     weekday,
     day_of_month,
@@ -194,7 +184,7 @@ SELECT
     time_local,
     next_run_at
 FROM recurring_operations
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC
 `
 
@@ -206,7 +196,7 @@ type ListActiveRecurringForForecastParams struct {
 type ListActiveRecurringForForecastRow struct {
 	Type       string `json:"type"`
 	Amount     int64  `json:"amount"`
-	AccountID  string `json:"account_id"`
+	WalletID   string `json:"wallet_id"`
 	Period     string `json:"period"`
 	Weekday    *int64 `json:"weekday"`
 	DayOfMonth *int64 `json:"day_of_month"`
@@ -227,7 +217,7 @@ func (q *Queries) ListActiveRecurringForForecast(ctx context.Context, arg ListAc
 		if err := rows.Scan(
 			&i.Type,
 			&i.Amount,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Period,
 			&i.Weekday,
 			&i.DayOfMonth,
@@ -255,7 +245,7 @@ SELECT
     type,
     amount,
     description,
-    account_id,
+    wallet_id,
     category_id,
     subcategory_id,
     period,
@@ -269,7 +259,7 @@ SELECT
     created_at,
     updated_at
 FROM recurring_operations
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC
 `
 
@@ -293,7 +283,7 @@ func (q *Queries) ListDueRecurringOperations(ctx context.Context, arg ListDueRec
 			&i.Type,
 			&i.Amount,
 			&i.Description,
-			&i.AccountID,
+			&i.WalletID,
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.Period,
@@ -327,8 +317,8 @@ SELECT
     ro.type,
     ro.amount,
     ro.description,
-    ro.account_id,
-    a.name AS account_name,
+    ro.wallet_id,
+    a.name AS wallet_name,
     ro.category_id,
     c.name AS category_name,
     ro.subcategory_id,
@@ -344,10 +334,10 @@ SELECT
     ro.created_at,
     ro.updated_at
 FROM recurring_operations ro
-JOIN accounts a ON a.id = ro.account_id
+JOIN wallets a ON a.id = ro.wallet_id
 JOIN categories c ON c.id = ro.category_id
 LEFT JOIN subcategories s ON s.id = ro.subcategory_id
-WHERE ro.user_id IN (/*SLICE:owner_ids*/?)
+WHERE ro.user_id = ANY($1::text[])
 ORDER BY ro.created_at DESC
 `
 
@@ -357,8 +347,8 @@ type ListRecurringOperationsByUserRow struct {
 	Type            string  `json:"type"`
 	Amount          int64   `json:"amount"`
 	Description     *string `json:"description"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name"`
 	CategoryID      string  `json:"category_id"`
 	CategoryName    string  `json:"category_name"`
 	SubcategoryID   *string `json:"subcategory_id"`
@@ -370,23 +360,13 @@ type ListRecurringOperationsByUserRow struct {
 	TimeLocal       string  `json:"time_local"`
 	NextRunAt       string  `json:"next_run_at"`
 	LastRunAt       *string `json:"last_run_at"`
-	Active          int64   `json:"active"`
+	Active          bool    `json:"active"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) ListRecurringOperationsByUser(ctx context.Context, ownerIds []string) ([]ListRecurringOperationsByUserRow, error) {
-	query := listRecurringOperationsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listRecurringOperationsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -400,8 +380,8 @@ func (q *Queries) ListRecurringOperationsByUser(ctx context.Context, ownerIds []
 			&i.Type,
 			&i.Amount,
 			&i.Description,
-			&i.AccountID,
-			&i.AccountName,
+			&i.WalletID,
+			&i.WalletName,
 			&i.CategoryID,
 			&i.CategoryName,
 			&i.SubcategoryID,
@@ -432,8 +412,8 @@ func (q *Queries) ListRecurringOperationsByUser(ctx context.Context, ownerIds []
 
 const markRecurringOperationRan = `-- name: MarkRecurringOperationRan :execrows
 UPDATE recurring_operations
-SET next_run_at = ?, last_run_at = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET next_run_at = $1, last_run_at = $2, updated_at = $3
+WHERE id = $4 AND user_id = $5
 `
 
 type MarkRecurringOperationRanParams struct {
@@ -460,8 +440,8 @@ func (q *Queries) MarkRecurringOperationRan(ctx context.Context, arg MarkRecurri
 
 const reassignRecurringOperationsCategory = `-- name: ReassignRecurringOperationsCategory :exec
 UPDATE recurring_operations
-SET category_id = ?, updated_at = ?
-WHERE user_id = ? AND category_id = ?
+SET category_id = $1, updated_at = $2
+WHERE user_id = $3 AND category_id = $4
 `
 
 type ReassignRecurringOperationsCategoryParams struct {
@@ -483,8 +463,8 @@ func (q *Queries) ReassignRecurringOperationsCategory(ctx context.Context, arg R
 
 const reassignRecurringSubcategory = `-- name: ReassignRecurringSubcategory :exec
 UPDATE recurring_operations
-SET subcategory_id = ?, updated_at = ?
-WHERE user_id = ? AND subcategory_id = ?
+SET subcategory_id = $1, updated_at = $2
+WHERE user_id = $3 AND subcategory_id = $4
 `
 
 type ReassignRecurringSubcategoryParams struct {
@@ -505,8 +485,8 @@ func (q *Queries) ReassignRecurringSubcategory(ctx context.Context, arg Reassign
 }
 
 const setRecurringOperationNextRunAt = `-- name: SetRecurringOperationNextRunAt :execrows
-UPDATE recurring_operations SET next_run_at = ?
-WHERE id = ? AND user_id = ?
+UPDATE recurring_operations SET next_run_at = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type SetRecurringOperationNextRunAtParams struct {
@@ -525,18 +505,18 @@ func (q *Queries) SetRecurringOperationNextRunAt(ctx context.Context, arg SetRec
 
 const updateRecurringOperation = `-- name: UpdateRecurringOperation :execrows
 UPDATE recurring_operations
-SET type = ?, amount = ?, description = ?,
-    account_id = ?, category_id = ?, subcategory_id = ?,
-    period = ?, weekday = ?, day_of_month = ?,
-    start_date = ?, time_local = ?, next_run_at = ?, active = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET type = $1, amount = $2, description = $3,
+    wallet_id = $4, category_id = $5, subcategory_id = $6,
+    period = $7, weekday = $8, day_of_month = $9,
+    start_date = $10, time_local = $11, next_run_at = $12, active = $13, updated_at = $14
+WHERE id = $15 AND user_id = $16
 `
 
 type UpdateRecurringOperationParams struct {
 	Type          string  `json:"type"`
 	Amount        int64   `json:"amount"`
 	Description   *string `json:"description"`
-	AccountID     string  `json:"account_id"`
+	WalletID      string  `json:"wallet_id"`
 	CategoryID    string  `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Period        string  `json:"period"`
@@ -545,7 +525,7 @@ type UpdateRecurringOperationParams struct {
 	StartDate     string  `json:"start_date"`
 	TimeLocal     string  `json:"time_local"`
 	NextRunAt     string  `json:"next_run_at"`
-	Active        int64   `json:"active"`
+	Active        bool    `json:"active"`
 	UpdatedAt     string  `json:"updated_at"`
 	ID            string  `json:"id"`
 	UserID        string  `json:"user_id"`
@@ -556,7 +536,7 @@ func (q *Queries) UpdateRecurringOperation(ctx context.Context, arg UpdateRecurr
 		arg.Type,
 		arg.Amount,
 		arg.Description,
-		arg.AccountID,
+		arg.WalletID,
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.Period,

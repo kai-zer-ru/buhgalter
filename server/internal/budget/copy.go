@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/realtime"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 var ErrNothingToCopy = errors.New("no budgets to copy from previous month")
@@ -18,7 +18,6 @@ var ErrNothingToCopy = errors.New("no budgets to copy from previous month")
 // month is written. Tests use it to fail that write and check the source rolls back.
 var copyForwardHook func() error
 
-// SetCopyForwardHookForTest installs copyForwardHook. Pass nil to clear it.
 func SetCopyForwardHookForTest(fn func() error) {
 	copyForwardHook = fn
 }
@@ -43,7 +42,7 @@ func listBudgetRowsForOwners(ctx context.Context, db sqlcdb.DBTX, ownerIDs []str
 	}
 	filter := month
 	return queries(db).ListBudgetsByUser(ctx, sqlcdb.ListBudgetsByUserParams{
-		OwnerIds: ownerIDs, Column2: filter, Month: filter,
+		OwnerIds: ownerIDs, Column1: filter, Month: filter,
 	})
 }
 
@@ -69,10 +68,7 @@ func canCopyFromPrevious(ctx context.Context, db *sql.DB, userID, month string) 
 	return prev > 0, nil
 }
 
-// CopyToNextMonth turns copy_forward on for the budget and writes it into the
-// following month, the same way a save with copy_forward does: an existing
-// next-month budget of the same scope is overwritten, otherwise a new one is created.
-// It returns the next-month budget.
+// An existing next-month budget of the same scope is overwritten.
 func CopyToNextMonth(ctx context.Context, db *sql.DB, userID, id string) (Budget, error) {
 	src, err := Get(ctx, db, userID, id)
 	if err != nil {
@@ -88,7 +84,7 @@ func CopyToNextMonth(ctx context.Context, db *sql.DB, userID, id string) (Budget
 		CategoryID:     src.CategoryID,
 		SubcategoryID:  src.SubcategoryID,
 		Amount:         src.Amount,
-		AccountID:      src.AccountID,
+		WalletID:       src.WalletID,
 		AlertAtPercent: src.AlertAtPercent,
 		IsActive:       src.IsActive,
 		Currency:       src.Currency,
@@ -106,11 +102,11 @@ func CopyToNextMonth(ctx context.Context, db *sql.DB, userID, id string) (Budget
 		CategoryID:     in.CategoryID,
 		SubcategoryID:  in.SubcategoryID,
 		Amount:         in.Amount,
-		AccountID:      in.AccountID,
-		CopyForward:    1,
+		WalletID:       in.WalletID,
+		CopyForward:    true,
 		AlertAtPercent: in.AlertAtPercent,
-		IsActive:       boolToInt(in.IsActive),
-		UpdatedAt:      timeutil.FormatUTC(timeutil.NowUTC()),
+		IsActive:       in.IsActive,
+		UpdatedAt:      time_util.FormatUTC(time_util.NowUTC()),
 		ID:             id,
 		UserID:         userID,
 	})
@@ -137,7 +133,6 @@ func CopyToNextMonth(ctx context.Context, db *sql.DB, userID, id string) (Budget
 	return Get(ctx, db, userID, target.ID)
 }
 
-// CopyFromPreviousMonth copies all active budgets from the previous month into month.
 func CopyFromPreviousMonth(ctx context.Context, db *sql.DB, userID, month string) ([]Budget, error) {
 	month, err := resolveMonth(ctx, db, userID, month)
 	if err != nil {
@@ -153,7 +148,7 @@ func CopyFromPreviousMonth(ctx context.Context, db *sql.DB, userID, month string
 	}
 	var out []Budget
 	for _, row := range rows {
-		if row.IsActive != 1 {
+		if !row.IsActive {
 			continue
 		}
 		in := inputFromRow(row)
@@ -187,11 +182,11 @@ func inputFromRow(row sqlcdb.ListBudgetsByUserRow) Input {
 		CategoryID:     row.CategoryID,
 		SubcategoryID:  row.SubcategoryID,
 		Amount:         row.Amount,
-		AccountID:      row.AccountID,
+		WalletID:       row.WalletID,
 		AlertAtPercent: row.AlertAtPercent,
-		IsActive:       row.IsActive == 1,
+		IsActive:       row.IsActive,
 		Month:          row.Month,
-		CopyForward:    row.CopyForward == 1,
+		CopyForward:    row.CopyForward,
 		Currency:       row.Currency,
 	}
 }
@@ -262,7 +257,7 @@ func insertBudgetTx(ctx context.Context, tx sqlcdb.DBTX, userID string, in Input
 		return "", err
 	}
 	id := uuid.NewString()
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	q := queries(tx)
 	if err := q.InsertBudget(ctx, sqlcdb.InsertBudgetParams{
 		ID:             id,
@@ -273,12 +268,12 @@ func insertBudgetTx(ctx context.Context, tx sqlcdb.DBTX, userID string, in Input
 		SubcategoryID:  in.SubcategoryID,
 		Amount:         in.Amount,
 		Period:         "month",
-		AccountID:      in.AccountID,
+		WalletID:       in.WalletID,
 		Month:          in.Month,
-		CopyForward:    boolToInt(in.CopyForward),
-		Rollover:       0,
+		CopyForward:    in.CopyForward,
+		Rollover:       false,
 		AlertAtPercent: in.AlertAtPercent,
-		IsActive:       boolToInt(in.IsActive),
+		IsActive:       in.IsActive,
 		Currency:       in.Currency,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -357,17 +352,17 @@ func updateCopiedBudget(ctx context.Context, tx sqlcdb.DBTX, userID, id string, 
 	if err := checkActiveUniqueness(ctx, tx, userID, in, id); err != nil {
 		return err
 	}
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	n, err := queries(tx).UpdateBudget(ctx, sqlcdb.UpdateBudgetParams{
 		Name:           in.Name,
 		Scope:          in.Scope,
 		CategoryID:     in.CategoryID,
 		SubcategoryID:  in.SubcategoryID,
 		Amount:         in.Amount,
-		AccountID:      in.AccountID,
-		CopyForward:    0,
+		WalletID:       in.WalletID,
+		CopyForward:    false,
 		AlertAtPercent: in.AlertAtPercent,
-		IsActive:       boolToInt(in.IsActive),
+		IsActive:       in.IsActive,
 		UpdatedAt:      now,
 		ID:             id,
 		UserID:         userID,
@@ -381,8 +376,6 @@ func updateCopiedBudget(ctx context.Context, tx sqlcdb.DBTX, userID, id string, 
 	return setPeriodPlanned(ctx, tx, userID, id, in.Month, in.Amount)
 }
 
-// pickCopyTarget chooses the active row of the same scope, otherwise the inactive
-// row with the latest updated_at. account_id is not part of the identity; currency is.
 func pickCopyTarget(rows []sqlcdb.ListBudgetsByUserRow, in Input) *sqlcdb.ListBudgetsByUserRow {
 	var active *sqlcdb.ListBudgetsByUserRow
 	var latest *sqlcdb.ListBudgetsByUserRow
@@ -392,7 +385,7 @@ func pickCopyTarget(rows []sqlcdb.ListBudgetsByUserRow, in Input) *sqlcdb.ListBu
 			row.Currency != in.Currency {
 			continue
 		}
-		if row.IsActive == 1 {
+		if row.IsActive {
 			active = row
 			continue
 		}
@@ -406,8 +399,6 @@ func pickCopyTarget(rows []sqlcdb.ListBudgetsByUserRow, in Input) *sqlcdb.ListBu
 	return latest
 }
 
-// pickCopySources keeps one budget per scope and currency: the active row, otherwise the
-// inactive row with the latest updated_at. Only that row may be copied forward.
 func pickCopySources(rows []sqlcdb.ListBudgetsByUserRow) []sqlcdb.ListBudgetsByUserRow {
 	chosen := make(map[string]int, len(rows))
 	order := make([]string, 0, len(rows))
@@ -421,11 +412,11 @@ func pickCopySources(rows []sqlcdb.ListBudgetsByUserRow) []sqlcdb.ListBudgetsByU
 		}
 		best := &rows[prev]
 		cur := &rows[i]
-		if best.IsActive != 1 && cur.IsActive == 1 {
+		if !best.IsActive && cur.IsActive {
 			chosen[key] = i
 			continue
 		}
-		if best.IsActive != 1 && cur.UpdatedAt > best.UpdatedAt {
+		if !best.IsActive && cur.UpdatedAt > best.UpdatedAt {
 			chosen[key] = i
 		}
 	}
@@ -447,10 +438,7 @@ func idOrEmpty(p *string) string {
 	return *p
 }
 
-// CopyMissingNextMonthOnDate creates the missing next month for budgets of
-// localDate's month when that date is the 1st and copy_forward is on.
 // Existing next-month rows are left unchanged. Other days do nothing.
-// localDate is the user's local calendar date, so tests do not depend on the clock.
 func CopyMissingNextMonthOnDate(ctx context.Context, db *sql.DB, userID string, localDate time.Time) (int, error) {
 	year, month, day := localDate.Date()
 	if day != 1 {
@@ -473,7 +461,7 @@ func CopyMissingNextMonthOnDate(ctx context.Context, db *sql.DB, userID string, 
 		}
 	}
 	for _, row := range pickCopySources(rows) {
-		if row.CopyForward != 1 {
+		if !row.CopyForward {
 			continue
 		}
 		if copyForwardHook != nil {

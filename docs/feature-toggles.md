@@ -7,7 +7,7 @@
 ## Модель
 
 - Реестр ключей в коде: `server/internal/features`.
-- Overrides в БД: таблица `feature_flags` (миграция `050_feature_flags.sql`).
+- Overrides в БД: таблица `features` (миграция `050_features.sql`).
 - Нет строки в БД → `default_enabled` из реестра.
 - Неизвестный ключ в `PUT` → `400`.
 
@@ -17,9 +17,9 @@
 
 | Метод | Путь | Кто |
 |-------|------|-----|
-| `GET` | `/api/v1/features` | авторизованный |
-| `GET` | `/api/v1/admin/features` | admin (каталог + метаданные; UI — только web) |
-| `PUT` | `/api/v1/admin/features` | admin (overrides; UI — только web) |
+| `GET` | `/api/v2/features` | авторизованный |
+| `GET` | `/api/v2/admin/features` | admin (каталог + метаданные; UI — только web) |
+| `PUT` | `/api/v2/admin/features` | admin (overrides; UI — только web) |
 
 При выключенном модуле API отвечает **404** с кодом `FEATURE_DISABLED`.
 
@@ -37,18 +37,21 @@
 | `import_export` | `true` |
 | `stats` | `true` |
 | `notifications` | `true` |
-| `merchants_tags` | `true` |
+| `shops_tags` | `true` |
 | `transaction_templates` | `true` |
 | `receipt_scanner` | `false` |
-| `household` | `true` |
+| `family` | `true` |
+| `savings_goals` | `true` |
 
 Модуль **`receipt_scanner`** (v1.10): кроме флага нужен токен API чеков в админке — без него parse/import/attach недоступны. См. [receipt-scanner.md](receipt-scanner.md).
 
-Модуль **`household`** (v1.11): группа, участники, инвайты, общие счета. Выключен — 404 `FEATURE_DISABLED` на `/households*` и `/household-invites*` и скрытые экраны UI; строки семьи не удаляются. См. [household.md](household.md).
+Модуль **`family`** (v1.11): группа, участники, инвайты, общие счета. Выключен — 404 `FEATURE_DISABLED` на `/family*` и `/family-invites*` и скрытые экраны UI; строки семьи не удаляются. См. [household.md](household.md).
+
+Модуль **`savings_goals`** (v2.0.0): счета `deposit`, цель и проценты. Выключен — создание `deposit` и начисление процентов отвечают 404 `FEATURE_DISABLED`, scheduler накопления не трогает, список скрывает уже созданные накопления. См. [deposit.md](deposit.md).
 
 ## Клиенты
 
-Web и Android загружают снимок после логина (`isFeatureEnabled` / nav filter). Прямой URL выключенного модуля → `/feature-disabled`.
+Web и Android загружают снимок после логина (`isFeatureEnabled` / nav filter). Прямой URL выключенного модуля → `/feature-disabled`. Если `family` выключен, клиент не вызывает `GET /family/me`.
 
 **Настройка флагов** — только в **web**-админке на `/admin/features`. В Android UI переключателей модулей нет (как и `/admin/users`).
 

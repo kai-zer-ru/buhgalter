@@ -2,11 +2,11 @@ import { writable } from 'svelte/store';
 import type { User } from '$lib/api/client';
 import { ApiError, getMe, isTransientHttpError, logout as apiLogout } from '$lib/api/client';
 import { resetSessionExpiredSignal } from '$lib/auth/session-expired';
-import { clearFeatureFlags, loadFeatureFlags } from '$lib/features';
+import { clearFeatures, loadFeatures } from '$lib/features';
 import { clearRefCache, setRefCacheUserId } from '$lib/ref-cache';
 import { warmRefCache } from '$lib/ref-cache-warm';
 import { connectRealtime, disconnectRealtime } from '$lib/realtime';
-import { clearHouseholdMe, refreshHouseholdMe } from '$lib/household/membership';
+import { clearFamilyMe, refreshFamilyMe } from '$lib/family/membership';
 
 export const user = writable<User | null>(null);
 export const authReady = writable(false);
@@ -58,10 +58,10 @@ export async function loadUser(): Promise<LoadUserResult> {
 			user.set(me);
 			setRefCacheUserId(me.id);
 			markSessionHint();
-			await loadFeatureFlags();
+			await loadFeatures();
 			void warmRefCache();
 			connectRealtime();
-			void refreshHouseholdMe().catch(() => {});
+			void refreshFamilyMe().catch(() => {});
 			return 'ok';
 		} catch (err) {
 			const retryable =
@@ -78,9 +78,9 @@ export async function loadUser(): Promise<LoadUserResult> {
 				disconnectRealtime();
 				clearSessionHint();
 				clearRefCache();
-				clearFeatureFlags();
+				clearFeatures();
 				setRefCacheUserId(null);
-				clearHouseholdMe();
+				clearFamilyMe();
 				user.set(null);
 				return 'unauthorized';
 			}
@@ -100,8 +100,8 @@ export async function logout() {
 	disconnectRealtime();
 	clearSessionHint();
 	clearRefCache();
-	clearFeatureFlags();
+	clearFeatures();
 	setRefCacheUserId(null);
-	clearHouseholdMe();
+	clearFamilyMe();
 	user.set(null);
 }

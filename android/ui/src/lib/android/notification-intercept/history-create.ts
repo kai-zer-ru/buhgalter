@@ -1,7 +1,7 @@
-import { resolveAccountId } from './account-resolve';
+import { resolveWalletId } from './wallet-resolve';
 import { isAllowlistedPackage, resolveRawBankNotification } from './banks';
 import { findUniqueTransferComplement, transferPrefillFromDrafts } from './draft-transfer';
-import { matchMerchant } from './merchant-match';
+import { matchMerchant } from './shop-match';
 import { parseBankNotification } from './parsers';
 import { prefillFromDraftWithSuggestions } from './prefill';
 import type {
@@ -50,30 +50,30 @@ export function canCreateFromHistory(row: NotificationHistoryItem): boolean {
 export function draftFromHistoryItem(
 	row: NotificationHistoryItem,
 	settings: InterceptSettings,
-	merchants: MerchantRef[]
+	shops: MerchantRef[]
 ): InterceptDraft | null {
 	if (!isHistoryRowAllowlisted(row)) return null;
 	const parsed = parseBankNotification(historyItemAsRaw(row));
 	if (!parsed || parsed.kind === 'cancel') return null;
-	const merchant = matchMerchant(parsed.merchantText, merchants);
+	const shop = matchMerchant(parsed.merchantText, shops);
 	return {
 		id: `hist:${historyRowKey(row)}`,
 		createdAt: row.postedAt ? new Date(row.postedAt).toISOString() : new Date().toISOString(),
 		parsed,
-		accountId: resolveAccountId(parsed, settings),
-		merchantId: merchant.merchantId,
-		merchantName: merchant.merchantName
+		walletId: resolveWalletId(parsed, settings),
+		shopId: shop.shopId,
+		merchantName: shop.merchantName
 	};
 }
 
 export function draftsFromHistory(
 	items: NotificationHistoryItem[],
 	settings: InterceptSettings,
-	merchants: MerchantRef[]
+	shops: MerchantRef[]
 ): InterceptDraft[] {
 	const out: InterceptDraft[] = [];
 	for (const row of items) {
-		const draft = draftFromHistoryItem(row, settings, merchants);
+		const draft = draftFromHistoryItem(row, settings, shops);
 		if (draft) out.push(draft);
 	}
 	return out;
@@ -83,27 +83,27 @@ export function historyTransferComplement(
 	row: NotificationHistoryItem,
 	items: NotificationHistoryItem[],
 	settings: InterceptSettings,
-	merchants: MerchantRef[]
+	shops: MerchantRef[]
 ): InterceptDraft | null {
-	const draft = draftFromHistoryItem(row, settings, merchants);
+	const draft = draftFromHistoryItem(row, settings, shops);
 	if (!draft) return null;
-	return findUniqueTransferComplement(draft, draftsFromHistory(items, settings, merchants));
+	return findUniqueTransferComplement(draft, draftsFromHistory(items, settings, shops));
 }
 
 /** Expense/income form prefill; no draftId (history recreate is not a draft). */
 export async function prefillFromHistoryItem(
 	row: NotificationHistoryItem,
 	settings: InterceptSettings,
-	merchants: MerchantRef[]
+	shops: MerchantRef[]
 ): Promise<TransactionCreatePrefill | null> {
-	const draft = draftFromHistoryItem(row, settings, merchants);
+	const draft = draftFromHistoryItem(row, settings, shops);
 	if (!draft) return null;
 	const prefill = await prefillFromDraftWithSuggestions(draft);
 	return {
 		description: prefill.description,
 		amount: prefill.amount,
-		accountId: prefill.accountId,
-		merchantId: prefill.merchantId,
+		walletId: prefill.walletId,
+		shopId: prefill.shopId,
 		merchantName: prefill.merchantName,
 		categoryId: prefill.categoryId,
 		subcategoryId: prefill.subcategoryId,
@@ -117,20 +117,20 @@ export function transferPrefillFromHistory(
 	row: NotificationHistoryItem,
 	items: NotificationHistoryItem[],
 	settings: InterceptSettings,
-	merchants: MerchantRef[]
+	shops: MerchantRef[]
 ): TransferCreatePrefill | null {
-	const draft = draftFromHistoryItem(row, settings, merchants);
+	const draft = draftFromHistoryItem(row, settings, shops);
 	if (!draft) return null;
 	const complement = findUniqueTransferComplement(
 		draft,
-		draftsFromHistory(items, settings, merchants)
+		draftsFromHistory(items, settings, shops)
 	);
 	if (!complement) return null;
 	const prefill = transferPrefillFromDrafts(draft, complement);
 	if (!prefill) return null;
 	return {
-		fromAccountId: prefill.fromAccountId,
-		toAccountId: prefill.toAccountId,
+		fromWalletId: prefill.fromWalletId,
+		toWalletId: prefill.toWalletId,
 		amount: prefill.amount,
 		description: prefill.description,
 		occurredAt: prefill.occurredAt

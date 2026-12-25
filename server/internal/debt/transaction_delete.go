@@ -10,7 +10,6 @@ import (
 
 var ErrLinkedTransactionProtected = errors.New("debt linked transaction cannot be deleted after settlement")
 
-// GuardTransactionDelete blocks deleting the opening debt transaction when other linked operations exist.
 func GuardTransactionDelete(ctx context.Context, db *sql.DB, userID, txID string) error {
 	q := queries(db)
 	link, err := q.GetDebtLinkByTransactionID(ctx, txID)
@@ -36,7 +35,6 @@ func GuardTransactionDelete(ctx context.Context, db *sql.DB, userID, txID string
 	return nil
 }
 
-// OnTransactionDelete updates or removes debt state before the transaction row is deleted.
 func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID string) error {
 	link, err := q.GetDebtLinkByTransactionID(ctx, txID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -72,11 +70,11 @@ func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID st
 		if err != nil {
 			return err
 		}
-		newAmount := recalcAmountAfterSettleDelete(debtRow.Amount, debtRow.IsSettled, othersSum, txRow.Amount)
+		newAmount := RecalcAmountAfterSettleDelete(debtRow.Amount, debtRow.IsSettled, int64(othersSum), txRow.Amount)
 		if err := q.DeleteDebtTransactionLink(ctx, txID); err != nil {
 			return err
 		}
-		if debtRow.IsSettled == 1 {
+		if debtRow.IsSettled {
 			if _, err := q.ReopenDebt(ctx, sqlcdb.ReopenDebtParams{ID: link.DebtID, UserID: userID}); err != nil {
 				return err
 			}
@@ -92,10 +90,10 @@ func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID st
 	}
 }
 
-func recalcAmountAfterSettleDelete(currentAmount, isSettled, othersSettleSum, deletedAmount int64) int64 {
+func RecalcAmountAfterSettleDelete(currentAmount int64, isSettled bool, othersSettleSum, deletedAmount int64) int64 {
 	allSettleSum := othersSettleSum + deletedAmount
 	var initialAmount int64
-	if isSettled == 1 {
+	if isSettled {
 		initialAmount = allSettleSum
 	} else {
 		initialAmount = currentAmount + allSettleSum

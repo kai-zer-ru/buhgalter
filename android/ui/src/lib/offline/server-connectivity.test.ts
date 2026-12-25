@@ -55,7 +55,7 @@ describe('isServerUnavailableForUser', () => {
 	});
 
 	it('covers offline cache miss without treating it as a generic Error', () => {
-		const err = new Error('No cached data for /api/v1/transactions?page=2');
+		const err = new Error('No cached data for /api/v2/transactions?page=2');
 		err.name = 'OfflineCacheMissError';
 		expect(isServerUnavailableForUser(err)).toBe(true);
 		expect(isConnectionError(err)).toBe(false);

@@ -24,7 +24,7 @@
 
 	import { dataRefreshTick } from '$lib/offline/sync';
 
-	const accountId = $derived($page.url.searchParams.get('account') ?? '');
+	const walletId = $derived($page.url.searchParams.get('wallet') ?? '');
 	const repeatId = $derived($page.url.searchParams.get('repeat'));
 	const templateId = $derived($page.url.searchParams.get('template'));
 	const returnTo = $derived(parseFormReturnPath($page.url.searchParams.get('from'), '/'));
@@ -114,7 +114,7 @@
 	<TransactionForm
 		variant="page"
 		backHref={returnTo}
-		accountId={createPrefill?.accountId || accountId}
+		walletId={createPrefill?.walletId || walletId}
 		defaultType={type}
 		{repeatFrom}
 		{initialDescription}

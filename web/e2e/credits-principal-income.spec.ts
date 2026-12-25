@@ -1,18 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, formatUTCDateTime } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { selectLabeledCombobox } from './helpers/combobox';
 
-test('consumer credit principal income toggle updates account balance', async ({ page }) => {
-	const account = await createCashAccount(page);
-	const before = await apiJSON<{ balance: number }>(page, 'GET', `/api/v1/accounts/${account.id}`);
+test('consumer credit principal income toggle updates wallet balance', async ({ page }) => {
+	const wallet = await createCashWallet(page);
+	const before = await apiJSON<{ balance: number }>(page, 'GET', `/api/v2/wallets/${wallet.id}`);
 	const principal = 250_000;
 	const issue = new Date();
 
 	const credit = await apiJSON<{ id: string; principal_transaction_id: string | null }>(
 		page,
 		'POST',
-		'/api/v1/credits',
+		'/api/v2/credits',
 		{
 			name: `E2E Principal Income ${Date.now()}`,
 			credit_kind: 'consumer',
@@ -21,14 +21,14 @@ test('consumer credit principal income toggle updates account balance', async ({
 			term_months: 6,
 			interest_rate: 12,
 			payment_interval: 'month',
-			debit_account_id: account.id,
+			debit_wallet_id: wallet.id,
 			principal_affects_balance: true,
 			create_transactions: false
 		}
 	);
 
 	expect(credit.principal_transaction_id).toBeTruthy();
-	const after = await apiJSON<{ balance: number }>(page, 'GET', `/api/v1/accounts/${account.id}`);
+	const after = await apiJSON<{ balance: number }>(page, 'GET', `/api/v2/wallets/${wallet.id}`);
 	expect(after.balance).toBe(before.balance + principal);
 });
 
@@ -55,12 +55,12 @@ test('credit form defaults auto-debit time to 08:00', async ({ page }) => {
 test('principal income toggle enabled when schedule payments are in the future', async ({
 	page
 }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	await page.goto('/credits');
 	await page.getByRole('button', { name: 'Добавить' }).click();
 	const modal = page.getByRole('dialog');
 	await modal.getByRole('textbox', { name: 'Сумма кредита' }).fill('50000');
-	await selectLabeledCombobox(page, 'Счёт списания', { label: account.name });
+	await selectLabeledCombobox(page, 'Счёт списания', { label: wallet.name });
 	await expect(modal.getByText(/Сумма:\s*\d/)).toBeVisible({ timeout: 15_000 });
 	// «Уже платил по графику» показывается только при прошлых платежах в графике.
 	await expect(modal.getByRole('switch', { name: 'Уже платил по графику' })).toHaveCount(0);
@@ -72,10 +72,10 @@ test('principal income toggle enabled when schedule payments are in the future',
 });
 
 test('principal income API rejected when schedule has past payment', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const issue = new Date();
 	issue.setFullYear(issue.getFullYear() - 2);
-	const res = await page.request.post('/api/v1/credits', {
+	const res = await page.request.post('/api/v2/credits', {
 		data: {
 			credit_kind: 'consumer',
 			principal_amount: '3000.00',
@@ -83,7 +83,7 @@ test('principal income API rejected when schedule has past payment', async ({ pa
 			term_months: 6,
 			interest_rate: 12,
 			payment_interval: 'month',
-			debit_account_id: account.id,
+			debit_wallet_id: wallet.id,
 			principal_affects_balance: true,
 			create_transactions: false
 		}

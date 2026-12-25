@@ -25,7 +25,7 @@ test('mobile menu drill-down opens settings submenu', async ({ page }) => {
 
 test('desktop nav starts with home and opens dashboard', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 720 });
-	await page.goto('/accounts');
+	await page.goto('/wallets');
 	await waitAppReady(page);
 
 	const desktopNav = page.locator('header nav.hidden');
@@ -40,7 +40,7 @@ test('desktop nav starts with home and opens dashboard', async ({ page }) => {
 
 test('mobile menu starts with home and opens dashboard', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/accounts');
+	await page.goto('/wallets');
 	await waitAppReady(page);
 
 	await page.getByRole('button', { name: 'Меню' }).click();
@@ -103,8 +103,8 @@ test('transactions breadcrumb returns to home', async ({ page }) => {
 	await expect(page).toHaveURL('/');
 });
 
-test('accounts breadcrumb shows section trail', async ({ page }) => {
-	await page.goto('/accounts');
+test('wallets breadcrumb shows section trail', async ({ page }) => {
+	await page.goto('/wallets');
 	await waitAppReady(page);
 
 	const crumbs = page.locator('.breadcrumbs');
@@ -135,7 +135,7 @@ test('settings dropdown navigates to password', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Пароль', level: 1 })).toBeVisible();
 });
 
-test('other dropdown navigates to accounts, debts, credits, recurring and subscriptions', async ({
+test('other dropdown navigates to wallets, debts, credits, recurring and subscriptions', async ({
 	page
 }) => {
 	await page.setViewportSize({ width: 1280, height: 720 });
@@ -145,7 +145,7 @@ test('other dropdown navigates to accounts, debts, credits, recurring and subscr
 	await page.getByRole('button', { name: 'Прочее' }).click();
 	await page.getByRole('menuitem', { name: 'Счета' }).click();
 	await waitAppReady(page);
-	await expect(page).toHaveURL(/\/accounts/);
+	await expect(page).toHaveURL(/\/wallets/);
 
 	await page.getByRole('button', { name: 'Прочее' }).click();
 	await page.getByRole('menuitem', { name: 'Долги' }).click();
@@ -228,7 +228,7 @@ test('mobile menu drill-down opens other submenu', async ({ page }) => {
 
 test('nav links highlight active section', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 720 });
-	await page.goto('/accounts');
+	await page.goto('/wallets');
 	await waitAppReady(page);
 	await expect(page.getByRole('button', { name: 'Прочее' })).toHaveClass(/nav-link-active/);
 

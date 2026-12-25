@@ -5,14 +5,18 @@
 	import { resolve } from '$app/paths';
 	import { _ } from 'svelte-i18n';
 	import {
+		ApiError,
 		backupDownloadUrl,
 		getBackupSettings,
+		getCurrentBackupJob,
 		listBackups,
 		putBackupSettings,
 		restoreBackup,
 		runBackup,
+		waitForBackupJob,
 		type BackupFile
 	} from '$lib/api/client';
+	import { findActiveRestoreJob, rememberRestoreJob, waitForRestoreJob } from '$lib/restore-job';
 	import { formatAPIDateTimeForDisplay } from '$lib/dates';
 	import { logout, user } from '$lib/stores/auth';
 	import { confirm } from '$lib/confirm';
@@ -22,6 +26,8 @@
 	import PageLoadGate from '$lib/components/PageLoadGate.svelte';
 	import { toast } from '$lib/toast';
 	import { reportPageLoadFailure } from '$lib/page-load';
+	import { invalidateApiCache } from '$lib/api/cache';
+	import { clearRefCache } from '$lib/offline/ref-cache';
 
 	let files = $state<BackupFile[]>([]);
 	let backupEnabled = $state(false);
@@ -31,17 +37,26 @@
 	let restoreFileInput: HTMLInputElement | undefined = $state();
 	let restoreConfirm = $state('');
 	let loading = $state(false);
+	let backupRunning = $state(false);
+	let restoreRunning = $state(false);
 	let pageLoading = $state(true);
 	let loadError = $state<string | null>(null);
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
-	const restoreReady = $derived(restoreConfirm === 'RESTORE' && restoreFile !== null);
+	const restoreReady = $derived(
+		restoreConfirm === 'RESTORE' && restoreFile !== null && !restoreRunning
+	);
+	const restoreLocked = $derived(loading || restoreRunning);
 
 	onMount(async () => {
 		if (!$user?.is_admin) {
-			await goto(resolve('/'));
-			return;
+			const active = await findActiveRestoreJob();
+			if (!active) {
+				await goto(resolve('/'));
+				return;
+			}
 		}
-		await refresh();
+		await resumeRestoreIfRunning();
+		await resumeBackupIfRunning();
 	});
 
 	async function refresh() {
@@ -77,16 +92,101 @@
 		}
 	}
 
-	async function manualBackup() {
-		loading = true;
+	async function followBackupJob(id: string) {
+		backupRunning = true;
 		try {
-			await runBackup();
+			const job = await waitForBackupJob(id);
+			if (job.status === 'failed') {
+				throw new Error(job.error_message || $_('admin.backups.failed'));
+			}
+			invalidateApiCache();
+			clearRefCache({ preserveAuthMe: true });
 			await refresh();
 			toast($_('admin.backups.created'));
 		} catch (err) {
 			toast.fromError(err);
 		} finally {
-			loading = false;
+			backupRunning = false;
+		}
+	}
+
+	async function finishSuccessfulRestore() {
+		try {
+			await logout();
+		} catch {
+			// Session from the restored dump is not valid for the previous token.
+		}
+		window.location.href = resolve('/login');
+	}
+
+	async function followRestoreJob(id: string) {
+		restoreRunning = true;
+		rememberRestoreJob(id);
+		try {
+			const job = await waitForRestoreJob(id);
+			if (job.status === 'failed') {
+				throw new Error(job.error_message || $_('admin.backups.restore_failed'));
+			}
+			await finishSuccessfulRestore();
+		} catch (err) {
+			toast.fromError(err);
+			restoreRunning = false;
+		}
+	}
+
+	async function resumeRestoreIfRunning() {
+		const job = await findActiveRestoreJob();
+		if (!job) return;
+		if (job.status === 'queued' || job.status === 'running') {
+			pageLoading = false;
+			await followRestoreJob(job.id);
+			return;
+		}
+		if (job.status === 'done') {
+			await finishSuccessfulRestore();
+			return;
+		}
+		if (job.status === 'failed') {
+			toast.error(job.error_message || $_('admin.backups.restore_failed'));
+		}
+	}
+
+	async function resumeBackupIfRunning() {
+		try {
+			const job = await getCurrentBackupJob();
+			if (job && (job.status === 'queued' || job.status === 'running')) {
+				backupRunning = true;
+				await refresh();
+				await followBackupJob(job.id);
+				return;
+			}
+		} catch {
+			// Current job is optional on page load.
+		}
+		await refresh();
+	}
+
+	async function manualBackup() {
+		backupRunning = true;
+		try {
+			const started = await runBackup();
+			await followBackupJob(started.id);
+		} catch (err) {
+			if (err instanceof ApiError && err.code === 'CONFLICT_BACKUP_RUNNING') {
+				try {
+					const job = await getCurrentBackupJob();
+					if (job) {
+						await followBackupJob(job.id);
+						return;
+					}
+				} catch (resumeErr) {
+					toast.fromError(resumeErr);
+					backupRunning = false;
+					return;
+				}
+			}
+			toast.fromError(err);
+			backupRunning = false;
 		}
 	}
 
@@ -108,12 +208,20 @@
 		if (!ok) return;
 
 		loading = true;
+		restoreRunning = true;
 		try {
-			await restoreBackup(restoreFile, restoreConfirm);
-			await logout();
-			window.location.href = resolve('/login');
+			const started = await restoreBackup(restoreFile, restoreConfirm);
+			await followRestoreJob(started.id);
 		} catch (err) {
+			if (err instanceof ApiError && err.code === 'CONFLICT') {
+				const active = await findActiveRestoreJob();
+				if (active && (active.status === 'queued' || active.status === 'running')) {
+					await followRestoreJob(active.id);
+					return;
+				}
+			}
 			toast.fromError(err);
+			restoreRunning = false;
 		} finally {
 			loading = false;
 		}
@@ -181,10 +289,10 @@
 				<button
 					type="button"
 					class="btn-ghost sm:mr-auto"
-					disabled={loading}
+					disabled={loading || backupRunning}
 					onclick={manualBackup}
 				>
-					{$_('admin.backups.run_now')}
+					{backupRunning ? $_('admin.backups.running') : $_('admin.backups.run_now')}
 				</button>
 				<button type="submit" class="btn-primary" disabled={loading}>{$_('common.save')}</button>
 			</div>
@@ -265,19 +373,29 @@
 						id="restore-file"
 						bind:this={restoreFileInput}
 						type="file"
-						accept=".db"
+						accept=".dump,.sql,application/octet-stream"
 						class="sr-only"
 						onchange={onFileChange}
 					/>
 					<div class="flex flex-wrap items-center gap-3">
-						<button type="button" class="btn-ghost" onclick={pickRestoreFile}>
+						<button
+							type="button"
+							class="btn-ghost"
+							disabled={restoreLocked}
+							onclick={pickRestoreFile}
+						>
 							{$_('admin.backups.restore.upload')}
 						</button>
 						{#if restoreFile}
 							<span class="font-mono text-sm" style:color="var(--text-muted)"
 								>{restoreFile.name}</span
 							>
-							<button type="button" class="btn-ghost" onclick={clearRestoreFile}>
+							<button
+								type="button"
+								class="btn-ghost"
+								disabled={restoreLocked}
+								onclick={clearRestoreFile}
+							>
 								{$_('admin.backups.restore.remove')}
 							</button>
 						{:else}
@@ -298,12 +416,21 @@
 						placeholder="RESTORE"
 						bind:value={restoreConfirm}
 						autocomplete="off"
+						disabled={restoreLocked}
 					/>
 				</div>
 
+				{#if restoreRunning}
+					<p class="text-sm" style:color="var(--text-muted)">
+						{$_('admin.backups.restore.running')}
+					</p>
+				{/if}
+
 				<div class="flex justify-end border-t pt-4" style:border-color="var(--border)">
-					<button type="submit" class="btn-danger" disabled={loading || !restoreReady}>
-						{$_('admin.backups.restore.submit')}
+					<button type="submit" class="btn-danger" disabled={restoreLocked || !restoreReady}>
+						{restoreRunning
+							? $_('admin.backups.restore.running')
+							: $_('admin.backups.restore.submit')}
 					</button>
 				</div>
 			</form>

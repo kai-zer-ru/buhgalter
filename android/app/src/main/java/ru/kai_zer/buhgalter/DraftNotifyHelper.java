@@ -154,7 +154,7 @@ final class DraftNotifyHelper {
         boolean transfer = "transfer".equals(draft.optString("type", ""));
         boolean income = "income".equals(draft.optString("type", ""));
         String amount = draft.optString("amount", "");
-        String merchant =
+        String shop =
                 firstNonEmpty(
                         draft.optString("merchantName", ""),
                         draft.optString("merchantText", ""),
@@ -163,8 +163,8 @@ final class DraftNotifyHelper {
         String title;
         if (transfer) {
             title = context.getString(R.string.draft_notify_title_transfer);
-        } else if (!TextUtils.isEmpty(merchant)) {
-            title = merchant;
+        } else if (!TextUtils.isEmpty(shop)) {
+            title = shop;
         } else {
             title =
                     context.getString(

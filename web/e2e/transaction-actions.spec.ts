@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
 import {
-	createCashAccount,
+	createCashWallet,
 	createExpense,
 	createIncome,
 	createPlannedExpense,
@@ -12,14 +12,14 @@ import { fillEditTxAmount, selectCombobox } from './helpers/transactions';
 
 test('edit expense on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Edit Exp ${tag}`);
-	await createExpense(page, account.id, '111.00', `E2E edit target ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Edit Exp ${tag}`);
+	await createExpense(page, wallet.id, '111.00', `E2E edit target ${tag}`);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*111\\.00`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*111\\.00`) });
 	await rowMenuAction(page, row, 'Изменить');
 
 	const dialog = page.getByRole('dialog');
@@ -31,14 +31,14 @@ test('edit expense on /transactions', async ({ page }) => {
 
 test('delete expense on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Del Exp ${tag}`);
-	await createExpense(page, account.id, '333.00', `E2E delete target ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Del Exp ${tag}`);
+	await createExpense(page, wallet.id, '333.00', `E2E delete target ${tag}`);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*333\\.00`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*333\\.00`) });
 	await rowMenuAction(page, row, 'Удалить');
 	await confirmDialog(page);
 
@@ -47,13 +47,13 @@ test('delete expense on /transactions', async ({ page }) => {
 
 test('edit transfer on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const from = await createCashAccount(page, `E2E Tr From ${tag}`);
-	const to = await createCashAccount(page, `E2E Tr To ${tag}`);
+	const from = await createCashWallet(page, `E2E Tr From ${tag}`);
+	const to = await createCashWallet(page, `E2E Tr To ${tag}`);
 	await createTransfer(page, from.id, to.id, '58.50');
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: from.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: from.name });
 
 	const transferRow = page.getByRole('row', {
 		name: new RegExp(`${from.name}.*${to.name}.*58\\.50`)
@@ -76,13 +76,13 @@ test('edit transfer on /transactions', async ({ page }) => {
 
 test('delete transfer on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const from = await createCashAccount(page, `E2E Tr Del From ${tag}`);
-	const to = await createCashAccount(page, `E2E Tr Del To ${tag}`);
+	const from = await createCashWallet(page, `E2E Tr Del From ${tag}`);
+	const to = await createCashWallet(page, `E2E Tr Del To ${tag}`);
 	await createTransfer(page, from.id, to.id, '44.40');
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: from.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: from.name });
 
 	const transferRow = page.getByRole('row', {
 		name: new RegExp(`${from.name}.*${to.name}.*44\\.40`)
@@ -95,15 +95,15 @@ test('delete transfer on /transactions', async ({ page }) => {
 
 test('repeat expense opens prefilled create form', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Repeat Exp ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Repeat Exp ${tag}`);
 	const description = `E2E repeat source ${tag}`;
-	await createExpense(page, account.id, '55.25', description);
+	await createExpense(page, wallet.id, '55.25', description);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*55\\.25`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*55\\.25`) });
 	await rowMenuAction(page, row, 'Повторить');
 
 	const dialog = page.getByRole('dialog');
@@ -118,15 +118,15 @@ test('repeat expense opens prefilled create form', async ({ page }) => {
 
 test('repeat income opens prefilled create form', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Repeat Inc ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Repeat Inc ${tag}`);
 	const description = `E2E repeat income ${tag}`;
-	await createIncome(page, account.id, '77.75', description);
+	await createIncome(page, wallet.id, '77.75', description);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*77\\.75`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*77\\.75`) });
 	await rowMenuAction(page, row, 'Повторить');
 
 	const dialog = page.getByRole('dialog');
@@ -141,13 +141,13 @@ test('repeat income opens prefilled create form', async ({ page }) => {
 
 test('repeat transfer opens prefilled create form', async ({ page }) => {
 	const tag = Date.now();
-	const from = await createCashAccount(page, `E2E Repeat From ${tag}`);
-	const to = await createCashAccount(page, `E2E Repeat To ${tag}`);
+	const from = await createCashWallet(page, `E2E Repeat From ${tag}`);
+	const to = await createCashWallet(page, `E2E Repeat To ${tag}`);
 	await createTransfer(page, from.id, to.id, '42.00');
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: from.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: from.name });
 
 	const transferRow = page.getByRole('row', {
 		name: new RegExp(`${from.name}.*${to.name}.*42\\.00`)
@@ -167,15 +167,15 @@ test('repeat transfer opens prefilled create form', async ({ page }) => {
 
 test('make transaction recurring opens prefilled form', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Rec Acc ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Rec Acc ${tag}`);
 	const description = `E2E recurring source ${tag}`;
-	await createExpense(page, account.id, '88.50', description);
+	await createExpense(page, wallet.id, '88.50', description);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*88\\.50`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*88\\.50`) });
 	await rowMenuAction(page, row, 'Сделать периодической');
 
 	await waitAppReady(page);
@@ -187,15 +187,15 @@ test('make transaction recurring opens prefilled form', async ({ page }) => {
 
 test('delete expense from dashboard recent list', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const description = `E2E dashboard delete ${tag}`;
-	await createExpense(page, account.id, '77.00', description);
+	await createExpense(page, wallet.id, '77.00', description);
 
 	await page.goto('/');
 	await waitAppReady(page);
-	const accountCard = page.getByRole('link', { name: new RegExp(account.name) });
+	const walletCard = page.getByRole('link', { name: new RegExp(wallet.name) });
 	// initial 1000 − expense 77
-	await expect(accountCard.getByText('923.00 ₽')).toBeVisible({ timeout: 10_000 });
+	await expect(walletCard.getByText('923.00 ₽')).toBeVisible({ timeout: 10_000 });
 	await expandCollapsibleSection(page, 'Последние операции');
 
 	const row = page.getByRole('row', { name: new RegExp(description) });
@@ -206,20 +206,20 @@ test('delete expense from dashboard recent list', async ({ page }) => {
 		timeout: 10_000
 	});
 	// balance restored without full page reload
-	await expect(accountCard.getByText('1 000.00 ₽')).toBeVisible({ timeout: 10_000 });
+	await expect(walletCard.getByText('1 000.00 ₽')).toBeVisible({ timeout: 10_000 });
 });
 
 test('edit expense from dashboard updates balance', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const description = `E2E dashboard edit bal ${tag}`;
-	await createExpense(page, account.id, '50.00', description);
+	await createExpense(page, wallet.id, '50.00', description);
 
 	await page.goto('/');
 	await waitAppReady(page);
-	const accountCard = page.getByRole('link', { name: new RegExp(account.name) });
+	const walletCard = page.getByRole('link', { name: new RegExp(wallet.name) });
 	// initial 1000 − 50
-	await expect(accountCard.getByText('950.00 ₽')).toBeVisible({ timeout: 10_000 });
+	await expect(walletCard.getByText('950.00 ₽')).toBeVisible({ timeout: 10_000 });
 	await expandCollapsibleSection(page, 'Последние операции');
 
 	const row = page.getByRole('row', { name: new RegExp(description) });
@@ -231,11 +231,11 @@ test('edit expense from dashboard updates balance', async ({ page }) => {
 
 	// 1000 − 150 — balance is authoritative; dashboard recent is only limit=10 and
 	// shared e2e DB traffic can push this row off the preview after silent reload.
-	await expect(accountCard.getByText('850.00 ₽')).toBeVisible({ timeout: 10_000 });
+	await expect(walletCard.getByText('850.00 ₽')).toBeVisible({ timeout: 10_000 });
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 	await expect(
 		page.getByRole('row', {
 			name: new RegExp(`${description}.*150\\.00|150\\.00.*${description}`)
@@ -243,10 +243,10 @@ test('edit expense from dashboard updates balance', async ({ page }) => {
 	).toBeVisible({ timeout: 10_000 });
 });
 
-test('transfer form excludes selected account from opposite select', async ({ page }) => {
+test('transfer form excludes selected wallet from opposite select', async ({ page }) => {
 	const tag = Date.now();
-	const from = await createCashAccount(page, `E2E Tr Excl From ${tag}`);
-	const to = await createCashAccount(page, `E2E Tr Excl To ${tag}`);
+	const from = await createCashWallet(page, `E2E Tr Excl From ${tag}`);
+	const to = await createCashWallet(page, `E2E Tr Excl To ${tag}`);
 
 	await page.goto('/');
 	await waitAppReady(page);
@@ -276,8 +276,8 @@ test('transfer form excludes selected account from opposite select', async ({ pa
 
 test('create transfer with commission', async ({ page }) => {
 	const tag = Date.now();
-	const from = await createCashAccount(page, `E2E Comm From ${tag}`);
-	const to = await createCashAccount(page, `E2E Comm To ${tag}`);
+	const from = await createCashWallet(page, `E2E Comm From ${tag}`);
+	const to = await createCashWallet(page, `E2E Comm To ${tag}`);
 
 	await page.goto('/');
 	await waitAppReady(page);
@@ -293,7 +293,7 @@ test('create transfer with commission', async ({ page }) => {
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: from.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: from.name });
 
 	const transferRow = page.getByRole('row', {
 		name: new RegExp(`${from.name}.*${to.name}.*100`)
@@ -307,17 +307,17 @@ test('create transfer with commission', async ({ page }) => {
 });
 
 test('dashboard: past transactions in open spoiler, planned collapsed', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const pastDesc = `E2E dash past ${Date.now()}`;
 	const plannedDesc = `E2E dash planned ${Date.now()}`;
-	await createExpense(page, account.id, '42.00', pastDesc);
-	await createPlannedExpense(page, account.id, '51.00', plannedDesc);
+	await createExpense(page, wallet.id, '42.00', pastDesc);
+	await createPlannedExpense(page, wallet.id, '51.00', plannedDesc);
 
 	await page.goto('/');
 	await waitAppReady(page);
 
 	const recentPanel = page
-		.locator('details.account-group-panel')
+		.locator('details.wallet-group-panel')
 		.filter({ hasText: 'Последние операции' });
 	await expect(recentPanel).not.toHaveAttribute('open');
 	await expandCollapsibleSection(page, 'Последние операции');
@@ -340,11 +340,11 @@ test('dashboard: past transactions in open spoiler, planned collapsed', async ({
 });
 
 test('transactions page: past in open spoiler, planned collapsed', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const pastDesc = `E2E tx past ${Date.now()}`;
 	const plannedDesc = `E2E tx planned ${Date.now()}`;
-	await createExpense(page, account.id, '42.00', pastDesc);
-	await createPlannedExpense(page, account.id, '51.00', plannedDesc);
+	await createExpense(page, wallet.id, '42.00', pastDesc);
+	await createPlannedExpense(page, wallet.id, '51.00', plannedDesc);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
@@ -367,22 +367,22 @@ test('transactions page: past in open spoiler, planned collapsed', async ({ page
 });
 
 test('dashboard: planned transactions sorted newest first', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const tag = Date.now();
 	const olderDesc = `E2E planned older ${tag}`;
 	const newerDesc = `E2E planned newer ${tag}`;
 	const in2Days = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
 	const in5Days = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
 
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '10.00',
 		description: olderDesc,
 		transaction_date: formatUTCDateTime(in2Days)
 	});
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '20.00',
 		description: newerDesc,
@@ -394,7 +394,7 @@ test('dashboard: planned transactions sorted newest first', async ({ page }) => 
 	await expandCollapsibleSection(page, 'Последние операции');
 
 	const plannedGroup = page
-		.locator('details.account-group-panel')
+		.locator('details.wallet-group-panel')
 		.filter({ hasText: 'Последние операции' })
 		.locator('details')
 		.filter({ hasText: 'Плановые' });

@@ -16,8 +16,8 @@ describe('web client write soft-reload', () => {
 	});
 
 	it('successful transaction DELETE clears SWR and emits refCacheUpdate *', async () => {
-		writeRefCache('/api/v1/dashboard', { total_balance: 100 });
-		expect(refCacheReady('/api/v1/dashboard')).toBe(true);
+		writeRefCache('/api/v2/dashboard', { total_balance: 100 });
+		expect(refCacheReady('/api/v2/dashboard')).toBe(true);
 
 		vi.stubGlobal(
 			'fetch',
@@ -31,7 +31,7 @@ describe('web client write soft-reload', () => {
 		const { deleteTransaction } = await import('$lib/api/client');
 		await deleteTransaction('tx-1');
 
-		expect(refCacheReady('/api/v1/dashboard')).toBe(false);
+		expect(refCacheReady('/api/v2/dashboard')).toBe(false);
 		expect(get(refCacheUpdate)?.path).toBe('*');
 	});
 });

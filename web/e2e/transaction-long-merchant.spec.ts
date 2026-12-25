@@ -1,29 +1,29 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { selectCombobox } from './helpers/transactions';
 
-test('long merchant name truncates and the row menu stays aligned', async ({ page }) => {
+test('long shop name truncates and the row menu stays aligned', async ({ page }) => {
 	const tag = Date.now();
 	const longName = `ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «НАРОДНЫЙ ПЛЮС» ${tag} `
 		.repeat(3)
 		.trim();
 	const shortName = `Лавка ${tag}`;
 	const longComment = `Комментарий к операции ${tag} `.repeat(4).trim();
-	const account = await createCashAccount(page, `Касса ${tag}`);
+	const wallet = await createCashWallet(page, `Касса ${tag}`);
 	const spentAt = formatUTCDateTime(new Date());
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '10.00',
-		merchant_name: shortName,
+		shop_name: shortName,
 		transaction_date: spentAt
 	});
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '11.00',
-		merchant_name: longName,
+		shop_name: longName,
 		description: longComment,
 		transaction_date: spentAt
 	});
@@ -31,7 +31,7 @@ test('long merchant name truncates and the row menu stays aligned', async ({ pag
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
 	const table = page.locator('table');
 	const longLabel = table.getByTitle(longName);

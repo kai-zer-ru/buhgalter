@@ -50,8 +50,9 @@ func (l *Logger) Log(action, actorID, actorLogin, ip string, details map[string]
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
 	_, err = f.Write(append(data, '\n'))
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	return err
 }

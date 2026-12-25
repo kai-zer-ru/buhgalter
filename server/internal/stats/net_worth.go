@@ -5,11 +5,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/accountbalance"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 type NetWorthSnapshot struct {
@@ -23,6 +23,8 @@ type NetWorthSnapshot struct {
 	LiabilitiesDisplay      string `json:"liabilities_display"`
 	CashBank                int64  `json:"cash_bank"`
 	CashBankDisplay         string `json:"cash_bank_display"`
+	Deposits                int64  `json:"deposits"`
+	DepositsDisplay         string `json:"deposits_display"`
 	OwedToMe                int64  `json:"owed_to_me"`
 	OwedToMeDisplay         string `json:"owed_to_me_display"`
 	IOwe                    int64  `json:"i_owe"`
@@ -64,19 +66,19 @@ func (s *Service) NetWorthOwned(ctx context.Context, userID string, ownerIDs []s
 	if err != nil {
 		loc = time.UTC
 	}
-	now := timeutil.NowUTC()
-	rangeFrom, rangeTo, err := netWorthMonthRange(from, to, now, loc)
+	now := time_util.NowUTC()
+	rangeFrom, rangeTo, err := NetWorthMonthRange(from, to, now, loc)
 	if err != nil {
 		return NetWorthResponse{}, err
 	}
-	if monthCount(rangeFrom, rangeTo) > maxNetWorthMonths {
+	if MonthCount(rangeFrom, rangeTo) > maxNetWorthMonths {
 		return NetWorthResponse{}, ErrInvalidDate
 	}
 
 	if len(ownerIDs) == 0 {
 		return NetWorthResponse{}, nil
 	}
-	current, err := s.snapshotAt(ctx, userID, ownerIDs, timeutil.FormatUTC(now), "", currency)
+	current, err := s.snapshotAt(ctx, ownerIDs, time_util.FormatUTC(now), "", currency)
 	if err != nil {
 		return NetWorthResponse{}, err
 	}
@@ -84,8 +86,8 @@ func (s *Service) NetWorthOwned(ctx context.Context, userID string, ownerIDs []s
 	items := make([]NetWorthSnapshot, 0)
 	for monthStart := rangeFrom; !monthStart.After(rangeTo); monthStart = monthStart.AddDate(0, 1, 0) {
 		periodKey := monthStart.Format("2006-01-02")
-		asOf := monthEndInTZ(monthStart, loc, now)
-		snap, err := s.snapshotAt(ctx, userID, ownerIDs, asOf, periodKey, currency)
+		asOf := MonthEndInTZ(monthStart, loc, now)
+		snap, err := s.snapshotAt(ctx, ownerIDs, asOf, periodKey, currency)
 		if err != nil {
 			return NetWorthResponse{}, err
 		}
@@ -97,17 +99,17 @@ func (s *Service) NetWorthOwned(ctx context.Context, userID string, ownerIDs []s
 	return NetWorthResponse{Current: current, Items: items}, nil
 }
 
-func monthEndInTZ(monthStart time.Time, loc *time.Location, now time.Time) string {
+func MonthEndInTZ(monthStart time.Time, loc *time.Location, now time.Time) string {
 	year, month, _ := monthStart.Date()
 	end := time.Date(year, month+1, 0, 23, 59, 59, 0, loc)
 	endUTC := end.UTC()
 	if endUTC.After(now) {
-		return timeutil.FormatUTC(now)
+		return time_util.FormatUTC(now)
 	}
-	return timeutil.FormatUTC(endUTC)
+	return time_util.FormatUTC(endUTC)
 }
 
-func netWorthMonthRange(from, to string, now time.Time, loc *time.Location) (time.Time, time.Time, error) {
+func NetWorthMonthRange(from, to string, now time.Time, loc *time.Location) (time.Time, time.Time, error) {
 	inTZ := now.In(loc)
 	year, month, _ := inTZ.Date()
 	defaultEnd := time.Date(year, month, 1, 0, 0, 0, 0, loc)
@@ -115,7 +117,7 @@ func netWorthMonthRange(from, to string, now time.Time, loc *time.Location) (tim
 
 	var startMonth, endMonth time.Time
 	if from != "" {
-		t, err := timeutil.ParseUTC(from)
+		t, err := time_util.ParseUTC(from)
 		if err != nil {
 			return time.Time{}, time.Time{}, ErrInvalidDate
 		}
@@ -125,7 +127,7 @@ func netWorthMonthRange(from, to string, now time.Time, loc *time.Location) (tim
 		startMonth = defaultStart
 	}
 	if to != "" {
-		t, err := timeutil.ParseUTC(to)
+		t, err := time_util.ParseUTC(to)
 		if err != nil {
 			return time.Time{}, time.Time{}, ErrInvalidDate
 		}
@@ -140,7 +142,7 @@ func netWorthMonthRange(from, to string, now time.Time, loc *time.Location) (tim
 	return startMonth, endMonth, nil
 }
 
-func monthCount(rangeFrom, rangeTo time.Time) int {
+func MonthCount(rangeFrom, rangeTo time.Time) int {
 	n := 0
 	for monthStart := rangeFrom; !monthStart.After(rangeTo); monthStart = monthStart.AddDate(0, 1, 0) {
 		n++
@@ -148,21 +150,21 @@ func monthCount(rangeFrom, rangeTo time.Time) int {
 	return n
 }
 
-func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []string, asOf, period, currency string) (NetWorthSnapshot, error) {
+func (s *Service) snapshotAt(ctx context.Context, ownerIDs []string, asOf, period, currency string) (NetWorthSnapshot, error) {
 	q := queries(s.db)
-	accRows, err := q.ListAccountsNetWorthByUser(ctx, sqlcdb.ListAccountsNetWorthByUserParams{
+	accRows, err := q.ListWalletsNetWorthByUser(ctx, sqlcdb.ListWalletsNetWorthByUserParams{
 		OwnerIds: ownerIDs, Currency: currency,
 	})
 	if err != nil {
 		return NetWorthSnapshot{}, err
 	}
-	asOfTime, err := timeutil.ParseUTC(asOf)
+	asOfTime, err := time_util.ParseUTC(asOf)
 	if err != nil {
 		return NetWorthSnapshot{}, ErrInvalidDate
 	}
 	balances := map[string]int64{}
 	for _, oid := range ownerIDs {
-		part, err := accountbalance.ComputeAllAsOf(ctx, s.db, oid, asOf)
+		part, err := wallet_balance.ComputeAllAsOf(ctx, s.db, oid, asOf)
 		if err != nil {
 			return NetWorthSnapshot{}, err
 		}
@@ -171,9 +173,9 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 		}
 	}
 
-	var cashBank, creditCardsDebt int64
+	var cashBank, deposits, creditCardsDebt int64
 	for _, row := range accRows {
-		created, err := timeutil.ParseFlexibleUTC(row.CreatedAt)
+		created, err := time_util.ParseFlexibleUTC(row.CreatedAt)
 		if err != nil {
 			return NetWorthSnapshot{}, err
 		}
@@ -182,7 +184,7 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 		}
 		bal := balances[row.ID]
 		switch {
-		case account.IsCreditCard(row.Type):
+		case wallet.IsCreditCard(row.Type):
 			if row.CreditLimit != nil {
 				used := *row.CreditLimit - bal
 				if used > 0 {
@@ -191,6 +193,8 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 			}
 		case row.Type == "cash" || row.Type == "bank":
 			cashBank += bal
+		case row.Type == "deposit":
+			deposits += bal
 		}
 	}
 
@@ -209,9 +213,9 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 		}
 		switch row.Direction {
 		case "lent":
-			owedToMe += row.AmountAtAsOf
+			owedToMe += int64(row.AmountAtAsOf)
 		case "borrowed":
-			iOwe += row.AmountAtAsOf
+			iOwe += int64(row.AmountAtAsOf)
 		}
 	}
 
@@ -231,7 +235,7 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 		}
 	}
 
-	assets := cashBank + owedToMe
+	assets := cashBank + deposits + owedToMe
 	liabilities := iOwe + creditsRemaining + creditCardsDebt
 	netWorth := assets - liabilities
 
@@ -246,6 +250,8 @@ func (s *Service) snapshotAt(ctx context.Context, userID string, ownerIDs []stri
 		LiabilitiesDisplay:      money.FormatRubles(liabilities),
 		CashBank:                cashBank,
 		CashBankDisplay:         money.FormatRubles(cashBank),
+		Deposits:                deposits,
+		DepositsDisplay:         money.FormatRubles(deposits),
 		OwedToMe:                owedToMe,
 		OwedToMeDisplay:         money.FormatRubles(owedToMe),
 		IOwe:                    iOwe,

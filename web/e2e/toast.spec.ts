@@ -1,21 +1,21 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { expectToast, rowMenuAction } from './helpers/ui';
 
-test('toast success after inline account save', async ({ page }) => {
+test('toast success after inline wallet save', async ({ page }) => {
 	const unique = Date.now();
-	const account = await createCashAccount(page, `Toast Cash ${unique}`);
+	const wallet = await createCashWallet(page, `Toast Cash ${unique}`);
 	const newName = `Toast Cash updated ${unique}`;
 
-	await page.goto('/accounts');
+	await page.goto('/wallets');
 	await waitAppReady(page);
 
-	const card = page.locator('.card').filter({ hasText: account.name }).first();
+	const card = page.locator('.card').filter({ hasText: wallet.name }).first();
 	await rowMenuAction(page, card, 'Редактировать');
-	await page.locator(`#edit-name-${account.id}`).fill(newName);
+	await page.locator(`#edit-name-${wallet.id}`).fill(newName);
 	await page
-		.locator(`#edit-name-${account.id}`)
+		.locator(`#edit-name-${wallet.id}`)
 		.locator('xpath=ancestor::form[1]')
 		.getByRole('button', { name: 'Сохранить' })
 		.click();

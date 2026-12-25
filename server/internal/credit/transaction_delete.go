@@ -9,7 +9,6 @@ import (
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-// OnTransactionDelete unlinks a credit payment and rolls back paid_amount before the transaction row is removed.
 func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID string) error {
 	link, err := q.GetCreditPaymentLinkByTransactionID(ctx, sqlcdb.GetCreditPaymentLinkByTransactionIDParams{
 		TransactionID: &txID,
@@ -47,9 +46,8 @@ func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID st
 	return adjustPaidAfterPaymentRemoved(ctx, q, userID, link.CreditID, link.PaidAmount, link.PaymentAmount, link.CreditStatus, nowStr)
 }
 
-// RemovePayment deletes a row from the credit schedule (and linked transaction if any).
 func RemovePayment(ctx context.Context, db *sql.DB, userID, creditID, paymentID string) (Credit, error) {
-	row, err := queries(db).GetCreditPaymentForUser(ctx, sqlcdb.GetCreditPaymentForUserParams{
+	row, err := Queries(db).GetCreditPaymentForUser(ctx, sqlcdb.GetCreditPaymentForUserParams{
 		ID: paymentID, CreditID: creditID, OwnerIds: []string{userID},
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -61,7 +59,7 @@ func RemovePayment(ctx context.Context, db *sql.DB, userID, creditID, paymentID 
 	if row.Kind == "retroactive" {
 		return Credit{}, ErrCannotRemoveRetroactive
 	}
-	if row.IsApplied != 1 {
+	if !row.IsApplied {
 		return Credit{}, ErrOnlyLatestPaymentDelete
 	}
 	creditWithSchedule, err := GetByID(ctx, db, userID, creditID, true)
@@ -78,16 +76,16 @@ func RemovePayment(ctx context.Context, db *sql.DB, userID, creditID, paymentID 
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	txID := row.TransactionID
 
-	if row.IsApplied == 1 {
+	if row.IsApplied {
 		if err := adjustPaidAfterPaymentRemoved(ctx, q, userID, creditID, row.PaidAmount, row.Amount, row.CreditStatus, nowStr); err != nil {
 			return Credit{}, err
 		}
 	}
-	keepScheduleRow := row.IsApplied == 1 && row.Kind == "scheduled" && txID != nil
+	keepScheduleRow := row.IsApplied && row.Kind == "scheduled" && txID != nil
 	if keepScheduleRow {
 		// Deleting an applied scheduled payment should restore the schedule row as unpaid.
 		n, err := q.RevertCreditPaymentLink(ctx, sqlcdb.RevertCreditPaymentLinkParams{

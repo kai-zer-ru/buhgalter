@@ -14,23 +14,20 @@ SKIP_DIR_PARTS = {"internal/db/sqlc"}
 
 # Paths relative to server/ — every inline SQL literal in the file must match one pattern.
 FILE_EXCEPTIONS: dict[str, list[re.Pattern[str]]] = {
-    "internal/db/manager.go": [
-        re.compile(r"VACUUM", re.I),
-        re.compile(r"PRAGMA", re.I),
-    ],
-    "internal/accountbalance/hook.go": [
-        re.compile(r"pragma_table_info", re.I),
+    "internal/db/db.go": [
+        re.compile(r"information_schema", re.I),
+        re.compile(r"SELECT COUNT", re.I),
     ],
     "internal/admin/handler.go": [
         re.compile(r"goose_db_version", re.I),
+        re.compile(r"pg_database_size", re.I),
     ],
-    "internal/db/receipt_column_repair.go": [
-        re.compile(r"goose_db_version", re.I),
-    ],
-    "internal/household/leftover.go": [
-        re.compile(r"sqlite_master", re.I),
-        re.compile(r"pragma_table_info", re.I),
+    "internal/family/leftover.go": [
+        re.compile(r"information_schema", re.I),
         re.compile(r"SELECT COUNT", re.I),
+    ],
+    "internal/legacy/": [
+        re.compile(r".", re.I),
     ],
 }
 
@@ -47,6 +44,8 @@ def is_skipped(path: Path) -> bool:
     if path.name.endswith("_test.go"):
         return True
     parts = path.relative_to(SERVER).parts
+    if "legacy" in parts:
+        return True
     return any(part in SKIP_DIR_PARTS for part in parts)
 
 

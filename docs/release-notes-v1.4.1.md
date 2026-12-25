@@ -82,6 +82,6 @@
 
 ## Для разработчиков
 
-- OpenAPI `1.4.1`: `PUT /accounts/{id}/credit-limit`; уточнения `ERR_COMMISSION_LINKED`, `ERR_ACCOUNT_CREDIT_LIMIT_IMMUTABLE`.
+- OpenAPI `1.4.1`: `PUT /wallets/{id}/credit-limit`; уточнения `ERR_COMMISSION_LINKED`, `ERR_WALLET_CREDIT_LIMIT_IMMUTABLE`.
 - Docker release: `BUILDPLATFORM`, `type=gha` + `ghcr.io/...:buildcache`, `.dockerignore` — [install/docker.md](install/docker.md).
 - Документация: [ui-credit-cards.md](ui-credit-cards.md), [transactions-display.md](transactions-display.md), [android-client-*.md](android-client.md), [categories-and-icons.md](categories-and-icons.md), [balance-maintenance.md](balance-maintenance.md), обновлённый [README.md](../README.md).

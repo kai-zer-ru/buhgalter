@@ -4,9 +4,9 @@
 
 # Бухгалтер
 
-Self-hosted учёт финансов: один бинарник с веб-интерфейсом, API и SQLite плюс отдельное Android-приложение к вашему серверу. Данные остаются у вас — на своей машине или VPS.
+Self-hosted учёт финансов: один бинарник с веб-интерфейсом и API, PostgreSQL рядом, плюс отдельное Android-приложение к вашему серверу. Данные остаются у вас — на своей машине или VPS.
 
-**Стек:** Go (API), SQLite, SvelteKit (веб и Android UI).
+**Стек:** Go (API), PostgreSQL, SvelteKit (веб и Android UI).
 
 [![GitHub](https://img.shields.io/badge/GitHub-kai--zer--ru%2Fbuhgalter-blue?logo=github)](https://github.com/kai-zer-ru/buhgalter)
 [![Т-Банк](https://img.shields.io/badge/донат-Т--Банк-FFDD2D.svg)](https://www.tbank.ru/rm/r_wKLcbFgjYa.ncgWMwrHSA/vyQvd5941/)
@@ -94,7 +94,7 @@ Android открывает этот стенд кнопкой «Войти в д
 
 **Первый запуск:**
 
-1. **Адрес сервера** — поиск в Wi‑Fi (mDNS `_buhgalter._tcp` + скан подсети на порту API) или ручной ввод **LAN URL**; проверка `GET /api/v1/health`.
+1. **Адрес сервера** — поиск в Wi‑Fi (mDNS `_buhgalter._tcp` + скан подсети на порту API) или ручной ввод **LAN URL**; проверка `GET /api/v2/health`.
 2. **Вход** — логин и пароль **или** API-токен из веб-интерфейса (Настройки → API-токены).
 
 Позже в **Настройки → Сервер**: внешний URL (для мобильной сети), до 5 домашних Wi‑Fi (SSID), fallback LAN→внешний, доверие к self-signed HTTPS, отладочные логи.
@@ -111,7 +111,7 @@ Android открывает этот стенд кнопкой «Войти в д
 - Блокировка PIN + биометрия (кнопка отпечатка на клавиатуре PIN); при выходе, отключении сервера или истечении сессии блокировка сбрасывается. Штатный клон ОС (Dual Apps) не поддерживается — не запускается и не ломает основную копию. После удаления APK сессия не восстанавливается из бэкапа системы.
 - Тема: светлая / тёмная / «Как на устройстве»; status bar следует теме; тематическая иконка лаунчера (Material You).
 - При сбое загрузки экрана — сообщение и «Повторить».
-- Если APK отстаёт от сервера — при необходимости подтягиваются строки интерфейса (`GET /api/v1/ui/i18n/{lang}`).
+- Если APK отстаёт от сервера — при необходимости подтягиваются строки интерфейса (`GET /api/v2/ui/i18n/{lang}`).
 
 **Сборка:** нужны **Node.js 22+**, JDK 21 и Android SDK. Команды: `make android-sync`, `make android-apk`, `make android-install`. Документация: [docs/android-client.md](docs/android-client.md), [android/README.md](android/README.md).
 
@@ -165,25 +165,37 @@ adb shell cmd appops set --user 0 ru.kai_zer.buhgalter RECEIVE_SENSITIVE_NOTIFIC
 
 | Каталог         | Содержимое                             |
 | --------------- | -------------------------------------- |
-| `data/`         | SQLite, маркер установки `.configured` |
-| `data/backups/` | файлы бэкапов БД                       |
+| `data/`         | маркер установки `.configured.v2`, старый SQLite v1 при импорте |
+| `data/backups/` | dump PostgreSQL (`*.dump`)             |
 | `logs/`         | логи приложения                        |
 
 Настройки (порт, allowed hosts) — через `.env`, см. [переменные окружения](#переменные-окружения). Подробнее: [docs/install/docker.md](docs/install/docker.md), [docs/install/manual.md](docs/install/manual.md).
+
+Если запускаете бинарник (не Docker), на этой же машине нужен клиент PostgreSQL: `pg_dump` и `pg_restore`. База может быть на другом сервере. Установка клиента — в [docs/install/manual.md](docs/install/manual.md#клиент-postgresql). В Docker-образе клиент уже есть.
 
 Пока **внешний URL** в админке не задан, доступны Host из `BUHGALTER_ALLOWED_HOSTS` и **localhost** / loopback Host — только с loopback-клиента (`127.0.0.1` / `::1`).
 
 ### docker run
 
-Один контейнер без compose — удобно для быстрой проверки:
+Один контейнер приложения без Postgres не стартует. Для быстрой проверки поднимите Postgres и приложение в одной сети:
 
 ```bash
+docker pull postgres:19
 docker pull ghcr.io/kai-zer-ru/buhgalter:latest
 
-docker run -d --name buhgalter \
+docker network create buhgalter
+docker run -d --name buhgalter-pg --network buhgalter \
+  -e POSTGRES_USER=buhgalter \
+  -e POSTGRES_PASSWORD=buhgalter \
+  -e POSTGRES_DB=buhgalter \
+  -v buhgalter-pgdata:/var/lib/postgresql \
+  postgres:19
+
+docker run -d --name buhgalter --network buhgalter \
   -p 8765:8765 \
   -v buhgalter-data:/app/data \
   -v buhgalter-logs:/app/logs \
+  -e BUHGALTER_DATABASE_URL=postgres://buhgalter:buhgalter@buhgalter-pg:5432/buhgalter?sslmode=disable \
   --env-file .env \
   --restart unless-stopped \
   ghcr.io/kai-zer-ru/buhgalter:latest
@@ -231,11 +243,11 @@ tar -xzf buhgalter_*_linux_amd64.tar.gz
 
 Проверьте контрольную сумму из `checksums.txt` в том же релизе.
 
-Запускайте из каталога, где создадутся `data/` и `logs/`, или укажите пути в `.env`.
+Запускайте из каталога, где создадутся `data/` и `logs/`, или укажите пути в `.env`. Нужны доступный PostgreSQL и клиент `pg_dump` / `pg_restore` на этой машине — см. [установку клиента](docs/install/manual.md#клиент-postgresql).
 
 ### Сборка из исходников
 
-Нужны **Go 1.26+**, **Node.js 22+** (сборка фронтенда) и `make`.
+Нужны **Go 1.27+**, **Node.js 22+** (сборка фронтенда) и `make`.
 
 ```bash
 git clone https://github.com/kai-zer-ru/buhgalter.git
@@ -258,7 +270,7 @@ make build
 server {
     server_name buhgalter.my-site.ru;
 
-    location /api/v1/realtime {
+    location /api/v2/realtime {
         proxy_pass http://127.0.0.1:8765;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -284,7 +296,7 @@ server {
 
 `Host $host` обязателен: доступ сверяется по заголовку `Host`, не по `X-Forwarded-Host` (иначе **403**).
 
-Блок `/api/v1/realtime` нужен для живых обновлений веба (WebSocket). Без `Upgrade` клиент тихо откатывается на SWR — учёт продолжит работать.
+Блок `/api/v2/realtime` нужен для живых обновлений веба (WebSocket). Без `Upgrade` клиент тихо откатывается на SWR — учёт продолжит работать.
 
 В **Настройки → Админка** укажите **внешний URL** — например `https://buhgalter.my-site.ru` — для ссылок в уведомлениях и доступа из интернета.
 
@@ -296,9 +308,9 @@ server {
 
 1. Имя и логин администратора
 2. Пароль (дважды): минимум 8 символов, хотя бы одна буква и одна цифра, не совпадает с логином
-3. При необходимости — восстановление БД из `.db` бэкапа до завершения настройки
+3. При необходимости — restore dump PostgreSQL (`.dump`) или импорт SQLite v1 (`.db`) до завершения настройки. Исходный `.db` остаётся на диске.
 
-Факт завершения установки хранится в `data/.configured` (вне SQLite). Восстановление бэкапа **не** сбрасывает этот маркер.
+Факт завершения установки v2 хранится в `data/.configured.v2`. Маркер v1 `data/.configured` на setup не влияет. Восстановление бэкапа **не** сбрасывает маркер v2.
 
 Если приложение за reverse proxy — см. [Nginx](#nginx-reverse-proxy--https) и поле **внешний URL** в админке.
 
@@ -320,8 +332,9 @@ BUHGALTER_ALLOWED_HOSTS=["192.168.1.100","example.com"]
 | Переменная                | По умолчанию                      | Описание |
 | ------------------------- | --------------------------------- | -------- |
 | `BUHGALTER_ADDR`          | `:8765`                           | Адрес и порт HTTP-сервера |
-| `BUHGALTER_DB_PATH`       | `./data/buhgalter.db`             | Путь к файлу SQLite |
-| `BUHGALTER_DATA_DIR`      | `./data`                          | Каталог данных (БД, `.configured`, `backups/`) |
+| `BUHGALTER_DATABASE_URL`  | —                                 | URL PostgreSQL, обязателен. Пример: `postgres://buhgalter:buhgalter@127.0.0.1:5432/buhgalter?sslmode=disable` |
+| `BUHGALTER_DB_PATH`       | `./data/buhgalter.db`             | Подсказка, где искать SQLite v1 для импорта; рабочую БД не открывает |
+| `BUHGALTER_DATA_DIR`      | `./data`                          | Каталог данных (`.configured.v2`, `backups/`, старый `.db`) |
 | `BUHGALTER_LOG_DIR`       | `./logs`                          | Каталог логов |
 | `BUHGALTER_LOG_MODE`      | `prod`                            | `prod` — редактирование чувствительных заголовков; `dev` — полные request-логи |
 | `BUHGALTER_CORS_ORIGINS`  | `*`                               | CORS: `*` отражает Origin запроса (нужно для cookie-сессий) |
@@ -444,9 +457,9 @@ curl -v https://platform-api2.max.ru/
 
 В интерфейсе: **Настройки → Админка → Бэкапы**.
 
-- Ручное создание и скачивание копии базы
+- Ручное создание в фоне (сразу ответ, dump отдельно) и скачивание копии базы
 - Автобэкап по расписанию
-- Восстановление из файла `.db` (подтверждение `RESTORE`)
+- Восстановление из dump PostgreSQL `.dump` / `.sql` (подтверждение `RESTORE`)
 
 Файлы лежат в `{каталог данных}/backups/` — при локальном запуске это `data/backups/`, в Docker — `./data/backups/` на хосте.
 
@@ -454,7 +467,7 @@ curl -v https://platform-api2.max.ru/
 
 Сделайте бэкап, замените бинарник или образ, перезапустите. Миграции применятся при старте. Что изменилось — в [CHANGELOG.md](CHANGELOG.md).
 
-Если стоите за nginx — для живых обновлений веба добавьте `location /api/v1/realtime` с `Upgrade` (см. [Nginx](#nginx-reverse-proxy--https)); без этого веб останется на SWR.
+Если стоите за nginx — для живых обновлений веба добавьте `location /api/v2/realtime` с `Upgrade` (см. [Nginx](#nginx-reverse-proxy--https)); без этого веб останется на SWR.
 
 **Docker:**
 
@@ -475,6 +488,8 @@ docker compose up -d
 | ----- | --------- |
 | `prod` (по умолчанию) | Безопасные request-логи: чувствительные заголовки (`Authorization`, cookie и т.п.) редактируются |
 | `dev` | Полные request-логи и расширенная диагностика при ошибках API |
+
+Ответ API при внутренней ошибке по-прежнему общий (`INTERNAL_ERROR`). В `logs/app.log` у запроса со статусом 5xx есть поле `err` с причиной: нет `pg_dump`, отказ PostgreSQL, сбой restore и т.п. Пароль из `BUHGALTER_DATABASE_URL` в эту строку не попадает. Ищите `"status":500` или `"level":"ERROR"`.
 
 Для отладки доступа с телефона или reverse proxy временно можно поставить `BUHGALTER_LOG_MODE=dev` в `.env` и перезапустить сервер. Audit-лог действий пользователей — отдельно в `logs/audit/`.
 
@@ -511,7 +526,9 @@ OpenAPI доступна без авторизации:
 
 ## Разработка
 
-Нужны **Go 1.26+** и **Node.js 22+** (web и `android/ui`). В GitHub Actions для сборки UI тот же Node 22 (`setup-node`); сами экшены (`checkout`, `setup-node` и остальные) работают на Node 24.
+Нужны **Go 1.27+**, **Node.js 22+** (web и `android/ui`) и живой **PostgreSQL**. В GitHub Actions для сборки UI тот же Node 22 (`setup-node`); сами экшены (`checkout`, `setup-node` и остальные) работают на Node 24.
+
+Для локальной разработки поднимите Postgres, например контейнер `buhgalter-pg-dev` на `127.0.0.1:5432`, и задайте `BUHGALTER_DATABASE_URL` в `.env`.
 
 ```bash
 make dev-server   # API без встроенного фронта

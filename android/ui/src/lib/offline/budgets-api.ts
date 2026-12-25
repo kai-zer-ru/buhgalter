@@ -49,7 +49,7 @@ type BudgetBody = {
 	scope: BudgetScope;
 	category_id?: string;
 	subcategory_id?: string;
-	account_id?: string;
+	wallet_id?: string;
 	amount: string;
 	alert_at_percent?: number;
 	is_active?: boolean;
@@ -70,7 +70,7 @@ function localBudget(id: string, payload: BudgetPayload): BudgetItem {
 		scope: payload.scope,
 		category_id: payload.category_id,
 		subcategory_id: payload.subcategory_id,
-		account_id: payload.account_id,
+		wallet_id: payload.wallet_id,
 		month: payload.month,
 		copy_forward: payload.copy_forward,
 		amount,

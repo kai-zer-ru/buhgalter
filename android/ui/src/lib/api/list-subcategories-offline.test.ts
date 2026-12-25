@@ -64,7 +64,7 @@ describe('listSubcategories offline', () => {
 				created_at: '2026-01-01T00:00:00Z'
 			}
 		];
-		writeRefCache('/api/v1/categories/c1/subcategories', subs);
+		writeRefCache('/api/v2/categories/c1/subcategories', subs);
 		const { listSubcategories } = await import('./client');
 		await expect(listSubcategories('c1')).resolves.toEqual(subs);
 	});

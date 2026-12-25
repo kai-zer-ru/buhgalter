@@ -38,7 +38,7 @@ export function transferRoute(
 	siblings: Transaction[] = []
 ): { from: string; to: string } {
 	if (tx.type !== 'transfer') {
-		return { from: tx.account_name ?? '', to: '' };
+		return { from: tx.wallet_name ?? '', to: '' };
 	}
 
 	const legs = siblings.filter(
@@ -48,56 +48,56 @@ export function transferRoute(
 	if (legs.length >= 2) {
 		const out = transferOutLeg(tx, legs);
 		return {
-			from: out.account_name ?? '',
+			from: out.wallet_name ?? '',
 			to: maskedTransferName(out)
 		};
 	}
 
-	// One leg in list (e.g. account filter): direction from API, not from local min(created_at)
+	// One leg in list (e.g. wallet filter): direction from API, not from local min(created_at)
 	if (tx.transfer_is_out) {
 		return {
-			from: tx.account_name ?? '',
+			from: tx.wallet_name ?? '',
 			to: maskedTransferName(tx)
 		};
 	}
 	return {
 		from: maskedTransferName(tx),
-		to: tx.account_name ?? ''
+		to: tx.wallet_name ?? ''
 	};
 }
 
 function maskedTransferName(tx: Transaction): string {
-	if (tx.transfer_account_masked) {
-		return tx.transfer_account_label || tx.transfer_account_name || '';
+	if (tx.transfer_wallet_masked) {
+		return tx.transfer_wallet_label || tx.transfer_wallet_name || '';
 	}
-	return tx.transfer_account_name ?? '';
+	return tx.transfer_wallet_name ?? '';
 }
 
-export type AccountLabelMode = 'plain' | 'prefix';
+export type WalletLabelMode = 'plain' | 'prefix';
 
-/** Account column text: transfer route, expense (from), income (to). */
-export function formatTransactionAccount(
+/** Wallet column text: transfer route, expense (from), income (to). */
+export function formatTransactionWallet(
 	tx: Transaction,
 	siblings: Transaction[] = [],
-	mode: AccountLabelMode = 'plain'
+	mode: WalletLabelMode = 'plain'
 ): string {
 	if (tx.type === 'transfer') {
 		const { from, to } = transferRoute(tx, siblings);
 		if (from && to) return `${from} → ${to}`;
 		return from || to;
 	}
-	const name = tx.account_name ?? '';
+	const name = tx.wallet_name ?? '';
 	if (!name) return '';
 	if (mode === 'plain') return name;
 	if (tx.type === 'expense') return `с ${name}`;
 	return `на ${name}`;
 }
 
-/** Prefix before amount: +/− for income/expense; on single-account lists transfers use +/− by leg. */
-export function transactionAmountSign(tx: Transaction, opts?: { singleAccount?: boolean }): string {
+/** Prefix before amount: +/− for income/expense; on single-wallet lists transfers use +/− by leg. */
+export function transactionAmountSign(tx: Transaction, opts?: { singleWallet?: boolean }): string {
 	if (tx.type === 'income') return '+';
 	if (tx.type === 'expense') return '−';
-	if (tx.type === 'transfer' && opts?.singleAccount) {
+	if (tx.type === 'transfer' && opts?.singleWallet) {
 		return tx.transfer_is_out ? '−' : '+';
 	}
 	return '';
@@ -125,7 +125,8 @@ export function transferCommissionDisplay(
 /** Income/expense in the transaction form; not credit-linked payments or transfer commission. */
 export function canEditTransaction(tx: Transaction): boolean {
 	if (tx.credit_payment_linked) return false;
-	if (tx.transfer_account_masked) return false;
+	if (tx.interest_accrual) return false;
+	if (tx.transfer_wallet_masked) return false;
 	if (isTransferCommission(tx)) return false;
 	return true;
 }
@@ -140,16 +141,16 @@ export function canRepeatTransaction(tx: Transaction): boolean {
 /** Delete from list — debt-linked opening tx may be protected via API `deletable` flag. */
 export function canDeleteTransaction(tx: Transaction): boolean {
 	if (isTransferCommission(tx)) return false;
-	if (tx.transfer_account_masked) return false;
+	if (tx.transfer_wallet_masked) return false;
 	return tx.deletable !== false;
 }
 
-/** Author line for a household transaction created by someone else. */
+/** Author line for a family transaction created by someone else. */
 export function transactionContributor(
 	tx: Pick<Transaction, 'scope' | 'created_by'>,
 	meUserId: string | undefined
 ): { kind: 'other'; name: string } | { kind: 'deleted' } | null {
-	if (tx.scope !== 'household') return null;
+	if (tx.scope !== 'family') return null;
 	const authorId = tx.created_by?.user_id;
 	if (authorId && meUserId && authorId === meUserId) return null;
 	if (tx.created_by?.display_name) return { kind: 'other', name: tx.created_by.display_name };
@@ -166,32 +167,32 @@ export function transferGroupLegs(tx: Transaction, siblings: Transaction[]): Tra
 	return siblings.filter((item) => item.transfer_group_id === tx.transfer_group_id);
 }
 
-/** From/to account IDs for transfer edit form (works with a single visible leg). */
-export function transferAccountIds(
+/** From/to wallet IDs for transfer edit form (works with a single visible leg). */
+export function transferWalletIds(
 	tx: Transaction,
 	siblings: Transaction[] = []
-): { fromAccountId: string; toAccountId: string } {
+): { fromWalletId: string; toWalletId: string } {
 	if (tx.type !== 'transfer' || !tx.transfer_group_id) {
-		return { fromAccountId: tx.account_id, toAccountId: tx.transfer_account_id ?? '' };
+		return { fromWalletId: tx.wallet_id, toWalletId: tx.transfer_wallet_id ?? '' };
 	}
 
 	const legs = siblings.filter((t) => t.transfer_group_id === tx.transfer_group_id);
 	if (legs.length >= 2) {
 		const out = transferOutLeg(tx, legs);
 		return {
-			fromAccountId: out.account_id,
-			toAccountId: out.transfer_account_id ?? ''
+			fromWalletId: out.wallet_id,
+			toWalletId: out.transfer_wallet_id ?? ''
 		};
 	}
 
 	if (tx.transfer_is_out) {
 		return {
-			fromAccountId: tx.account_id,
-			toAccountId: tx.transfer_account_id ?? ''
+			fromWalletId: tx.wallet_id,
+			toWalletId: tx.transfer_wallet_id ?? ''
 		};
 	}
 	return {
-		fromAccountId: tx.transfer_account_id ?? '',
-		toAccountId: tx.account_id
+		fromWalletId: tx.transfer_wallet_id ?? '',
+		toWalletId: tx.wallet_id
 	};
 }

@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/accountbalance"
-	"github.com/kai-zer-ru/buhgalter/internal/balancehooks"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_hooks"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/schedule"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 type Operation struct {
@@ -24,8 +24,8 @@ type Operation struct {
 	Amount          int64   `json:"amount"`
 	AmountDisplay   string  `json:"amount_display"`
 	Description     *string `json:"description"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name"`
 	CategoryID      string  `json:"category_id"`
 	CategoryName    string  `json:"category_name"`
 	SubcategoryID   *string `json:"subcategory_id"`
@@ -46,7 +46,7 @@ type Input struct {
 	Type          string
 	Amount        int64
 	Description   *string
-	AccountID     string
+	WalletID      string
 	CategoryID    string
 	SubcategoryID *string
 	Period        string
@@ -65,8 +65,8 @@ var (
 	ErrInvalidWeekday  = schedule.ErrInvalidWeekday
 	ErrInvalidDay      = schedule.ErrInvalidDay
 	ErrInvalidTime     = schedule.ErrInvalidTime
-	ErrInvalidAccount  = errors.New("invalid account")
-	ErrAccountArchived = errors.New("account archived")
+	ErrInvalidWallet   = errors.New("invalid wallet")
+	ErrWalletArchived  = errors.New("wallet archived")
 	ErrInvalidCategory = errors.New("invalid category")
 	ErrInvalidSub      = errors.New("invalid subcategory")
 )
@@ -81,8 +81,8 @@ func opFromRow(row sqlcdb.ListRecurringOperationsByUserRow) Operation {
 		Amount:          row.Amount,
 		AmountDisplay:   money.FormatRubles(row.Amount),
 		Description:     row.Description,
-		AccountID:       row.AccountID,
-		AccountName:     row.AccountName,
+		WalletID:        row.WalletID,
+		WalletName:      row.WalletName,
 		CategoryID:      row.CategoryID,
 		CategoryName:    row.CategoryName,
 		SubcategoryID:   row.SubcategoryID,
@@ -94,7 +94,7 @@ func opFromRow(row sqlcdb.ListRecurringOperationsByUserRow) Operation {
 		TimeLocal:       row.TimeLocal,
 		NextRunAt:       row.NextRunAt,
 		LastRunAt:       row.LastRunAt,
-		Active:          row.Active == 1,
+		Active:          row.Active,
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}
@@ -108,8 +108,8 @@ func opFromGetRow(row sqlcdb.GetRecurringOperationByIDRow) Operation {
 		Amount:          row.Amount,
 		AmountDisplay:   money.FormatRubles(row.Amount),
 		Description:     row.Description,
-		AccountID:       row.AccountID,
-		AccountName:     row.AccountName,
+		WalletID:        row.WalletID,
+		WalletName:      row.WalletName,
 		CategoryID:      row.CategoryID,
 		CategoryName:    row.CategoryName,
 		SubcategoryID:   row.SubcategoryID,
@@ -121,7 +121,7 @@ func opFromGetRow(row sqlcdb.GetRecurringOperationByIDRow) Operation {
 		TimeLocal:       row.TimeLocal,
 		NextRunAt:       row.NextRunAt,
 		LastRunAt:       row.LastRunAt,
-		Active:          row.Active == 1,
+		Active:          row.Active,
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}
@@ -174,30 +174,30 @@ func Create(ctx context.Context, db *sql.DB, userID string, in Input) (Operation
 	if err := validateInput(ctx, db, userID, in); err != nil {
 		return Operation{}, err
 	}
-	now := timeutil.NowUTC()
+	now := time_util.NowUTC()
 	next, err := nextRunAt(in, tz, now)
 	if err != nil {
 		return Operation{}, err
 	}
 	id := uuid.NewString()
-	ts := timeutil.FormatUTC(now)
+	ts := time_util.FormatUTC(now)
 	if err := queries(db).InsertRecurringOperation(ctx, sqlcdb.InsertRecurringOperationParams{
 		ID:            id,
 		UserID:        userID,
 		Type:          in.Type,
 		Amount:        in.Amount,
 		Description:   in.Description,
-		AccountID:     in.AccountID,
+		WalletID:      in.WalletID,
 		CategoryID:    in.CategoryID,
 		SubcategoryID: in.SubcategoryID,
 		Period:        in.Period,
 		Weekday:       in.Weekday,
 		DayOfMonth:    in.DayOfMonth,
-		StartDate:     timeutil.FormatUTC(in.StartDate),
+		StartDate:     time_util.FormatUTC(in.StartDate),
 		TimeLocal:     in.TimeLocal,
 		NextRunAt:     next,
 		LastRunAt:     nil,
-		Active:        boolToInt(in.Active),
+		Active:        in.Active,
 		CreatedAt:     ts,
 		UpdatedAt:     ts,
 	}); err != nil {
@@ -217,7 +217,7 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in Input) (Opera
 	if err := validateInput(ctx, db, userID, in); err != nil {
 		return Operation{}, err
 	}
-	next, err := nextRunAt(in, tz, timeutil.NowUTC())
+	next, err := nextRunAt(in, tz, time_util.NowUTC())
 	if err != nil {
 		return Operation{}, err
 	}
@@ -225,17 +225,17 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in Input) (Opera
 		Type:          in.Type,
 		Amount:        in.Amount,
 		Description:   in.Description,
-		AccountID:     in.AccountID,
+		WalletID:      in.WalletID,
 		CategoryID:    in.CategoryID,
 		SubcategoryID: in.SubcategoryID,
 		Period:        in.Period,
 		Weekday:       in.Weekday,
 		DayOfMonth:    in.DayOfMonth,
-		StartDate:     timeutil.FormatUTC(in.StartDate),
+		StartDate:     time_util.FormatUTC(in.StartDate),
 		TimeLocal:     in.TimeLocal,
 		NextRunAt:     next,
-		Active:        boolToInt(in.Active),
-		UpdatedAt:     timeutil.FormatUTC(timeutil.NowUTC()),
+		Active:        in.Active,
+		UpdatedAt:     time_util.FormatUTC(time_util.NowUTC()),
 		ID:            id,
 		UserID:        userID,
 	})
@@ -262,7 +262,7 @@ func Delete(ctx context.Context, db *sql.DB, userID, id string) error {
 }
 
 func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz string) (int, error) {
-	cutoff := timeutil.FormatUTC(now)
+	cutoff := time_util.FormatUTC(now)
 	due, err := queries(db).ListDueRecurringOperations(ctx, sqlcdb.ListDueRecurringOperationsParams{
 		UserID: userID, NextRunAt: cutoff,
 	})
@@ -273,7 +273,7 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 		return 0, nil
 	}
 	applied := 0
-	affectedAccounts := make(map[string]struct{}, len(due))
+	affectedWallets := make(map[string]struct{}, len(due))
 	var lastAsOf time.Time
 	for _, op := range due {
 		if err := validateDueOperation(ctx, db, userID, op); err != nil {
@@ -283,7 +283,7 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 			Type:          op.Type,
 			Amount:        op.Amount,
 			Description:   op.Description,
-			AccountID:     op.AccountID,
+			WalletID:      op.WalletID,
 			CategoryID:    op.CategoryID,
 			SubcategoryID: op.SubcategoryID,
 			Period:        op.Period,
@@ -291,35 +291,35 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 			DayOfMonth:    op.DayOfMonth,
 			StartDate:     mustParse(op.StartDate),
 			TimeLocal:     op.TimeLocal,
-			Active:        op.Active == 1,
+			Active:        op.Active,
 		}
 		next, err := nextRunAt(nextInput, tz, mustParse(op.NextRunAt).Add(time.Second))
 		if err != nil {
 			continue
 		}
 		txID := uuid.NewString()
-		createdAt := timeutil.FormatUTC(now)
+		createdAt := time_util.FormatUTC(now)
 		if err := chargeDueRecurring(ctx, db, sqlcdb.InsertTransactionParams{
-			ID:                txID,
-			UserID:            userID,
-			AccountID:         op.AccountID,
-			Type:              op.Type,
-			Kind:              "manual",
-			Amount:            op.Amount,
-			Description:       op.Description,
-			CategoryID:        strPtr(op.CategoryID),
-			SubcategoryID:     op.SubcategoryID,
-			TransferGroupID:   nil,
-			TransferAccountID: nil,
-			StoreID:           nil,
-			ReceiptImportID:   nil,
-			ReceiptItemIndex:  nil,
-			SubscriptionID:    nil,
-			MerchantID:        nil,
-			TransactionDate:   op.NextRunAt,
-			AffectsBalance:    1,
-			CreatedAt:         createdAt,
-			UpdatedAt:         createdAt,
+			ID:               txID,
+			UserID:           userID,
+			WalletID:         op.WalletID,
+			Type:             op.Type,
+			Kind:             "manual",
+			Amount:           op.Amount,
+			Description:      op.Description,
+			CategoryID:       strPtr(op.CategoryID),
+			SubcategoryID:    op.SubcategoryID,
+			TransferGroupID:  nil,
+			TransferWalletID: nil,
+			StoreID:          nil,
+			ReceiptImportID:  nil,
+			ReceiptItemIndex: nil,
+			SubscriptionID:   nil,
+			ShopID:           nil,
+			TransactionDate:  op.NextRunAt,
+			AffectsBalance:   true,
+			CreatedAt:        createdAt,
+			UpdatedAt:        createdAt,
 		}, sqlcdb.MarkRecurringOperationRanParams{
 			NextRunAt: next,
 			LastRunAt: strPtr(op.NextRunAt),
@@ -329,21 +329,21 @@ func ApplyDue(ctx context.Context, db *sql.DB, userID string, now time.Time, tz 
 		}); err != nil {
 			continue
 		}
-		affectedAccounts[op.AccountID] = struct{}{}
-		if runAt, err := timeutil.ParseUTC(op.NextRunAt); err == nil {
+		affectedWallets[op.WalletID] = struct{}{}
+		if runAt, err := time_util.ParseUTC(op.NextRunAt); err == nil {
 			lastAsOf = runAt
 		}
 		applied++
 	}
-	if len(affectedAccounts) > 0 {
-		accountIDs := make([]string, 0, len(affectedAccounts))
-		for id := range affectedAccounts {
-			accountIDs = append(accountIDs, id)
+	if len(affectedWallets) > 0 {
+		walletIDs := make([]string, 0, len(affectedWallets))
+		for id := range affectedWallets {
+			walletIDs = append(walletIDs, id)
 		}
-		if err := accountbalance.Refresh(ctx, db, userID, accountIDs...); err != nil {
+		if err := wallet_balance.Refresh(ctx, db, userID, walletIDs...); err != nil {
 			return applied, err
 		}
-		balancehooks.NotifyRefresh(ctx, db, userID, lastAsOf, accountIDs...)
+		balance_hooks.NotifyRefresh(ctx, db, userID, lastAsOf, walletIDs...)
 	}
 	return applied, nil
 }
@@ -378,15 +378,15 @@ func validateInput(ctx context.Context, db *sql.DB, userID string, in Input) err
 	if err := validatePeriodFields(in); err != nil {
 		return err
 	}
-	acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: in.AccountID, OwnerIds: []string{userID}})
+	acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: in.WalletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
 	}
 	if acc.Status != "active" {
-		return ErrAccountArchived
+		return ErrWalletArchived
 	}
 	cat, err := queries(db).GetCategoryByID(ctx, sqlcdb.GetCategoryByIDParams{
 		ID: in.CategoryID, OwnerIds: []string{userID},
@@ -418,7 +418,7 @@ func validateInput(ctx context.Context, db *sql.DB, userID string, in Input) err
 }
 
 func validateDueOperation(ctx context.Context, db *sql.DB, userID string, op sqlcdb.RecurringOperation) error {
-	_, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: op.AccountID, OwnerIds: []string{userID}})
+	_, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: op.WalletID, OwnerIds: []string{userID}})
 	if err != nil {
 		return err
 	}
@@ -453,15 +453,8 @@ func nextRunAt(in Input, tz string, ref time.Time) (string, error) {
 	}, tz, ref)
 }
 
-func boolToInt(v bool) int64 {
-	if v {
-		return 1
-	}
-	return 0
-}
-
 func mustParse(v string) time.Time {
-	t, err := timeutil.ParseUTC(v)
+	t, err := time_util.ParseUTC(v)
 	if err != nil {
 		panic(fmt.Sprintf("invalid stored datetime: %s", v))
 	}

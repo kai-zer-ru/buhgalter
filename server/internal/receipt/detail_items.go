@@ -6,11 +6,10 @@ import (
 
 	"github.com/kai-zer-ru/buhgalter/internal/category"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
 
-// DetailItem is a receipt line with optional ledger category labels from linked transactions.
 type DetailItem struct {
 	Name            string  `json:"name"`
 	Quantity        float64 `json:"quantity"`
@@ -25,7 +24,7 @@ type linkedCategory struct {
 	SubcategoryName string
 }
 
-func detailItemsFromPayload(items []fns.Item, byIndex map[int64]linkedCategory, attach linkedCategory) []DetailItem {
+func detailItemsFromPayload(items []fiscal.Item, byIndex map[int64]linkedCategory, attach linkedCategory) []DetailItem {
 	out := make([]DetailItem, 0, len(items))
 	for i, item := range items {
 		di := DetailItem{

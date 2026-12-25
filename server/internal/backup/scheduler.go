@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// ShouldRunAt reports whether a scheduled backup should run at the given local time.
 func ShouldRunAt(settings Settings, now time.Time, lastRunKey string) (bool, string) {
 	if !settings.BackupEnabled {
 		return false, lastRunKey

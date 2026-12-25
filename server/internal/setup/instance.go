@@ -9,14 +9,12 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 )
 
-const markerFileName = ".configured"
+const markerFileName = ".configured.v2"
 
 func markerPath(dataDir string) string {
 	return filepath.Join(dataDir, markerFileName)
 }
 
-// IsConfigured reports whether first-run setup has completed on this instance.
-// The marker lives in the data directory and is not replaced when restoring a DB backup.
 func IsConfigured(dataDir string) bool {
 	_, err := os.Stat(markerPath(dataDir))
 	return err == nil
@@ -29,8 +27,8 @@ func MarkConfigured(dataDir string) error {
 	return os.WriteFile(markerPath(dataDir), []byte("1\n"), 0o644)
 }
 
-// SyncMarkerFromDB creates the marker for deployments that were configured before
-// the marker file existed (is_configured in SQLite only).
+// SyncMarkerFromDB creates the v2 marker when PostgreSQL is already configured
+// and the marker file is missing. The v1 file `.configured` is ignored.
 func SyncMarkerFromDB(dataDir string, sqlDB *sql.DB) error {
 	if IsConfigured(dataDir) {
 		return nil

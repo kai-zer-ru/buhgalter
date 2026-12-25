@@ -2,20 +2,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-async function ensureImportAccount(page: import('@playwright/test').Page) {
-	const response = await page.request.get('/api/v1/accounts');
-	const accounts = (await response.json()) as { name: string }[];
-	if (!accounts.some((account) => account.name === 'E2E Cash')) {
-		await createCashAccount(page, 'E2E Cash');
+async function ensureImportWallet(page: import('@playwright/test').Page) {
+	const response = await page.request.get('/api/v2/wallets');
+	const wallets = (await response.json()) as { name: string }[];
+	if (!wallets.some((wallet) => wallet.name === 'E2E Cash')) {
+		await createCashWallet(page, 'E2E Cash');
 	}
 }
 
 test('import CSV wizard reaches mapping step', async ({ page }) => {
-	await ensureImportAccount(page);
+	await ensureImportWallet(page);
 	await page.goto('/settings/import');
 	await waitAppReady(page);
 

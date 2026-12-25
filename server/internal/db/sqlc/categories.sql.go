@@ -7,13 +7,14 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const clearCategoryPrimary = `-- name: ClearCategoryPrimary :exec
 UPDATE categories
-SET is_primary = 0
-WHERE id = ? AND user_id = ?
+SET is_primary = FALSE
+WHERE id = $1 AND user_id = $2
 `
 
 type ClearCategoryPrimaryParams struct {
@@ -28,8 +29,8 @@ func (q *Queries) ClearCategoryPrimary(ctx context.Context, arg ClearCategoryPri
 
 const clearPrimaryCategories = `-- name: ClearPrimaryCategories :exec
 UPDATE categories
-SET is_primary = 0
-WHERE user_id = ? AND type = ?
+SET is_primary = FALSE
+WHERE user_id = $1 AND type = $2
 `
 
 type ClearPrimaryCategoriesParams struct {
@@ -45,7 +46,7 @@ func (q *Queries) ClearPrimaryCategories(ctx context.Context, arg ClearPrimaryCa
 const countCategoriesByName = `-- name: CountCategoriesByName :one
 SELECT COUNT(*) AS count
 FROM categories
-WHERE user_id = ? AND name = ? AND type = ?
+WHERE user_id = $1 AND name = $2 AND type = $3
 `
 
 type CountCategoriesByNameParams struct {
@@ -64,7 +65,7 @@ func (q *Queries) CountCategoriesByName(ctx context.Context, arg CountCategories
 const countCategoriesByNameExcluding = `-- name: CountCategoriesByNameExcluding :one
 SELECT COUNT(*) AS count
 FROM categories
-WHERE user_id = ? AND name = ? AND type = ? AND id != ?
+WHERE user_id = $1 AND name = $2 AND type = $3 AND id != $4
 `
 
 type CountCategoriesByNameExcludingParams struct {
@@ -89,7 +90,7 @@ func (q *Queries) CountCategoriesByNameExcluding(ctx context.Context, arg CountC
 const countCategoriesByType = `-- name: CountCategoriesByType :one
 SELECT COUNT(*) AS count
 FROM categories
-WHERE user_id = ? AND type = ?
+WHERE user_id = $1 AND type = $2
 `
 
 type CountCategoriesByTypeParams struct {
@@ -106,7 +107,7 @@ func (q *Queries) CountCategoriesByType(ctx context.Context, arg CountCategories
 
 const deleteCategory = `-- name: DeleteCategory :execrows
 DELETE FROM categories
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteCategoryParams struct {
@@ -124,7 +125,7 @@ func (q *Queries) DeleteCategory(ctx context.Context, arg DeleteCategoryParams) 
 
 const deleteSubcategory = `-- name: DeleteSubcategory :execrows
 DELETE FROM subcategories
-WHERE id = ?
+WHERE id = $1
 `
 
 func (q *Queries) DeleteSubcategory(ctx context.Context, id string) (int64, error) {
@@ -148,7 +149,7 @@ SELECT
     c.created_at,
     (SELECT COUNT(*) FROM subcategories s WHERE s.category_id = c.id) AS sub_count
 FROM categories c
-WHERE c.id = ?1 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE c.id = $1 AND c.user_id = ANY($2::text[])
 `
 
 type GetCategoryByIDParams struct {
@@ -163,25 +164,14 @@ type GetCategoryByIDRow struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 	SubCount  int64  `json:"sub_count"`
 }
 
 func (q *Queries) GetCategoryByID(ctx context.Context, arg GetCategoryByIDParams) (GetCategoryByIDRow, error) {
-	query := getCategoryByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getCategoryByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetCategoryByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -199,7 +189,7 @@ func (q *Queries) GetCategoryByID(ctx context.Context, arg GetCategoryByIDParams
 }
 
 const getCategoryUserID = `-- name: GetCategoryUserID :one
-SELECT user_id FROM categories WHERE id = ?
+SELECT user_id FROM categories WHERE id = $1
 `
 
 func (q *Queries) GetCategoryUserID(ctx context.Context, id string) (string, error) {
@@ -213,7 +203,7 @@ const getSubcategoryByID = `-- name: GetSubcategoryByID :one
 SELECT s.id, s.category_id, s.name, s.icon, s.sort_order, s.created_at
 FROM subcategories s
 JOIN categories c ON c.id = s.category_id
-WHERE s.id = ?1 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE s.id = $1 AND c.user_id = ANY($2::text[])
 `
 
 type GetSubcategoryByIDParams struct {
@@ -222,18 +212,7 @@ type GetSubcategoryByIDParams struct {
 }
 
 func (q *Queries) GetSubcategoryByID(ctx context.Context, arg GetSubcategoryByIDParams) (Subcategory, error) {
-	query := getSubcategoryByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getSubcategoryByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i Subcategory
 	err := row.Scan(
 		&i.ID,
@@ -250,7 +229,7 @@ const getSubcategoryOwner = `-- name: GetSubcategoryOwner :one
 SELECT c.user_id, s.category_id
 FROM subcategories s
 JOIN categories c ON c.id = s.category_id
-WHERE s.id = ?
+WHERE s.id = $1
 `
 
 type GetSubcategoryOwnerRow struct {
@@ -267,7 +246,7 @@ func (q *Queries) GetSubcategoryOwner(ctx context.Context, id string) (GetSubcat
 
 const insertCategory = `-- name: InsertCategory :exec
 INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertCategoryParams struct {
@@ -277,8 +256,8 @@ type InsertCategoryParams struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 }
 
@@ -299,7 +278,7 @@ func (q *Queries) InsertCategory(ctx context.Context, arg InsertCategoryParams) 
 
 const insertSubcategory = `-- name: InsertSubcategory :exec
 INSERT INTO subcategories (id, category_id, name, icon, sort_order, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertSubcategoryParams struct {
@@ -336,7 +315,7 @@ SELECT
     c.created_at,
     (SELECT COUNT(*) FROM subcategories s WHERE s.category_id = c.id) AS sub_count
 FROM categories c
-WHERE c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE c.user_id = ANY($1::text[])
 ORDER BY c.is_system ASC, c.sort_order ASC, c.name ASC
 `
 
@@ -347,24 +326,14 @@ type ListCategoriesByUserRow struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 	SubCount  int64  `json:"sub_count"`
 }
 
 func (q *Queries) ListCategoriesByUser(ctx context.Context, ownerIds []string) ([]ListCategoriesByUserRow, error) {
-	query := listCategoriesByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listCategoriesByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +379,7 @@ SELECT
     c.created_at,
     (SELECT COUNT(*) FROM subcategories s WHERE s.category_id = c.id) AS sub_count
 FROM categories c
-WHERE c.type = ?1 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE c.type = $1 AND c.user_id = ANY($2::text[])
 ORDER BY c.is_system ASC, c.sort_order ASC, c.name ASC
 `
 
@@ -426,25 +395,14 @@ type ListCategoriesByUserAndTypeRow struct {
 	Type      string `json:"type"`
 	Icon      string `json:"icon"`
 	SortOrder int64  `json:"sort_order"`
-	IsPrimary int64  `json:"is_primary"`
-	IsSystem  int64  `json:"is_system"`
+	IsPrimary bool   `json:"is_primary"`
+	IsSystem  bool   `json:"is_system"`
 	CreatedAt string `json:"created_at"`
 	SubCount  int64  `json:"sub_count"`
 }
 
 func (q *Queries) ListCategoriesByUserAndType(ctx context.Context, arg ListCategoriesByUserAndTypeParams) ([]ListCategoriesByUserAndTypeRow, error) {
-	query := listCategoriesByUserAndType
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Type)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listCategoriesByUserAndType, arg.Type, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -480,7 +438,7 @@ func (q *Queries) ListCategoriesByUserAndType(ctx context.Context, arg ListCateg
 const listSubcategoriesByCategory = `-- name: ListSubcategoriesByCategory :many
 SELECT id, category_id, name, icon, sort_order, created_at
 FROM subcategories
-WHERE category_id = ?
+WHERE category_id = $1
 ORDER BY sort_order, name
 `
 
@@ -518,22 +476,12 @@ const listSubcategoriesByUser = `-- name: ListSubcategoriesByUser :many
 SELECT s.id, s.category_id, s.name, s.icon, s.sort_order, s.created_at
 FROM subcategories s
 INNER JOIN categories c ON c.id = s.category_id
-WHERE c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE c.user_id = ANY($1::text[])
 ORDER BY s.category_id, s.sort_order, s.name
 `
 
 func (q *Queries) ListSubcategoriesByUser(ctx context.Context, ownerIds []string) ([]Subcategory, error) {
-	query := listSubcategoriesByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listSubcategoriesByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +513,7 @@ func (q *Queries) ListSubcategoriesByUser(ctx context.Context, ownerIds []string
 const maxCategorySortOrder = `-- name: MaxCategorySortOrder :one
 SELECT COALESCE(MAX(sort_order), 0)
 FROM categories
-WHERE user_id = ? AND type = ? AND is_system = 0
+WHERE user_id = $1 AND type = $2 AND is_system = FALSE
 `
 
 type MaxCategorySortOrderParams struct {
@@ -583,7 +531,7 @@ func (q *Queries) MaxCategorySortOrder(ctx context.Context, arg MaxCategorySortO
 const maxSubcategorySortOrder = `-- name: MaxSubcategorySortOrder :one
 SELECT COALESCE(MAX(sort_order), 0)
 FROM subcategories
-WHERE category_id = ?
+WHERE category_id = $1
 `
 
 func (q *Queries) MaxSubcategorySortOrder(ctx context.Context, categoryID string) (interface{}, error) {
@@ -595,8 +543,8 @@ func (q *Queries) MaxSubcategorySortOrder(ctx context.Context, categoryID string
 
 const moveSubcategoryToCategory = `-- name: MoveSubcategoryToCategory :exec
 UPDATE subcategories
-SET category_id = ?
-WHERE id = ?
+SET category_id = $1
+WHERE id = $2
 `
 
 type MoveSubcategoryToCategoryParams struct {
@@ -611,8 +559,8 @@ func (q *Queries) MoveSubcategoryToCategory(ctx context.Context, arg MoveSubcate
 
 const setCategoryPrimary = `-- name: SetCategoryPrimary :exec
 UPDATE categories
-SET is_primary = 1
-WHERE id = ? AND user_id = ?
+SET is_primary = TRUE
+WHERE id = $1 AND user_id = $2
 `
 
 type SetCategoryPrimaryParams struct {
@@ -626,11 +574,11 @@ func (q *Queries) SetCategoryPrimary(ctx context.Context, arg SetCategoryPrimary
 }
 
 const setCategorySystem = `-- name: SetCategorySystem :exec
-UPDATE categories SET is_system = ? WHERE id = ? AND user_id = ?
+UPDATE categories SET is_system = $1 WHERE id = $2 AND user_id = $3
 `
 
 type SetCategorySystemParams struct {
-	IsSystem int64  `json:"is_system"`
+	IsSystem bool   `json:"is_system"`
 	ID       string `json:"id"`
 	UserID   string `json:"user_id"`
 }
@@ -642,8 +590,8 @@ func (q *Queries) SetCategorySystem(ctx context.Context, arg SetCategorySystemPa
 
 const updateCategory = `-- name: UpdateCategory :exec
 UPDATE categories
-SET name = ?, icon = ?, sort_order = ?
-WHERE id = ? AND user_id = ?
+SET name = $1, icon = $2, sort_order = $3
+WHERE id = $4 AND user_id = $5
 `
 
 type UpdateCategoryParams struct {
@@ -667,8 +615,8 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 
 const updateCategorySortOrder = `-- name: UpdateCategorySortOrder :exec
 UPDATE categories
-SET sort_order = ?
-WHERE id = ? AND user_id = ?
+SET sort_order = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type UpdateCategorySortOrderParams struct {
@@ -684,8 +632,8 @@ func (q *Queries) UpdateCategorySortOrder(ctx context.Context, arg UpdateCategor
 
 const updateSubcategory = `-- name: UpdateSubcategory :exec
 UPDATE subcategories
-SET name = ?, icon = ?
-WHERE id = ?
+SET name = $1, icon = $2
+WHERE id = $3
 `
 
 type UpdateSubcategoryParams struct {
@@ -701,8 +649,8 @@ func (q *Queries) UpdateSubcategory(ctx context.Context, arg UpdateSubcategoryPa
 
 const updateSubcategorySortOrder = `-- name: UpdateSubcategorySortOrder :exec
 UPDATE subcategories
-SET sort_order = ?
-WHERE id = ?
+SET sort_order = $1
+WHERE id = $2
 `
 
 type UpdateSubcategorySortOrderParams struct {
@@ -716,7 +664,7 @@ func (q *Queries) UpdateSubcategorySortOrder(ctx context.Context, arg UpdateSubc
 }
 
 const updateSystemCategoryIcon = `-- name: UpdateSystemCategoryIcon :exec
-UPDATE categories SET icon = ? WHERE id = ? AND user_id = ? AND is_system = 1
+UPDATE categories SET icon = $1 WHERE id = $2 AND user_id = $3 AND is_system = TRUE
 `
 
 type UpdateSystemCategoryIconParams struct {

@@ -29,7 +29,7 @@
 	let loadError = $state<string | null>(null);
 	let saving = $state(false);
 	let completeDateLocal = $state('');
-	let completeMode = $state<'account' | 'skip'>('account');
+	let completeMode = $state<'wallet' | 'skip'>('wallet');
 
 	$effect(() => {
 		if (!creditId) return;
@@ -42,7 +42,7 @@
 			const c = await getCredit(creditId);
 			credit = c;
 			completeDateLocal = todayDateLocal(tz);
-			completeMode = c.remaining_amount > 0 ? 'account' : 'skip';
+			completeMode = c.remaining_amount > 0 ? 'wallet' : 'skip';
 			loadError = null;
 		} catch (err) {
 			const msg = reportPageLoadFailure(err, { hasData: !!credit });
@@ -62,7 +62,7 @@
 		saving = true;
 		try {
 			await completeCredit(credit.id, {
-				affects_balance: completeMode === 'account',
+				affects_balance: completeMode === 'wallet',
 				payment_date: fromDatetimeLocalValue(completeDateLocal, tz)
 			});
 			toast($_('common.saved'));
@@ -87,17 +87,17 @@
 								type="radio"
 								class="mt-1"
 								name="complete-mode"
-								value="account"
+								value="wallet"
 								bind:group={completeMode}
 							/>
 							<span class="text-sm">
-								{$_('credits.complete.payFromAccount', {
+								{$_('credits.complete.payFromWallet', {
 									values: {
 										amount: formatMoneyForDisplay({
 											value: activeCredit.remaining_amount_display,
 											currency
 										}),
-										account: activeCredit.debit_account_name
+										wallet: activeCredit.debit_wallet_name
 									}
 								})}
 							</span>

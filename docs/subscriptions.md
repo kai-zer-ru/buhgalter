@@ -16,7 +16,7 @@
 
 ## API
 
-Префикс `/api/v1/subscriptions` — см. [OpenAPI](api/openapi.yaml): список, summary, CRUD, `preview-upcoming`, `candidate-transactions`, `attach-transactions`, `from-recurring/{id}`.
+Префикс `/api/v2/subscriptions` — см. [OpenAPI](api/openapi.yaml): список, summary, CRUD, `preview-upcoming`, `candidate-transactions`, `attach-transactions`, `from-recurring/{id}`.
 
 ## UI
 

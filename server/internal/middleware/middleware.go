@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 )
 
 type ctxKey string
@@ -28,6 +29,7 @@ func RequestIDToContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := middleware.GetReqID(r.Context())
 		ctx := context.WithValue(r.Context(), RequestIDKey, id)
+		ctx = app_error.WithErrorSlot(ctx)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -64,10 +66,15 @@ func Logger(logger *slog.Logger, verbose bool) func(http.Handler) http.Handler {
 				}
 			}
 			if ww.Status() >= http.StatusInternalServerError {
+				if err := app_error.RequestError(r); err != nil {
+					attrs = append(attrs, "err", app_error.RedactLog(err.Error()))
+				} else {
+					attrs = append(attrs, "err", "cause not recorded")
+				}
 				logger.Error("request", attrs...)
 				return
 			}
-			if isNoiseProbe(r.URL.Path) {
+			if IsNoiseProbe(r.URL.Path) {
 				logger.Debug("request", attrs...)
 				return
 			}
@@ -127,7 +134,7 @@ func Recovery(logger *slog.Logger) func(http.Handler) http.Handler {
 			defer func() {
 				if rec := recover(); rec != nil {
 					logger.Error("panic", "err", rec, "stack", string(debug.Stack()))
-					apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+					app_error.WriteInternal(w, r, fmt.Errorf("panic: %v", rec))
 				}
 			}()
 			next.ServeHTTP(w, r)

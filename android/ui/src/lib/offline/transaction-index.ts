@@ -42,7 +42,7 @@ export function lookupServerTransaction(entityKey: string): Transaction | null {
 		const hit = index[entityKey] ?? index[`tg:${entityKey}`];
 		if (hit) return hit;
 	}
-	return readRefCache<Transaction>(`/api/v1/transactions/${entityKey}`);
+	return readRefCache<Transaction>(`/api/v2/transactions/${entityKey}`);
 }
 
 export function upsertIndexedTransaction(tx: Transaction): void {

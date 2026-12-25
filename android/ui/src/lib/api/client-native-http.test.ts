@@ -89,7 +89,7 @@ describe('native HTTPS API client', () => {
 		const { deleteTransfer } = await import('./client');
 		await expect(deleteTransfer('group-1')).resolves.toBeUndefined();
 		expect(nativeHttpRequest).toHaveBeenCalledWith(
-			'https://buh.example.com/api/v1/transfers/group-1',
+			'https://buh.example.com/api/v2/transfers/group-1',
 			expect.objectContaining({ method: 'DELETE' })
 		);
 	});
@@ -110,6 +110,8 @@ describe('native HTTPS API client', () => {
 		expect(apiAbortTimeoutMs(new FormData())).toBe(180_000);
 		expect(apiAbortTimeoutMs(JSON.stringify({ a: 1 }))).toBe(12_000);
 		expect(apiAbortTimeoutMs(undefined)).toBe(12_000);
+		expect(apiAbortTimeoutMs(undefined, '/api/v2/admin/backups/run')).toBe(180_000);
+		expect(apiAbortTimeoutMs(undefined, '/api/v2/wallets')).toBe(12_000);
 	});
 
 	it('sends receipt scan upload as native multipart on HTTPS', async () => {
@@ -124,7 +126,7 @@ describe('native HTTPS API client', () => {
 		await createReceiptScanJob(file);
 
 		expect(nativeHttpRequest).toHaveBeenCalledWith(
-			'https://buh.example.com/api/v1/receipts/scan-jobs',
+			'https://buh.example.com/api/v2/receipts/scan-jobs',
 			expect.objectContaining({
 				method: 'POST',
 				body: undefined,

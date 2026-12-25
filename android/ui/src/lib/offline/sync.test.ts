@@ -10,7 +10,7 @@ import {
 import { makeLocalKey } from '$lib/offline/types';
 
 const txPayload = {
-	account_id: 'acc-1',
+	wallet_id: 'acc-1',
 	type: 'expense' as const,
 	amount: '100.00',
 	transaction_date: '2026-07-08 10:00:00'

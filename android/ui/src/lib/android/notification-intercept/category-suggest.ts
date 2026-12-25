@@ -5,7 +5,7 @@ export type CategorySuggestion = {
 	subcategoryId?: string;
 };
 
-/** API allows up to 200; take a wide window so rare but consistent merchants still match. */
+/** API allows up to 200; take a wide window so rare but consistent shops still match. */
 const HISTORY_LIMIT = 100;
 
 function majorityId(items: { id: string; index: number }[]): { id: string; index: number } | null {
@@ -63,19 +63,19 @@ export function pickCategorySuggestion(
 }
 
 /**
- * Suggest category/subcategory from prior txs of this merchant (same type).
+ * Suggest category/subcategory from prior txs of this shop (same type).
  * Offline / API errors → null (form keeps primary default).
  */
 export async function suggestCategoryFromMerchant(
-	merchantId: string,
+	shopId: string,
 	type: 'expense' | 'income' = 'expense'
 ): Promise<CategorySuggestion | null> {
-	const id = merchantId.trim();
+	const id = shopId.trim();
 	if (!id) return null;
 	try {
 		const res = await listTransactions({
 			type,
-			merchant_id: id,
+			shop_id: id,
 			sort: 'date_desc',
 			limit: String(HISTORY_LIMIT),
 			page: '1'
@@ -88,7 +88,7 @@ export async function suggestCategoryFromMerchant(
 
 const SEARCH_MIN = 3;
 
-/** Same majority heuristic by description substring (income labels without a catalog merchant). */
+/** Same majority heuristic by description substring (income labels without a catalog shop). */
 export async function suggestCategoryFromSearch(
 	search: string,
 	type: 'expense' | 'income' = 'expense'
@@ -109,14 +109,14 @@ export async function suggestCategoryFromSearch(
 	}
 }
 
-/** Catalog merchant first; if none or no usable txs, search by label/description. */
+/** Catalog shop first; if none or no usable txs, search by label/description. */
 export async function suggestCategoryForDraft(
-	merchantId: string | undefined,
+	shopId: string | undefined,
 	searchText: string | undefined,
 	type: 'expense' | 'income' = 'expense'
 ): Promise<CategorySuggestion | null> {
-	if (merchantId?.trim()) {
-		const byMerchant = await suggestCategoryFromMerchant(merchantId, type);
+	if (shopId?.trim()) {
+		const byMerchant = await suggestCategoryFromMerchant(shopId, type);
 		if (byMerchant) return byMerchant;
 	}
 	return suggestCategoryFromSearch(searchText ?? '', type);

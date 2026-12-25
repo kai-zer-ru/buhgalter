@@ -7,7 +7,8 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const statsByCategory = `-- name: StatsByCategory :many
@@ -16,27 +17,27 @@ SELECT
     c.name AS category_name,
     c.icon AS category_icon,
     c.type AS category_type,
-    CAST(COALESCE(SUM(t.amount), 0) AS INTEGER) AS total,
+    CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total,
     COUNT(*) AS tx_count
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
 JOIN categories c ON c.id = t.category_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($20::text[])
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR t.category_id = $5)
+  AND ($6 = '' OR t.type = $7)
+  AND ($8 = '' OR t.kind = $9)
+  AND ($10 = '' OR t.transaction_date >= $11)
+  AND ($12 = '' OR t.transaction_date <= $13)
+  AND ($14 = '' OR t.description LIKE '%' || $15 || '%')
+  AND ($16 = '' OR t.store_id = $17)
+  AND ($18 = '' OR t.shop_id = $19)
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 GROUP BY c.id, c.name, c.icon, c.type
 ORDER BY total DESC
@@ -44,25 +45,25 @@ ORDER BY total DESC
 
 type StatsByCategoryParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
+	Column4           interface{} `json:"column_4"`
 	CategoryID        *string     `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	Type              string      `json:"type"`
-	Column9           interface{} `json:"column_9"`
+	Column8           interface{} `json:"column_8"`
 	Kind              string      `json:"kind"`
-	Column11          interface{} `json:"column_11"`
+	Column10          interface{} `json:"column_10"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column13          interface{} `json:"column_13"`
+	Column12          interface{} `json:"column_12"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column15          interface{} `json:"column_15"`
-	Column16          *string     `json:"column_16"`
-	Column17          interface{} `json:"column_17"`
+	Column14          interface{} `json:"column_14"`
+	Column15          *string     `json:"column_15"`
+	Column16          interface{} `json:"column_16"`
 	StoreID           *string     `json:"store_id"`
-	Column19          interface{} `json:"column_19"`
-	MerchantID        *string     `json:"merchant_id"`
+	Column18          interface{} `json:"column_18"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsByCategoryRow struct {
@@ -75,36 +76,28 @@ type StatsByCategoryRow struct {
 }
 
 func (q *Queries) StatsByCategory(ctx context.Context, arg StatsByCategoryParams) ([]StatsByCategoryRow, error) {
-	query := statsByCategory
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column19)
-	queryParams = append(queryParams, arg.MerchantID)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, statsByCategory,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Type,
+		arg.Column8,
+		arg.Kind,
+		arg.Column10,
+		arg.TransactionDate,
+		arg.Column12,
+		arg.TransactionDate_2,
+		arg.Column14,
+		arg.Column15,
+		arg.Column16,
+		arg.StoreID,
+		arg.Column18,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -137,26 +130,26 @@ const statsByStore = `-- name: StatsByStore :many
 SELECT
     m.id AS store_id,
     m.name AS store_name,
-    CAST(COALESCE(SUM(t.amount), 0) AS INTEGER) AS total,
+    CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total,
     COUNT(*) AS tx_count
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
-JOIN merchants m ON m.id = t.merchant_id AND m.user_id = t.user_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
+JOIN shops m ON m.id = t.shop_id AND m.user_id = t.user_id
+WHERE t.user_id = ANY($18::text[])
   AND t.type = 'expense'
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR t.category_id = $5)
+  AND ($6 = '' OR t.kind = $7)
+  AND ($8 = '' OR t.transaction_date >= $9)
+  AND ($10 = '' OR t.transaction_date <= $11)
+  AND ($12 = '' OR t.description LIKE '%' || $13 || '%')
+  AND ($14 = '' OR t.store_id = $15)
+  AND ($16 = '' OR t.shop_id = $17)
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 GROUP BY m.id, m.name
 ORDER BY total DESC
@@ -164,23 +157,23 @@ ORDER BY total DESC
 
 type StatsByStoreParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
+	Column4           interface{} `json:"column_4"`
 	CategoryID        *string     `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	Kind              string      `json:"kind"`
-	Column9           interface{} `json:"column_9"`
+	Column8           interface{} `json:"column_8"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column11          interface{} `json:"column_11"`
+	Column10          interface{} `json:"column_10"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column13          interface{} `json:"column_13"`
-	Column14          *string     `json:"column_14"`
-	Column15          interface{} `json:"column_15"`
+	Column12          interface{} `json:"column_12"`
+	Column13          *string     `json:"column_13"`
+	Column14          interface{} `json:"column_14"`
 	StoreID           *string     `json:"store_id"`
-	Column17          interface{} `json:"column_17"`
-	MerchantID        *string     `json:"merchant_id"`
+	Column16          interface{} `json:"column_16"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsByStoreRow struct {
@@ -191,34 +184,26 @@ type StatsByStoreRow struct {
 }
 
 func (q *Queries) StatsByStore(ctx context.Context, arg StatsByStoreParams) ([]StatsByStoreRow, error) {
-	query := statsByStore
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.Column14)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.MerchantID)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, statsByStore,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Kind,
+		arg.Column8,
+		arg.TransactionDate,
+		arg.Column10,
+		arg.TransactionDate_2,
+		arg.Column12,
+		arg.Column13,
+		arg.Column14,
+		arg.StoreID,
+		arg.Column16,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -252,23 +237,23 @@ SELECT
     c.icon AS category_icon,
     s.id AS subcategory_id,
     s.name AS subcategory_name,
-    CAST(COALESCE(SUM(t.amount), 0) AS INTEGER) AS total,
+    CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS total,
     COUNT(*) AS tx_count
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
 JOIN categories c ON c.id = t.category_id
 JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($20::text[])
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR t.category_id = $5)
+  AND ($6 = '' OR t.type = $7)
+  AND ($8 = '' OR t.kind = $9)
+  AND ($10 = '' OR t.transaction_date >= $11)
+  AND ($12 = '' OR t.transaction_date <= $13)
+  AND ($14 = '' OR t.description LIKE '%' || $15 || '%')
+  AND ($16 = '' OR t.store_id = $17)
+  AND ($18 = '' OR t.shop_id = $19)
   AND NOT (
     t.receipt_import_id IS NOT NULL
     AND t.receipt_item_index IS NULL
@@ -277,7 +262,7 @@ WHERE t.user_id IN (/*SLICE:owner_ids*/?)
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 GROUP BY c.id, c.name, c.icon, s.id, s.name
 ORDER BY total DESC
@@ -285,25 +270,25 @@ ORDER BY total DESC
 
 type StatsBySubcategoryParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
+	Column4           interface{} `json:"column_4"`
 	CategoryID        *string     `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	Type              string      `json:"type"`
-	Column9           interface{} `json:"column_9"`
+	Column8           interface{} `json:"column_8"`
 	Kind              string      `json:"kind"`
-	Column11          interface{} `json:"column_11"`
+	Column10          interface{} `json:"column_10"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column13          interface{} `json:"column_13"`
+	Column12          interface{} `json:"column_12"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column15          interface{} `json:"column_15"`
-	Column16          *string     `json:"column_16"`
-	Column17          interface{} `json:"column_17"`
+	Column14          interface{} `json:"column_14"`
+	Column15          *string     `json:"column_15"`
+	Column16          interface{} `json:"column_16"`
 	StoreID           *string     `json:"store_id"`
-	Column19          interface{} `json:"column_19"`
-	MerchantID        *string     `json:"merchant_id"`
+	Column18          interface{} `json:"column_18"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsBySubcategoryRow struct {
@@ -317,36 +302,28 @@ type StatsBySubcategoryRow struct {
 }
 
 func (q *Queries) StatsBySubcategory(ctx context.Context, arg StatsBySubcategoryParams) ([]StatsBySubcategoryRow, error) {
-	query := statsBySubcategory
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column19)
-	queryParams = append(queryParams, arg.MerchantID)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, statsBySubcategory,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Type,
+		arg.Column8,
+		arg.Kind,
+		arg.Column10,
+		arg.TransactionDate,
+		arg.Column12,
+		arg.TransactionDate_2,
+		arg.Column14,
+		arg.Column15,
+		arg.Column16,
+		arg.StoreID,
+		arg.Column18,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -385,38 +362,38 @@ SELECT
     s.name AS subcategory_name,
     CAST(COALESCE(SUM(
         CASE
-            WHEN COALESCE(CAST(json_extract(ri.payload_json, '$.items[' || ric.item_index || '].sum') AS INTEGER), 0) > 0
-            THEN CAST(json_extract(ri.payload_json, '$.items[' || ric.item_index || '].sum') AS INTEGER)
-            ELSE COALESCE(CAST(json_extract(ri.payload_json, '$.items[' || ric.item_index || '].price') AS INTEGER), 0)
+            WHEN COALESCE(CAST((ri.payload_json::jsonb -> 'items' -> (ric.item_index::integer) ->> 'sum') AS BIGINT), 0) > 0
+            THEN CAST((ri.payload_json::jsonb -> 'items' -> (ric.item_index::integer) ->> 'sum') AS BIGINT)
+            ELSE COALESCE(CAST((ri.payload_json::jsonb -> 'items' -> (ric.item_index::integer) ->> 'price') AS BIGINT), 0)
         END
-    ), 0) AS INTEGER) AS total,
+    ), 0) AS BIGINT) AS total,
     COUNT(*) AS tx_count
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
 JOIN receipt_imports ri ON ri.id = t.receipt_import_id AND ri.user_id = t.user_id
 JOIN receipt_import_item_categories ric ON ric.receipt_import_id = t.receipt_import_id AND ric.user_id = t.user_id
 JOIN categories c ON c.id = ric.category_id
 JOIN subcategories s ON s.id = ric.subcategory_id
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+WHERE t.user_id = ANY($20::text[])
   AND t.receipt_import_id IS NOT NULL
   AND t.receipt_item_index IS NULL
   AND ric.subcategory_id IS NOT NULL
   AND trim(ric.subcategory_id) != ''
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR ric.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR ric.category_id = $5)
+  AND ($6 = '' OR t.type = $7)
+  AND ($8 = '' OR t.kind = $9)
+  AND ($10 = '' OR t.transaction_date >= $11)
+  AND ($12 = '' OR t.transaction_date <= $13)
+  AND ($14 = '' OR t.description LIKE '%' || $15 || '%')
+  AND ($16 = '' OR t.store_id = $17)
+  AND ($18 = '' OR t.shop_id = $19)
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 GROUP BY c.id, c.name, c.icon, s.id, s.name
 ORDER BY total DESC
@@ -424,25 +401,25 @@ ORDER BY total DESC
 
 type StatsBySubcategoryReceiptLinesParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
+	Column4           interface{} `json:"column_4"`
 	CategoryID        string      `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	Type              string      `json:"type"`
-	Column9           interface{} `json:"column_9"`
+	Column8           interface{} `json:"column_8"`
 	Kind              string      `json:"kind"`
-	Column11          interface{} `json:"column_11"`
+	Column10          interface{} `json:"column_10"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column13          interface{} `json:"column_13"`
+	Column12          interface{} `json:"column_12"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column15          interface{} `json:"column_15"`
-	Column16          *string     `json:"column_16"`
-	Column17          interface{} `json:"column_17"`
+	Column14          interface{} `json:"column_14"`
+	Column15          *string     `json:"column_15"`
+	Column16          interface{} `json:"column_16"`
 	StoreID           *string     `json:"store_id"`
-	Column19          interface{} `json:"column_19"`
-	MerchantID        *string     `json:"merchant_id"`
+	Column18          interface{} `json:"column_18"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsBySubcategoryReceiptLinesRow struct {
@@ -458,36 +435,28 @@ type StatsBySubcategoryReceiptLinesRow struct {
 // Import and attach: one transaction per receipt (receipt_item_index IS NULL);
 // subcategories per line in receipt_import_item_categories.
 func (q *Queries) StatsBySubcategoryReceiptLines(ctx context.Context, arg StatsBySubcategoryReceiptLinesParams) ([]StatsBySubcategoryReceiptLinesRow, error) {
-	query := statsBySubcategoryReceiptLines
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column19)
-	queryParams = append(queryParams, arg.MerchantID)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, statsBySubcategoryReceiptLines,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Type,
+		arg.Column8,
+		arg.Kind,
+		arg.Column10,
+		arg.TransactionDate,
+		arg.Column12,
+		arg.TransactionDate_2,
+		arg.Column14,
+		arg.Column15,
+		arg.Column16,
+		arg.StoreID,
+		arg.Column18,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -519,33 +488,33 @@ func (q *Queries) StatsBySubcategoryReceiptLines(ctx context.Context, arg StatsB
 
 const statsContextCredit = `-- name: StatsContextCredit :one
 SELECT
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS income_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS expense_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS income_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS expense_total,
     COUNT(DISTINCT t.id) AS transaction_count
 FROM transactions t
 JOIN credit_payments cp ON cp.transaction_id = t.id
 JOIN credits c ON c.id = cp.credit_id
-JOIN accounts a ON a.id = c.debit_account_id AND a.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = c.debit_wallet_id AND a.currency = $1
+WHERE t.user_id = ANY($9::text[])
   AND c.user_id = t.user_id
-  AND c.id = ?
+  AND c.id = $2
   AND t.type IN ('income', 'expense')
-  AND cp.exclude_from_stats = 0
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
+  AND cp.exclude_from_stats = FALSE
+  AND ($3 = '' OR t.kind = $4)
+  AND ($5 = '' OR t.transaction_date >= $6)
+  AND ($7 = '' OR t.transaction_date <= $8)
 `
 
 type StatsContextCreditParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
 	ID                string      `json:"id"`
-	Column4           interface{} `json:"column_4"`
+	Column3           interface{} `json:"column_3"`
 	Kind              string      `json:"kind"`
-	Column6           interface{} `json:"column_6"`
+	Column5           interface{} `json:"column_5"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column8           interface{} `json:"column_8"`
+	Column7           interface{} `json:"column_7"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsContextCreditRow struct {
@@ -555,25 +524,17 @@ type StatsContextCreditRow struct {
 }
 
 func (q *Queries) StatsContextCredit(ctx context.Context, arg StatsContextCreditParams) (StatsContextCreditRow, error) {
-	query := statsContextCredit
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.ID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, statsContextCredit,
+		arg.Currency,
+		arg.ID,
+		arg.Column3,
+		arg.Kind,
+		arg.Column5,
+		arg.TransactionDate,
+		arg.Column7,
+		arg.TransactionDate_2,
+		pq.Array(arg.OwnerIds),
+	)
 	var i StatsContextCreditRow
 	err := row.Scan(&i.IncomeTotal, &i.ExpenseTotal, &i.TransactionCount)
 	return i, err
@@ -581,17 +542,17 @@ func (q *Queries) StatsContextCredit(ctx context.Context, arg StatsContextCredit
 
 const statsContextCreditPaid = `-- name: StatsContextCreditPaid :one
 SELECT
-    CAST(COALESCE(SUM(cp.amount), 0) AS INTEGER) AS paid_total,
+    CAST(COALESCE(SUM(cp.amount), 0) AS BIGINT) AS paid_total,
     COUNT(*) AS payment_count
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-JOIN accounts a ON a.id = c.debit_account_id AND a.currency = ?1
-WHERE (?2 = '' OR cp.payment_date >= ?2)
-  AND (?3 = '' OR cp.payment_date <= ?3)
+JOIN wallets a ON a.id = c.debit_wallet_id AND a.currency = $1
+WHERE ($2 = '' OR cp.payment_date >= $2)
+  AND ($3 = '' OR cp.payment_date <= $3)
   AND cp.transaction_id IS NOT NULL
-  AND cp.exclude_from_stats = 0
-  AND c.id = ?4
-  AND c.user_id IN (/*SLICE:owner_ids*/?)
+  AND cp.exclude_from_stats = FALSE
+  AND c.id = $4
+  AND c.user_id = ANY($5::text[])
 `
 
 type StatsContextCreditPaidParams struct {
@@ -608,21 +569,13 @@ type StatsContextCreditPaidRow struct {
 }
 
 func (q *Queries) StatsContextCreditPaid(ctx context.Context, arg StatsContextCreditPaidParams) (StatsContextCreditPaidRow, error) {
-	query := statsContextCreditPaid
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	queryParams = append(queryParams, arg.DateFrom)
-	queryParams = append(queryParams, arg.DateTo)
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, statsContextCreditPaid,
+		arg.Currency,
+		arg.DateFrom,
+		arg.DateTo,
+		arg.ID,
+		pq.Array(arg.OwnerIds),
+	)
 	var i StatsContextCreditPaidRow
 	err := row.Scan(&i.PaidTotal, &i.PaymentCount)
 	return i, err
@@ -633,8 +586,8 @@ SELECT
     principal_amount,
     paid_amount
 FROM credits c
-JOIN accounts a ON a.id = c.debit_account_id AND a.currency = ?1
-WHERE c.id = ?2 AND c.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = c.debit_wallet_id AND a.currency = $1
+WHERE c.id = $2 AND c.user_id = ANY($3::text[])
 `
 
 type StatsContextCreditRemainingParams struct {
@@ -649,19 +602,7 @@ type StatsContextCreditRemainingRow struct {
 }
 
 func (q *Queries) StatsContextCreditRemaining(ctx context.Context, arg StatsContextCreditRemainingParams) (StatsContextCreditRemainingRow, error) {
-	query := statsContextCreditRemaining
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, statsContextCreditRemaining, arg.Currency, arg.ID, pq.Array(arg.OwnerIds))
 	var i StatsContextCreditRemainingRow
 	err := row.Scan(&i.PrincipalAmount, &i.PaidAmount)
 	return i, err
@@ -669,33 +610,33 @@ func (q *Queries) StatsContextCreditRemaining(ctx context.Context, arg StatsCont
 
 const statsContextDebtor = `-- name: StatsContextDebtor :one
 SELECT
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS income_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS expense_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS lent_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS borrowed_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS income_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS expense_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS lent_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS borrowed_total,
     COUNT(DISTINCT t.id) AS transaction_count
 FROM transactions t
 JOIN debt_transactions dtx ON dtx.transaction_id = t.id
-JOIN debts d ON d.id = dtx.debt_id AND d.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN debts d ON d.id = dtx.debt_id AND d.currency = $1
+WHERE t.user_id = ANY($9::text[])
   AND d.user_id = t.user_id
-  AND d.debtor_id = ?
+  AND d.debtor_id = $2
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
+  AND ($3 = '' OR t.kind = $4)
+  AND ($5 = '' OR t.transaction_date >= $6)
+  AND ($7 = '' OR t.transaction_date <= $8)
 `
 
 type StatsContextDebtorParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
 	DebtorID          string      `json:"debtor_id"`
-	Column4           interface{} `json:"column_4"`
+	Column3           interface{} `json:"column_3"`
 	Kind              string      `json:"kind"`
-	Column6           interface{} `json:"column_6"`
+	Column5           interface{} `json:"column_5"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column8           interface{} `json:"column_8"`
+	Column7           interface{} `json:"column_7"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsContextDebtorRow struct {
@@ -707,25 +648,17 @@ type StatsContextDebtorRow struct {
 }
 
 func (q *Queries) StatsContextDebtor(ctx context.Context, arg StatsContextDebtorParams) (StatsContextDebtorRow, error) {
-	query := statsContextDebtor
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.DebtorID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, statsContextDebtor,
+		arg.Currency,
+		arg.DebtorID,
+		arg.Column3,
+		arg.Kind,
+		arg.Column5,
+		arg.TransactionDate,
+		arg.Column7,
+		arg.TransactionDate_2,
+		pq.Array(arg.OwnerIds),
+	)
 	var i StatsContextDebtorRow
 	err := row.Scan(
 		&i.IncomeTotal,
@@ -739,29 +672,29 @@ func (q *Queries) StatsContextDebtor(ctx context.Context, arg StatsContextDebtor
 
 const statsContextDebts = `-- name: StatsContextDebts :one
 SELECT
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS income_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS expense_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS income_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS expense_total,
     COUNT(DISTINCT t.id) AS transaction_count
 FROM transactions t
 JOIN debt_transactions dtx ON dtx.transaction_id = t.id
-JOIN debts d ON d.id = dtx.debt_id AND d.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN debts d ON d.id = dtx.debt_id AND d.currency = $1
+WHERE t.user_id = ANY($8::text[])
   AND d.user_id = t.user_id
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
+  AND ($2 = '' OR t.kind = $3)
+  AND ($4 = '' OR t.transaction_date >= $5)
+  AND ($6 = '' OR t.transaction_date <= $7)
 `
 
 type StatsContextDebtsParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
+	Column2           interface{} `json:"column_2"`
 	Kind              string      `json:"kind"`
-	Column5           interface{} `json:"column_5"`
+	Column4           interface{} `json:"column_4"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsContextDebtsRow struct {
@@ -771,24 +704,16 @@ type StatsContextDebtsRow struct {
 }
 
 func (q *Queries) StatsContextDebts(ctx context.Context, arg StatsContextDebtsParams) (StatsContextDebtsRow, error) {
-	query := statsContextDebts
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, statsContextDebts,
+		arg.Currency,
+		arg.Column2,
+		arg.Kind,
+		arg.Column4,
+		arg.TransactionDate,
+		arg.Column6,
+		arg.TransactionDate_2,
+		pq.Array(arg.OwnerIds),
+	)
 	var i StatsContextDebtsRow
 	err := row.Scan(&i.IncomeTotal, &i.ExpenseTotal, &i.TransactionCount)
 	return i, err
@@ -800,48 +725,48 @@ SELECT
     t.type,
     t.amount
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
+WHERE t.user_id = ANY($20::text[])
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR t.category_id = $5)
+  AND ($6 = '' OR t.type = $7)
+  AND ($8 = '' OR t.kind = $9)
+  AND ($10 = '' OR t.transaction_date >= $11)
+  AND ($12 = '' OR t.transaction_date <= $13)
+  AND ($14 = '' OR t.description LIKE '%' || $15 || '%')
+  AND ($16 = '' OR t.store_id = $17)
+  AND ($18 = '' OR t.shop_id = $19)
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 ORDER BY t.transaction_date ASC
 `
 
 type StatsPeriodRowsParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
+	Column4           interface{} `json:"column_4"`
 	CategoryID        *string     `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
+	Column6           interface{} `json:"column_6"`
 	Type              string      `json:"type"`
-	Column9           interface{} `json:"column_9"`
+	Column8           interface{} `json:"column_8"`
 	Kind              string      `json:"kind"`
-	Column11          interface{} `json:"column_11"`
+	Column10          interface{} `json:"column_10"`
 	TransactionDate   string      `json:"transaction_date"`
-	Column13          interface{} `json:"column_13"`
+	Column12          interface{} `json:"column_12"`
 	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column15          interface{} `json:"column_15"`
-	Column16          *string     `json:"column_16"`
-	Column17          interface{} `json:"column_17"`
+	Column14          interface{} `json:"column_14"`
+	Column15          *string     `json:"column_15"`
+	Column16          interface{} `json:"column_16"`
 	StoreID           *string     `json:"store_id"`
-	Column19          interface{} `json:"column_19"`
-	MerchantID        *string     `json:"merchant_id"`
+	Column18          interface{} `json:"column_18"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
 type StatsPeriodRowsRow struct {
@@ -851,36 +776,28 @@ type StatsPeriodRowsRow struct {
 }
 
 func (q *Queries) StatsPeriodRows(ctx context.Context, arg StatsPeriodRowsParams) ([]StatsPeriodRowsRow, error) {
-	query := statsPeriodRows
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column19)
-	queryParams = append(queryParams, arg.MerchantID)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, statsPeriodRows,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Type,
+		arg.Column8,
+		arg.Kind,
+		arg.Column10,
+		arg.TransactionDate,
+		arg.Column12,
+		arg.TransactionDate_2,
+		arg.Column14,
+		arg.Column15,
+		arg.Column16,
+		arg.StoreID,
+		arg.Column18,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -904,147 +821,34 @@ func (q *Queries) StatsPeriodRows(ctx context.Context, arg StatsPeriodRowsParams
 
 const statsSummary = `-- name: StatsSummary :one
 SELECT
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS income_total,
-    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS INTEGER) AS expense_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS income_total,
+    CAST(COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS BIGINT) AS expense_total,
     COUNT(*) AS transaction_count
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
+WHERE t.user_id = ANY($20::text[])
   AND t.type IN ('income', 'expense')
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
+  AND ($2 = '' OR t.wallet_id = $3)
+  AND ($4 = '' OR t.category_id = $5)
+  AND ($6 = '' OR t.type = $7)
+  AND ($8 = '' OR t.kind = $9)
+  AND ($10 = '' OR t.transaction_date >= $11)
+  AND ($12 = '' OR t.transaction_date <= $13)
+  AND ($14 = '' OR t.description LIKE '%' || $15 || '%')
+  AND ($16 = '' OR t.store_id = $17)
+  AND ($18 = '' OR t.shop_id = $19)
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 `
 
 type StatsSummaryParams struct {
 	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
-	Column5           interface{} `json:"column_5"`
-	CategoryID        *string     `json:"category_id"`
-	Column7           interface{} `json:"column_7"`
-	Type              string      `json:"type"`
-	Column9           interface{} `json:"column_9"`
-	Kind              string      `json:"kind"`
-	Column11          interface{} `json:"column_11"`
-	TransactionDate   string      `json:"transaction_date"`
-	Column13          interface{} `json:"column_13"`
-	TransactionDate_2 string      `json:"transaction_date_2"`
-	Column15          interface{} `json:"column_15"`
-	Column16          *string     `json:"column_16"`
-	Column17          interface{} `json:"column_17"`
-	StoreID           *string     `json:"store_id"`
-	Column19          interface{} `json:"column_19"`
-	MerchantID        *string     `json:"merchant_id"`
-}
-
-type StatsSummaryRow struct {
-	IncomeTotal      int64 `json:"income_total"`
-	ExpenseTotal     int64 `json:"expense_total"`
-	TransactionCount int64 `json:"transaction_count"`
-}
-
-func (q *Queries) StatsSummary(ctx context.Context, arg StatsSummaryParams) (StatsSummaryRow, error) {
-	query := statsSummary
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column3)
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column5)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column7)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column9)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column11)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column13)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.Column17)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column19)
-	queryParams = append(queryParams, arg.MerchantID)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var i StatsSummaryRow
-	err := row.Scan(&i.IncomeTotal, &i.ExpenseTotal, &i.TransactionCount)
-	return i, err
-}
-
-const statsSummaryAccount = `-- name: StatsSummaryAccount :one
-SELECT
-    CAST(COALESCE(SUM(
-        CASE
-            WHEN t.type = 'income' THEN t.amount
-            WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL AND t.id = (
-                SELECT x.id FROM transactions x
-                WHERE x.transfer_group_id = t.transfer_group_id
-                ORDER BY x.created_at ASC, x.id ASC
-                LIMIT 1 OFFSET 1
-            ) THEN t.amount
-            ELSE 0
-        END
-    ), 0) AS INTEGER) AS income_total,
-    CAST(COALESCE(SUM(
-        CASE
-            WHEN t.type = 'expense' THEN t.amount
-            WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL AND t.id = (
-                SELECT x.id FROM transactions x
-                WHERE x.transfer_group_id = t.transfer_group_id
-                ORDER BY x.created_at ASC, x.id ASC
-                LIMIT 1
-            ) THEN t.amount
-            ELSE 0
-        END
-    ), 0) AS INTEGER) AS expense_total,
-    COUNT(*) AS transaction_count
-FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
-WHERE t.user_id IN (/*SLICE:owner_ids*/?)
-  AND t.account_id = ?
-  AND t.type IN ('income', 'expense', 'transfer')
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.type = ?)
-  AND (? = '' OR t.kind = ?)
-  AND (? = '' OR t.transaction_date >= ?)
-  AND (? = '' OR t.transaction_date <= ?)
-  AND (? = '' OR t.description LIKE '%' || ? || '%')
-  AND (? = '' OR t.store_id = ?)
-  AND (? = '' OR t.merchant_id = ?)
-  AND NOT EXISTS (
-    SELECT 1
-    FROM credit_payments cp
-    WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
-  )
-`
-
-type StatsSummaryAccountParams struct {
-	Currency          string      `json:"currency"`
-	OwnerIds          []string    `json:"owner_ids"`
-	AccountID         string      `json:"account_id"`
+	Column2           interface{} `json:"column_2"`
+	WalletID          string      `json:"wallet_id"`
 	Column4           interface{} `json:"column_4"`
 	CategoryID        *string     `json:"category_id"`
 	Column6           interface{} `json:"column_6"`
@@ -1060,47 +864,144 @@ type StatsSummaryAccountParams struct {
 	Column16          interface{} `json:"column_16"`
 	StoreID           *string     `json:"store_id"`
 	Column18          interface{} `json:"column_18"`
-	MerchantID        *string     `json:"merchant_id"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
 }
 
-type StatsSummaryAccountRow struct {
+type StatsSummaryRow struct {
 	IncomeTotal      int64 `json:"income_total"`
 	ExpenseTotal     int64 `json:"expense_total"`
 	TransactionCount int64 `json:"transaction_count"`
 }
 
-// Account-scoped totals: incoming transfers count as income, outgoing as expense (matches balance).
-func (q *Queries) StatsSummaryAccount(ctx context.Context, arg StatsSummaryAccountParams) (StatsSummaryAccountRow, error) {
-	query := statsSummaryAccount
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.AccountID)
-	queryParams = append(queryParams, arg.Column4)
-	queryParams = append(queryParams, arg.CategoryID)
-	queryParams = append(queryParams, arg.Column6)
-	queryParams = append(queryParams, arg.Type)
-	queryParams = append(queryParams, arg.Column8)
-	queryParams = append(queryParams, arg.Kind)
-	queryParams = append(queryParams, arg.Column10)
-	queryParams = append(queryParams, arg.TransactionDate)
-	queryParams = append(queryParams, arg.Column12)
-	queryParams = append(queryParams, arg.TransactionDate_2)
-	queryParams = append(queryParams, arg.Column14)
-	queryParams = append(queryParams, arg.Column15)
-	queryParams = append(queryParams, arg.Column16)
-	queryParams = append(queryParams, arg.StoreID)
-	queryParams = append(queryParams, arg.Column18)
-	queryParams = append(queryParams, arg.MerchantID)
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var i StatsSummaryAccountRow
+func (q *Queries) StatsSummary(ctx context.Context, arg StatsSummaryParams) (StatsSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, statsSummary,
+		arg.Currency,
+		arg.Column2,
+		arg.WalletID,
+		arg.Column4,
+		arg.CategoryID,
+		arg.Column6,
+		arg.Type,
+		arg.Column8,
+		arg.Kind,
+		arg.Column10,
+		arg.TransactionDate,
+		arg.Column12,
+		arg.TransactionDate_2,
+		arg.Column14,
+		arg.Column15,
+		arg.Column16,
+		arg.StoreID,
+		arg.Column18,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
+	var i StatsSummaryRow
+	err := row.Scan(&i.IncomeTotal, &i.ExpenseTotal, &i.TransactionCount)
+	return i, err
+}
+
+const statsSummaryWallet = `-- name: StatsSummaryWallet :one
+SELECT
+    CAST(COALESCE(SUM(
+        CASE
+            WHEN t.type = 'income' THEN t.amount
+            WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL AND t.id = (
+                SELECT x.id FROM transactions x
+                WHERE x.transfer_group_id = t.transfer_group_id
+                ORDER BY x.created_at ASC, x.id ASC
+                LIMIT 1 OFFSET 1
+            ) THEN t.amount
+            ELSE 0
+        END
+    ), 0) AS BIGINT) AS income_total,
+    CAST(COALESCE(SUM(
+        CASE
+            WHEN t.type = 'expense' THEN t.amount
+            WHEN t.type = 'transfer' AND t.transfer_group_id IS NOT NULL AND t.id = (
+                SELECT x.id FROM transactions x
+                WHERE x.transfer_group_id = t.transfer_group_id
+                ORDER BY x.created_at ASC, x.id ASC
+                LIMIT 1
+            ) THEN t.amount
+            ELSE 0
+        END
+    ), 0) AS BIGINT) AS expense_total,
+    COUNT(*) AS transaction_count
+FROM transactions t
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
+WHERE t.user_id = ANY($19::text[])
+  AND t.wallet_id = $2
+  AND t.type IN ('income', 'expense', 'transfer')
+  AND ($3 = '' OR t.category_id = $4)
+  AND ($5 = '' OR t.type = $6)
+  AND ($7 = '' OR t.kind = $8)
+  AND ($9 = '' OR t.transaction_date >= $10)
+  AND ($11 = '' OR t.transaction_date <= $12)
+  AND ($13 = '' OR t.description LIKE '%' || $14 || '%')
+  AND ($15 = '' OR t.store_id = $16)
+  AND ($17 = '' OR t.shop_id = $18)
+  AND NOT EXISTS (
+    SELECT 1
+    FROM credit_payments cp
+    WHERE cp.transaction_id = t.id
+      AND cp.exclude_from_stats = TRUE
+  )
+`
+
+type StatsSummaryWalletParams struct {
+	Currency          string      `json:"currency"`
+	WalletID          string      `json:"wallet_id"`
+	Column3           interface{} `json:"column_3"`
+	CategoryID        *string     `json:"category_id"`
+	Column5           interface{} `json:"column_5"`
+	Type              string      `json:"type"`
+	Column7           interface{} `json:"column_7"`
+	Kind              string      `json:"kind"`
+	Column9           interface{} `json:"column_9"`
+	TransactionDate   string      `json:"transaction_date"`
+	Column11          interface{} `json:"column_11"`
+	TransactionDate_2 string      `json:"transaction_date_2"`
+	Column13          interface{} `json:"column_13"`
+	Column14          *string     `json:"column_14"`
+	Column15          interface{} `json:"column_15"`
+	StoreID           *string     `json:"store_id"`
+	Column17          interface{} `json:"column_17"`
+	ShopID            *string     `json:"shop_id"`
+	OwnerIds          []string    `json:"owner_ids"`
+}
+
+type StatsSummaryWalletRow struct {
+	IncomeTotal      int64 `json:"income_total"`
+	ExpenseTotal     int64 `json:"expense_total"`
+	TransactionCount int64 `json:"transaction_count"`
+}
+
+// Wallet-scoped totals: incoming transfers count as income, outgoing as expense (matches balance).
+func (q *Queries) StatsSummaryWallet(ctx context.Context, arg StatsSummaryWalletParams) (StatsSummaryWalletRow, error) {
+	row := q.db.QueryRowContext(ctx, statsSummaryWallet,
+		arg.Currency,
+		arg.WalletID,
+		arg.Column3,
+		arg.CategoryID,
+		arg.Column5,
+		arg.Type,
+		arg.Column7,
+		arg.Kind,
+		arg.Column9,
+		arg.TransactionDate,
+		arg.Column11,
+		arg.TransactionDate_2,
+		arg.Column13,
+		arg.Column14,
+		arg.Column15,
+		arg.StoreID,
+		arg.Column17,
+		arg.ShopID,
+		pq.Array(arg.OwnerIds),
+	)
+	var i StatsSummaryWalletRow
 	err := row.Scan(&i.IncomeTotal, &i.ExpenseTotal, &i.TransactionCount)
 	return i, err
 }

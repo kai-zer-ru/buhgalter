@@ -11,8 +11,8 @@ import (
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/features"
-	"github.com/kai-zer-ru/buhgalter/internal/settingscache"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/settings_cache"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type Worker struct {
@@ -49,12 +49,12 @@ func (w *Worker) loop() {
 		case <-w.stop:
 			return
 		case now := <-ticker.C:
-			w.run(now)
+			w.Run(now)
 		}
 	}
 }
 
-func (w *Worker) run(now time.Time) {
+func (w *Worker) Run(now time.Time) {
 	ctx := context.Background()
 	if enabled, err := features.IsEnabled(ctx, w.DB, features.Notifications); err != nil || !enabled {
 		return
@@ -66,7 +66,7 @@ func (w *Worker) run(now time.Time) {
 		return
 	}
 	for _, user := range users {
-		if user.Kind == "household" {
+		if user.Kind == "family" {
 			continue
 		}
 		if err := q.EnsureNotificationSettings(ctx, user.ID); err != nil {
@@ -81,7 +81,7 @@ func (w *Worker) run(now time.Time) {
 			continue
 		}
 		localNow := now.In(loc)
-		runHour, runMinute := parseNotificationSendTime(settings.NotificationTimeLocal)
+		runHour, runMinute := ParseNotificationSendTime(settings.NotificationTimeLocal)
 		if localNow.Hour() != runHour || localNow.Minute() != runMinute {
 			continue
 		}
@@ -89,7 +89,7 @@ func (w *Worker) run(now time.Time) {
 		if !w.markRunOnce(user.ID, dateKey) {
 			continue
 		}
-		if err := w.runForUser(ctx, user.ID, now, localNow, settings); err != nil {
+		if err := w.RunForUser(ctx, user.ID, now, localNow, settings); err != nil {
 			w.Logger.Error("notify worker: user run failed", "user_id", user.ID, "err", err)
 		}
 	}
@@ -105,26 +105,26 @@ func (w *Worker) markRunOnce(userID, dateKey string) bool {
 	return true
 }
 
-func (w *Worker) runForUser(ctx context.Context, userID string, nowUTC, nowLocal time.Time, settings sqlcdb.NotificationSetting) error {
+func (w *Worker) RunForUser(ctx context.Context, userID string, nowUTC, nowLocal time.Time, settings sqlcdb.NotificationSetting) error {
 	q := sqlcdb.New(w.DB)
-	localeCode, timezone, currencyCode, err := userFormatting(ctx, w.DB, userID)
+	localeCode, timezone, _, err := userFormatting(ctx, w.DB, userID)
 	if err != nil {
 		return err
 	}
-	balanceEnabled := settings.TriggerNegativeBalance == 1
-	lookup := newBalanceLookup(q, userID)
+	balanceEnabled := settings.TriggerNegativeBalance
+	lookup := NewBalanceLookup(q, userID)
 	externalURL := resolveExternalURL(ctx, w.DB)
 	cutoff := nowLocal.In(time.UTC).Format("2006-01-02 15:04:05")
-	if err := w.processPlanned(ctx, q, settings, userID, localeCode, timezone, currencyCode, cutoff, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
+	if err := w.processPlanned(ctx, q, settings, userID, localeCode, timezone, cutoff, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
 		return err
 	}
-	if err := w.processDebts(ctx, q, settings, userID, localeCode, timezone, currencyCode, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
+	if err := w.processDebts(ctx, q, settings, userID, localeCode, timezone, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
 		return err
 	}
-	if err := w.processCreditPayments(ctx, q, settings, userID, localeCode, timezone, currencyCode, nowUTC, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
+	if err := w.processCreditPayments(ctx, q, settings, userID, localeCode, timezone, nowUTC, nowLocal, balanceEnabled, lookup, externalURL); err != nil {
 		return err
 	}
-	if err := w.processSubscriptionCharges(ctx, q, settings, userID, localeCode, timezone, currencyCode, nowUTC, nowLocal, externalURL); err != nil {
+	if err := w.processSubscriptionCharges(ctx, q, settings, userID, localeCode, timezone, nowUTC, nowLocal, externalURL); err != nil {
 		return err
 	}
 	if err := w.processBudgetThresholds(ctx, userID); err != nil {
@@ -137,13 +137,13 @@ func (w *Worker) processPlanned(
 	ctx context.Context,
 	q *sqlcdb.Queries,
 	settings sqlcdb.NotificationSetting,
-	userID, localeCode, timezone, currencyCode, cutoff string,
+	userID, localeCode, timezone, cutoff string,
 	nowLocal time.Time,
 	balanceEnabled bool,
-	lookup balanceLookup,
+	lookup BalanceLookup,
 	externalURL string,
 ) error {
-	if settings.TriggerPlanned != 1 {
+	if !settings.TriggerPlanned {
 		return nil
 	}
 	rows, err := q.ListDueFutureTransactions(ctx, sqlcdb.ListDueFutureTransactionsParams{
@@ -169,19 +169,19 @@ func (w *Worker) processPlanned(
 	for _, tx := range rows {
 		dateKey := nowLocal.Format("2006-01-02")
 		data := FormatData{
-			"type":            localizedOperationType(localeCode, tx.Type),
-			"amount":          FormatAmountDisplay(tx.Amount, tx.AccountCurrency),
-			"description":     normalizeDescription(tx.Description),
-			"date":            timeutil.FormatDisplayDateTimeShortInTimezone(tx.TransactionDate, timezone),
-			"transaction_url": transactionURLPlaceholderValue(externalURL, localeCode, tx.ID),
+			"type":            LocalizedOperationType(localeCode, tx.Type),
+			"amount":          FormatAmountDisplay(tx.Amount, tx.WalletCurrency),
+			"description":     NormalizeDescription(tx.Description),
+			"date":            time_util.FormatDisplayDateTimeShortInTimezone(tx.TransactionDate, timezone),
+			"transaction_url": TransactionURLPlaceholderValue(externalURL, localeCode, tx.ID),
 		}
 		text, err := Format(TriggerPlannedOp, localeCode, customMap[TriggerPlannedOp], data)
 		if err != nil {
 			continue
 		}
 		var shortfallData FormatData
-		if tx.AffectsBalance == 1 && (tx.Type == "expense" || tx.Type == "transfer") {
-			text, shortfallData, err = formatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, tx.AccountCurrency, customMap, text, tx.AccountID, tx.Amount, externalURL)
+		if tx.AffectsBalance && (tx.Type == "expense" || tx.Type == "transfer") {
+			text, shortfallData, err = FormatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, tx.WalletCurrency, customMap, text, tx.WalletID, tx.Amount, externalURL)
 			if err != nil {
 				continue
 			}
@@ -195,13 +195,13 @@ func (w *Worker) processDebts(
 	ctx context.Context,
 	q *sqlcdb.Queries,
 	settings sqlcdb.NotificationSetting,
-	userID, localeCode, timezone, currencyCode string,
+	userID, localeCode, timezone string,
 	nowLocal time.Time,
 	balanceEnabled bool,
-	lookup balanceLookup,
+	lookup BalanceLookup,
 	externalURL string,
 ) error {
-	if settings.TriggerDebt != 1 {
+	if !settings.TriggerDebt {
 		return nil
 	}
 	if enabled, err := features.IsEnabled(ctx, w.DB, features.Debts); err != nil || !enabled {
@@ -218,26 +218,26 @@ func (w *Worker) processDebts(
 	customMap := toTemplateMap(customTemplates)
 	for _, row := range rows {
 		diff := localDayDiff(nowLocal, row.DueDate, timezone)
-		trigger, ok := pickDebtTrigger(settings, strings.TrimSpace(row.Direction), diff)
+		trigger, ok := PickDebtTrigger(settings, strings.TrimSpace(row.Direction), diff)
 		if !ok {
 			continue
 		}
 		data := FormatData{
 			"debtor":   row.DebtorName,
 			"amount":   FormatAmountDisplay(row.Amount, row.Currency),
-			"due_date": timeutil.FormatDisplayDateInTimezone(row.DueDate, timezone),
+			"due_date": time_util.FormatDisplayDateInTimezone(row.DueDate, timezone),
 			"days":     int64ToString(int64(max(diff, 0))),
 			"when":     RelativeDays(localeCode, max(diff, 0)),
 			"action":   DebtActionPhrase(localeCode, row.Direction),
-			"debt_url": debtURLPlaceholderValue(externalURL, localeCode, row.ID),
+			"debt_url": DebtURLPlaceholderValue(externalURL, localeCode, row.ID),
 		}
 		text, err := Format(trigger, localeCode, customMap[trigger], data)
 		if err != nil {
 			continue
 		}
 		var shortfallData FormatData
-		if row.Direction == "borrowed" && row.AffectsBalance == 1 && row.OpenAccountID != nil && strings.TrimSpace(*row.OpenAccountID) != "" {
-			text, shortfallData, err = formatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, row.Currency, customMap, text, *row.OpenAccountID, row.Amount, externalURL)
+		if row.Direction == "borrowed" && row.AffectsBalance && row.OpenWalletID != nil && strings.TrimSpace(*row.OpenWalletID) != "" {
+			text, shortfallData, err = FormatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, row.Currency, customMap, text, *row.OpenWalletID, row.Amount, externalURL)
 			if err != nil {
 				continue
 			}
@@ -248,7 +248,7 @@ func (w *Worker) processDebts(
 	return nil
 }
 
-func pickDebtTrigger(settings sqlcdb.NotificationSetting, direction string, dayDiff int) (string, bool) {
+func PickDebtTrigger(settings sqlcdb.NotificationSetting, direction string, dayDiff int) (string, bool) {
 	switch direction {
 	case "borrowed":
 		// "Я должен": напоминания каждый день за N дней до срока, в день срока,
@@ -290,7 +290,7 @@ func pickDebtTrigger(settings sqlcdb.NotificationSetting, direction string, dayD
 		}
 		return "", false
 	default:
-		// На всякий случай для legacy-значений повторяем прежнее поведение.
+		// Unknown direction: previous due/overdue rules.
 		switch {
 		case dayDiff < 0:
 			return TriggerDebtOverdue, true
@@ -306,13 +306,13 @@ func (w *Worker) processCreditPayments(
 	ctx context.Context,
 	q *sqlcdb.Queries,
 	settings sqlcdb.NotificationSetting,
-	userID, localeCode, timezone, currencyCode string,
+	userID, localeCode, timezone string,
 	nowUTC, nowLocal time.Time,
 	balanceEnabled bool,
-	lookup balanceLookup,
+	lookup BalanceLookup,
 	externalURL string,
 ) error {
-	if settings.TriggerCredit != 1 {
+	if !settings.TriggerCredit {
 		return nil
 	}
 	if enabled, err := features.IsEnabled(ctx, w.DB, features.Credits); err != nil || !enabled {
@@ -338,16 +338,16 @@ func (w *Worker) processCreditPayments(
 		}
 		data := FormatData{
 			"credit":       creditName,
-			"amount":       FormatAmountDisplay(row.Amount, row.AccountCurrency),
-			"payment_date": timeutil.FormatDisplayDateInTimezone(row.PaymentDate, timezone),
+			"amount":       FormatAmountDisplay(row.Amount, row.WalletCurrency),
+			"payment_date": time_util.FormatDisplayDateInTimezone(row.PaymentDate, timezone),
 			"when":         RelativeWhen(localeCode, row.PaymentDate, nowUTC, timezone),
-			"credit_url":   creditURLPlaceholderValue(externalURL, localeCode, row.CreditID),
+			"credit_url":   CreditURLPlaceholderValue(externalURL, localeCode, row.CreditID),
 		}
 		text, err := Format(TriggerCreditPayment, localeCode, customMap[TriggerCreditPayment], data)
 		if err != nil {
 			continue
 		}
-		text, shortfallData, err := formatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, row.AccountCurrency, customMap, text, row.DebitAccountID, row.Amount, externalURL)
+		text, shortfallData, err := FormatWithBalanceShortfall(ctx, lookup, balanceEnabled, localeCode, row.WalletCurrency, customMap, text, row.DebitWalletID, row.Amount, externalURL)
 		if err != nil {
 			continue
 		}
@@ -361,11 +361,11 @@ func (w *Worker) processSubscriptionCharges(
 	ctx context.Context,
 	q *sqlcdb.Queries,
 	settings sqlcdb.NotificationSetting,
-	userID, localeCode, timezone, currencyCode string,
+	userID, localeCode, timezone string,
 	nowUTC, nowLocal time.Time,
 	externalURL string,
 ) error {
-	if settings.TriggerSubscription != 1 {
+	if !settings.TriggerSubscription {
 		return nil
 	}
 	if enabled, err := features.IsEnabled(ctx, w.DB, features.Subscriptions); err != nil || !enabled {
@@ -395,9 +395,9 @@ func (w *Worker) processSubscriptionCharges(
 		}
 		data := FormatData{
 			"name":             row.Name,
-			"amount":           FormatAmountDisplay(row.Amount, row.AccountCurrency),
-			"date":             timeutil.FormatDisplayDateInTimezone(row.NextRunAt, timezone),
-			"account":          row.AccountName,
+			"amount":           FormatAmountDisplay(row.Amount, row.WalletCurrency),
+			"date":             time_util.FormatDisplayDateInTimezone(row.NextRunAt, timezone),
+			"wallet":           row.WalletName,
 			"description":      desc,
 			"website_url":      website,
 			"when":             RelativeWhen(localeCode, row.NextRunAt, nowUTC, timezone),
@@ -482,10 +482,10 @@ func channelKeyboard(
 
 func activeChannels(settings sqlcdb.NotificationSetting) []string {
 	var channels []string
-	if settings.TelegramEnabled == 1 {
+	if settings.TelegramEnabled {
 		channels = append(channels, ChannelTelegram)
 	}
-	if settings.MaxEnabled == 1 {
+	if settings.MaxEnabled {
 		channels = append(channels, ChannelMax)
 	}
 	return channels
@@ -500,7 +500,7 @@ func toTemplateMap(items []sqlcdb.NotificationTemplate) map[string]*string {
 	return out
 }
 
-func normalizeDescription(value *string) string {
+func NormalizeDescription(value *string) string {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return "—"
 	}
@@ -534,13 +534,6 @@ func defaultTZ(value string) string {
 	return value
 }
 
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 func (w *Worker) processBudgetThresholds(ctx context.Context, userID string) error {
 	if BudgetThresholdChecker == nil {
 		return nil
@@ -548,7 +541,7 @@ func (w *Worker) processBudgetThresholds(ctx context.Context, userID string) err
 	return BudgetThresholdChecker(ctx, w.DB, userID)
 }
 
-func parseNotificationSendTime(value string) (int, int) {
+func ParseNotificationSendTime(value string) (int, int) {
 	normalized := normalizeNotificationTimeLocal(value)
 	parsed, err := time.Parse("15:04", normalized)
 	if err != nil {
@@ -558,7 +551,7 @@ func parseNotificationSendTime(value string) (int, int) {
 }
 
 func resolveExternalURL(ctx context.Context, db *sql.DB) string {
-	externalURL, err := settingscache.ExternalURL(ctx, db)
+	externalURL, err := settings_cache.ExternalURL(ctx, db)
 	if err != nil || !externalURL.Valid {
 		return ""
 	}

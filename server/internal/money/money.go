@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// ParseRubles converts a decimal ruble string (e.g. "1500.00") to kopecks.
 func ParseRubles(s string) (int64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -51,7 +50,6 @@ func ParseRubles(s string) (int64, error) {
 	return total, nil
 }
 
-// FormatRubles formats kopecks as a decimal ruble string with two fractional digits.
 func FormatRubles(kopecks int64) string {
 	negative := kopecks < 0
 	if negative {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail if an API error code has no human string (would show as ERR_… in the UI).
 
-Collects codes from server Go (WriteR / quoted ERR_* / CONFLICT_* / apperror constants)
+Collects codes from server Go (WriteR / quoted ERR_* / CONFLICT_* / app_error constants)
 and from server/locales (except notifications.*). Each code must exist in:
 
 - server/locales/{ru,en}.json with a value other than the code
@@ -39,8 +39,8 @@ def load_json(path: Path) -> dict[str, str]:
 
 def go_error_codes() -> set[str]:
     codes: set[str] = set()
-    apperror = SERVER / "internal" / "apperror" / "errors.go"
-    codes.update(CONST_DEF.findall(apperror.read_text(encoding="utf-8")))
+    app_error = SERVER / "internal" / "app_error" / "errors.go"
+    codes.update(CONST_DEF.findall(app_error.read_text(encoding="utf-8")))
     for path in SERVER.rglob("*.go"):
         if path.name.endswith("_test.go"):
             continue

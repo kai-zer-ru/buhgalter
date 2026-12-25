@@ -11,7 +11,7 @@
 
 Примеры: `31.12.2026` · `31.12.2026 12:00:00` · `31.12.2026 12:00`
 
-Функции: web `$lib/dates.ts` (`formatAPIDateForDisplay`, `formatAPIDateTimeForDisplay`, `formatAPIOperationDateTimeForDisplay`); Go `timeutil/display.go`.
+Функции: web `$lib/dates.ts` (`formatAPIDateForDisplay`, `formatAPIDateTimeForDisplay`, `formatAPIOperationDateTimeForDisplay`); Go `time_util/display.go`.
 
 Хранение в API/БД не меняется: `yyyy-MM-dd HH:mm:ss` и RFC3339.
 
@@ -74,6 +74,8 @@ import {
 | `CreditForm` | дата выдачи, даты графика |
 | `recurring-operations` | дата старта |
 | Кредит: оплата наперёд, завершение | дата платежа / завершения |
+| Накопление: создание, правка, импорт | дата открытия, дедлайн цели |
+| `DepositInterestDialog` | даты «с» / «по» |
 
 В API для границ суток: `fromDateLocalStart` / `fromDateLocalEnd`.
 

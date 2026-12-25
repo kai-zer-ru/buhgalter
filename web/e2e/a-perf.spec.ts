@@ -10,8 +10,8 @@ import {
 
 const AUTHENTICATED_ROUTES = [
 	'/',
-	'/accounts',
-	'/accounts/new',
+	'/wallets',
+	'/wallets/new',
 	'/transactions',
 	'/stats',
 	'/credits',
@@ -47,38 +47,38 @@ test('warm up server caches before perf checks', async ({ page }) => {
 
 test(`authenticated routes page load (warn if > ${MAX_PAGE_LOAD_MS}ms)`, async ({ page }) => {
 	const unique = Date.now();
-	const account = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/accounts', {
+	const wallet = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/wallets', {
 		name: `E2E Perf ${unique}`,
 		type: 'cash',
 		initial_balance: '1000.00'
 	});
 
 	const now = new Date();
-	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/credits', {
+	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/credits', {
 		name: `E2E Perf Credit ${unique}`,
 		principal_amount: '6000.00',
 		issue_date: formatUTCDateTime(new Date(now.getTime() - 24 * 60 * 60 * 1000)),
 		term_months: 3,
 		interest_rate: 0,
 		payment_interval: 'month',
-		debit_account_id: account.id,
+		debit_wallet_id: wallet.id,
 		added_retroactively: false,
 		create_transactions: true
 	});
 
-	const debt = await apiJSON<{ debtor_id: string }>(page, 'POST', '/api/v1/debts', {
+	const debt = await apiJSON<{ debtor_id: string }>(page, 'POST', '/api/v2/debts', {
 		debtor_name: `E2E Perf Debtor ${unique}`,
 		direction: 'lent',
 		amount: '500.00',
 		debt_date: formatUTCDateTime(now),
 		due_date: formatUTCDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
 		affects_balance: false,
-		account_id: account.id
+		wallet_id: wallet.id
 	});
 
 	const routes = [
 		...AUTHENTICATED_ROUTES,
-		`/accounts/${account.id}`,
+		`/wallets/${wallet.id}`,
 		`/credits/${credit.id}`,
 		`/debtors/${debt.debtor_id}`
 	];

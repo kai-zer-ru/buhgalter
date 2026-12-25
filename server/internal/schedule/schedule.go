@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 var (
@@ -14,7 +14,6 @@ var (
 	ErrInvalidTime    = errors.New("invalid time")
 )
 
-// Input holds schedule fields shared by recurring operations and subscriptions.
 type Input struct {
 	Period     string
 	Weekday    *int64
@@ -86,7 +85,7 @@ func NextRunAt(in Input, tz string, ref time.Time) (string, error) {
 	default:
 		return "", ErrInvalidPeriod
 	}
-	return timeutil.FormatUTC(candidate.UTC()), nil
+	return time_util.FormatUTC(candidate.UTC()), nil
 }
 
 func ParseLocalTime(v string) (int, int, error) {

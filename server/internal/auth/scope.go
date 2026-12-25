@@ -13,17 +13,17 @@ func withScope(ctx context.Context, db *sql.DB, info AuthInfo) AuthInfo {
 
 func LoadScope(ctx context.Context, db *sql.DB, userID string) Scope {
 	scope := Scope{UserID: userID}
-	row, err := queries(db).GetHouseholdByUserID(ctx, userID)
+	row, err := queries(db).GetFamilyByUserID(ctx, userID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return scope
 		}
 		return scope
 	}
-	scope.HouseholdID = row.ID
+	scope.FamilyID = row.ID
 	scope.PrincipalID = row.PrincipalUserID
 	scope.Role = row.Role
-	ids, err := queries(db).ListHouseholdMemberIDs(ctx, row.ID)
+	ids, err := queries(db).ListFamilyMemberIDs(ctx, row.ID)
 	if err == nil && len(ids) > 0 {
 		scope.MemberIDs = ids
 	}

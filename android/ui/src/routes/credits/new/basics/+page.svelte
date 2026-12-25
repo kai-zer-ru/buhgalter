@@ -10,7 +10,7 @@
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
 	import FieldHint from '$lib/components/FieldHint.svelte';
 	import { dateOnlyPicker } from '$lib/datetime-picker-standards';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions } from '$lib/select-options';
 	import { user } from '$lib/stores/auth';
 	import { toast } from '$lib/toast';
 	import {
@@ -43,14 +43,14 @@
 	let propertyPrice = $state('');
 	let downPayment = $state('');
 	let downPaymentAffectsBalance = $state(false);
-	let downPaymentAccountId = $state('');
+	let downPaymentWalletId = $state('');
 	let issueDateLocal = $state('');
 	let termMonths = $state('12');
 	let interestRate = $state('12');
 	let interval = $state<PaymentInterval>('month');
-	let accounts = $state(get(creditCreateDraft)?.accounts ?? []);
+	let wallets = $state(get(creditCreateDraft)?.wallets ?? []);
 
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const intervalOptions = $derived([
 		{ value: 'month', label: tr('credits.interval.month') },
 		{ value: 'week', label: tr('credits.interval.week') },
@@ -76,17 +76,17 @@
 		propertyPrice = d.propertyPrice;
 		downPayment = d.downPayment;
 		downPaymentAffectsBalance = d.downPaymentAffectsBalance;
-		downPaymentAccountId = d.downPaymentAccountId;
+		downPaymentWalletId = d.downPaymentWalletId;
 		issueDateLocal = d.issueDateLocal;
 		termMonths = d.termMonths;
 		interestRate = d.interestRate;
 		interval = d.interval;
-		accounts = d.accounts;
+		wallets = d.wallets;
 		ready = true;
 		void loadCreditCreateRefs().then(() => {
-			accounts = get(creditCreateDraft)?.accounts ?? accounts;
-			if (!downPaymentAccountId) {
-				downPaymentAccountId = get(creditCreateDraft)?.downPaymentAccountId ?? '';
+			wallets = get(creditCreateDraft)?.wallets ?? wallets;
+			if (!downPaymentWalletId) {
+				downPaymentWalletId = get(creditCreateDraft)?.downPaymentWalletId ?? '';
 			}
 		});
 	});
@@ -106,7 +106,7 @@
 			propertyPrice,
 			downPayment,
 			downPaymentAffectsBalance,
-			downPaymentAccountId,
+			downPaymentWalletId,
 			issueDateLocal,
 			termMonths,
 			interestRate,
@@ -210,9 +210,9 @@
 					</div>
 					{#if downPaymentAffectsBalance}
 						<Select
-							label={$_('credits.field.downPaymentAccount')}
-							bind:value={downPaymentAccountId}
-							options={accountOptions}
+							label={$_('credits.field.downPaymentWallet')}
+							bind:value={downPaymentWalletId}
+							options={walletOptions}
 						/>
 					{/if}
 				{/if}

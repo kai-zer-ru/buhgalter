@@ -12,13 +12,13 @@ const (
 	ImportExport         = "import_export"
 	Stats                = "stats"
 	Notifications        = "notifications"
-	MerchantsTags        = "merchants_tags"
+	ShopsTags            = "shops_tags"
 	TransactionTemplates = "transaction_templates"
 	ReceiptScanner       = "receipt_scanner"
-	Household            = "household"
+	Family               = "family"
+	SavingsGoals         = "savings_goals"
 )
 
-// Flag describes a known feature flag in the code registry.
 type Flag struct {
 	Key            string
 	TitleKey       string
@@ -26,7 +26,6 @@ type Flag struct {
 	DefaultEnabled bool
 }
 
-// Registry is the ordered catalog of known flags.
 var Registry = []Flag{
 	{
 		Key:            Registration,
@@ -89,9 +88,9 @@ var Registry = []Flag{
 		DefaultEnabled: true,
 	},
 	{
-		Key:            MerchantsTags,
-		TitleKey:       "features.merchants_tags.title",
-		DescriptionKey: "features.merchants_tags.description",
+		Key:            ShopsTags,
+		TitleKey:       "features.shops_tags.title",
+		DescriptionKey: "features.shops_tags.description",
 		DefaultEnabled: true,
 	},
 	{
@@ -107,9 +106,15 @@ var Registry = []Flag{
 		DefaultEnabled: false,
 	},
 	{
-		Key:            Household,
-		TitleKey:       "features.household.title",
-		DescriptionKey: "features.household.description",
+		Key:            Family,
+		TitleKey:       "features.family.title",
+		DescriptionKey: "features.family.description",
+		DefaultEnabled: true,
+	},
+	{
+		Key:            SavingsGoals,
+		TitleKey:       "features.savings_goals.title",
+		DescriptionKey: "features.savings_goals.description",
 		DefaultEnabled: true,
 	},
 }
@@ -122,7 +127,6 @@ func knownKeys() map[string]Flag {
 	return out
 }
 
-// IsKnown reports whether key is in the registry.
 func IsKnown(key string) bool {
 	_, ok := knownKeys()[key]
 	return ok

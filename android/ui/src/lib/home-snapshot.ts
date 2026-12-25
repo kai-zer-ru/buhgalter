@@ -1,12 +1,12 @@
 import type { CatalogScope } from '$lib/api/client';
-import { dashboardRefPath } from '$lib/household/catalog-scope';
+import { dashboardRefPath } from '$lib/family/catalog-scope';
 import { capturePageLoadError } from '$lib/page-load';
 import { readRefCache } from '$lib/offline/ref-cache';
 import { isServerUnavailableForUser } from '$lib/offline/server-connectivity';
 import { assignIfChanged } from '$lib/state-utils';
 import { toast } from '$lib/toast';
 
-export const HOME_DASHBOARD_PATH = '/api/v1/dashboard';
+export const HOME_DASHBOARD_PATH = '/api/v2/dashboard';
 
 /** Shown dashboard, or the cache entry for this catalog tab. Enough for the summary. */
 export function hasHomeDashboardSnapshot(shown: unknown, scope?: CatalogScope): boolean {

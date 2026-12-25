@@ -62,13 +62,13 @@ export async function publishWidgetSnapshot(): Promise<void> {
 
 	const job = (async () => {
 		try {
-			const dashboardPath = '/api/v1/dashboard';
-			const budgetPath = '/api/v1/budgets/summary';
-			const creditsPath = '/api/v1/credits?status=active';
-			const debtsPath = '/api/v1/debts?settled=false';
-			const futurePath = '/api/v1/transactions?kind=future&limit=10&page=1&sort=date_asc';
-			const subscriptionsPath = '/api/v1/subscriptions';
-			const recurringPath = '/api/v1/recurring-operations';
+			const dashboardPath = '/api/v2/dashboard';
+			const budgetPath = '/api/v2/budgets/summary';
+			const creditsPath = '/api/v2/credits?status=active';
+			const debtsPath = '/api/v2/debts?settled=false';
+			const futurePath = '/api/v2/transactions?kind=future&limit=10&page=1&sort=date_asc';
+			const subscriptionsPath = '/api/v2/subscriptions';
+			const recurringPath = '/api/v2/recurring-operations';
 
 			const [dashboard, budgetRes, credits, debts, futureRes, subscriptions, recurring] =
 				await Promise.all([

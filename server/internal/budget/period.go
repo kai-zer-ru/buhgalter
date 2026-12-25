@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 func parseMonth(month string) (year int, mon time.Month, err error) {
 	if month == "" {
-		now := timeutil.NowUTC()
+		now := time_util.NowUTC()
 		return now.Year(), now.Month(), nil
 	}
 	t, err := time.Parse("2006-01", month)
@@ -26,7 +26,7 @@ func monthBoundsExclusive(tz string, year int, month time.Month) (start, endExcl
 	}
 	monthStart := time.Date(year, month, 1, 0, 0, 0, 0, loc)
 	monthEndExclusive := monthStart.AddDate(0, 1, 0)
-	return timeutil.FormatUTC(monthStart.UTC()), timeutil.FormatUTC(monthEndExclusive.UTC()), nil
+	return time_util.FormatUTC(monthStart.UTC()), time_util.FormatUTC(monthEndExclusive.UTC()), nil
 }
 
 func monthQueryValue(year int, month time.Month) string {

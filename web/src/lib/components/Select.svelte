@@ -214,7 +214,7 @@
 				<span class="min-w-0 truncate" style:color={value ? 'var(--text)' : 'var(--text-muted)'}
 					>{selectedLabel}</span
 				>
-				{#if selectedOption?.badge === 'household'}
+				{#if selectedOption?.badge === 'family'}
 					<FamilyBadge compact />
 				{/if}
 			</span>
@@ -282,7 +282,7 @@
 											<SelectOptionIcon icon={option.icon} />
 										{/if}
 										<span class="min-w-0 truncate">{option.label}</span>
-										{#if option.badge === 'household'}
+										{#if option.badge === 'family'}
 											<FamilyBadge compact />
 										{/if}
 									</button>

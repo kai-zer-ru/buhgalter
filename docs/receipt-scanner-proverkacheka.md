@@ -6,9 +6,9 @@ Dev- и ops-документ к [receipt-scanner.md](receipt-scanner.md). Про
 
 | Компонент | Назначение |
 |-----------|------------|
-| Клиент (web / Android) | Сканирует QR 54-ФЗ, шлёт строку `qrraw` на `POST /api/v1/receipts/parse` или через scan-job после decode на сервере |
+| Клиент (web / Android) | Сканирует QR 54-ФЗ, шлёт строку `qrraw` на `POST /api/v2/receipts/parse` или через scan-job после decode на сервере |
 | Сервер | Хранит токен инстанса, вызывает `POST https://proverkacheka.com/api/v1/check/get`, нормализует ответ в `ParsedReceipt` |
-| Админка | `PUT /api/v1/admin/settings/receipt-api-token` (write-only); `GET /api/v1/admin/settings` — `receipt_api_token_set: true/false` |
+| Админка | `PUT /api/v2/admin/settings/receipt-api-token` (write-only); `GET /api/v2/admin/settings` — `receipt_api_token_set: true/false` |
 
 Эффективное включение модуля: `features.receipt_scanner === true` **и** `receipt_api_token_set === true`.
 
@@ -31,7 +31,7 @@ curl -sS -X POST 'https://proverkacheka.com/api/v1/check/get' \
 ## Сервер (ориентир реализации)
 
 - Колонка в `system_settings` (имя на усмотрение миграции, например `receipt_proverkacheka_token`), шифрование как у `notification_secret_key`.
-- Пакет `internal/receipt/proverkacheka` — HTTP-клиент, маппинг JSON → `fns.ParsedReceipt`.
+- Пакет `internal/receipt/proverkacheka` — HTTP-клиент, маппинг JSON → `fiscal.ParsedReceipt`.
 - `Fetcher` / цепочка lookup: при настроенном токене — только proverkacheka; без токена — `503` / `ERR_RECEIPT_API_NOT_CONFIGURED`, без silent fallback «Покупка по чеку».
 - **Preview без лишнего HTTP:** после успешного `check/get` ответ сохраняется в `receipt_fiscal_previews` (ключ user + fn + i + fp). `ParseForUser` читает эту таблицу первой; fallback — `receipt_imports`, затем `receipt_scan_jobs`; к proverkacheka — **один** `check/get`, только если в БД нет валидного снимка.
 - Middleware: `RequireFeature("receipt_scanner")` на группу `/receipts/*`.
@@ -45,7 +45,7 @@ curl -sS -X POST 'https://proverkacheka.com/api/v1/check/get' \
 |---|--------|--------|
 | Создаёт операции | Да, один расход на итог чека | Нет |
 | Пишет `receipt_imports` | Да | Да (или reuse по fn+i+fp) |
-| Обновляет `transactions` | insert с `store_id` и `merchant_id` | `receipt_import_id`, опционально `store_id`; `merchant_id` только если у расхода его ещё не было |
+| Обновляет `transactions` | insert с `store_id` и `shop_id` | `receipt_import_id`, опционально `store_id`; `shop_id` только если у расхода его ещё не было |
 | Duplicate fiscal key | 409 import | reuse import id |
 | Сумма операции | Итог чека, если включены все позиции; иначе сумма включённых строк | 409 без `acknowledge_sum_mismatch`, если не совпала с итогом чека; UI — «Добавить всё равно» |
 
@@ -57,4 +57,4 @@ curl -sS -X POST 'https://proverkacheka.com/api/v1/check/get' \
 
 ## Legacy
 
-`BUHGALTER_FNS_SESSION_ID` и цепочка `:9999` / kkt-online — не расширять; после v1.10 оставить максимум как скрытый opt-in или удалить из доки пользователя.
+Цепочка `:9999` / kkt-online больше не используется. Сервер эту переменную окружения не читает; в шаблоне `docker/.env.example` её нет.

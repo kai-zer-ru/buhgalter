@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
-	type EntityKind = 'account' | 'credit' | 'debtor';
+	type EntityKind = 'wallet' | 'credit' | 'debtor';
 
 	let {
 		kind,
@@ -16,8 +16,8 @@
 	} = $props();
 
 	const href = $derived(
-		kind === 'account'
-			? resolve(`/accounts/${id}`)
+		kind === 'wallet'
+			? resolve(`/wallets/${id}`)
 			: kind === 'credit'
 				? resolve(`/credits/${id}`)
 				: resolve(`/debtors/${id}`)

@@ -11,7 +11,7 @@ import (
 
 const completeSetup = `-- name: CompleteSetup :exec
 UPDATE system_settings
-SET is_configured = 1, external_url = ?, updated_at = datetime('now')
+SET is_configured = TRUE, external_url = $1, updated_at = utc_now_text()
 WHERE id = 1
 `
 
@@ -65,7 +65,7 @@ SELECT backup_enabled, backup_time, backup_retention FROM system_settings WHERE 
 `
 
 type GetBackupSettingsRow struct {
-	BackupEnabled   int64   `json:"backup_enabled"`
+	BackupEnabled   bool    `json:"backup_enabled"`
 	BackupTime      *string `json:"backup_time"`
 	BackupRetention int64   `json:"backup_retention"`
 }
@@ -108,9 +108,9 @@ const getIsConfigured = `-- name: GetIsConfigured :one
 SELECT is_configured FROM system_settings WHERE id = 1
 `
 
-func (q *Queries) GetIsConfigured(ctx context.Context) (int64, error) {
+func (q *Queries) GetIsConfigured(ctx context.Context) (bool, error) {
 	row := q.db.QueryRowContext(ctx, getIsConfigured)
-	var is_configured int64
+	var is_configured bool
 	err := row.Scan(&is_configured)
 	return is_configured, err
 }
@@ -150,7 +150,7 @@ func (q *Queries) GetSetupStatus(ctx context.Context) (*string, error) {
 
 const setAppVersionFirst = `-- name: SetAppVersionFirst :exec
 UPDATE system_settings
-SET app_version = ?, previous_app_version = NULL, updated_at = datetime('now')
+SET app_version = $1, previous_app_version = NULL, updated_at = utc_now_text()
 WHERE id = 1
 `
 
@@ -161,7 +161,7 @@ func (q *Queries) SetAppVersionFirst(ctx context.Context, appVersion string) err
 
 const setAppVersionUpgrade = `-- name: SetAppVersionUpgrade :exec
 UPDATE system_settings
-SET previous_app_version = ?, app_version = ?, updated_at = datetime('now')
+SET previous_app_version = $1, app_version = $2, updated_at = utc_now_text()
 WHERE id = 1
 `
 
@@ -177,7 +177,7 @@ func (q *Queries) SetAppVersionUpgrade(ctx context.Context, arg SetAppVersionUpg
 
 const updateAdminSettings = `-- name: UpdateAdminSettings :exec
 UPDATE system_settings
-SET external_url = ?, updated_at = datetime('now')
+SET external_url = $1, updated_at = utc_now_text()
 WHERE id = 1
 `
 
@@ -188,12 +188,12 @@ func (q *Queries) UpdateAdminSettings(ctx context.Context, externalUrl *string) 
 
 const updateBackupSettings = `-- name: UpdateBackupSettings :exec
 UPDATE system_settings
-SET backup_enabled = ?, backup_time = ?, backup_retention = ?, updated_at = datetime('now')
+SET backup_enabled = $1, backup_time = $2, backup_retention = $3, updated_at = utc_now_text()
 WHERE id = 1
 `
 
 type UpdateBackupSettingsParams struct {
-	BackupEnabled   int64   `json:"backup_enabled"`
+	BackupEnabled   bool    `json:"backup_enabled"`
 	BackupTime      *string `json:"backup_time"`
 	BackupRetention int64   `json:"backup_retention"`
 }
@@ -203,18 +203,9 @@ func (q *Queries) UpdateBackupSettings(ctx context.Context, arg UpdateBackupSett
 	return err
 }
 
-const updateDBPath = `-- name: UpdateDBPath :exec
-UPDATE system_settings SET db_path = ? WHERE id = 1
-`
-
-func (q *Queries) UpdateDBPath(ctx context.Context, dbPath string) error {
-	_, err := q.db.ExecContext(ctx, updateDBPath, dbPath)
-	return err
-}
-
 const updateNotificationSecretKey = `-- name: UpdateNotificationSecretKey :exec
 UPDATE system_settings
-SET notification_secret_key = ?, updated_at = datetime('now')
+SET notification_secret_key = $1, updated_at = utc_now_text()
 WHERE id = 1
 `
 
@@ -225,7 +216,7 @@ func (q *Queries) UpdateNotificationSecretKey(ctx context.Context, notificationS
 
 const updateReceiptAPIToken = `-- name: UpdateReceiptAPIToken :exec
 UPDATE system_settings
-SET receipt_api_token_encrypted = ?, updated_at = datetime('now')
+SET receipt_api_token_encrypted = $1, updated_at = utc_now_text()
 WHERE id = 1
 `
 

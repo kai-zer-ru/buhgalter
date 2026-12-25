@@ -7,8 +7,8 @@ import (
 	"time"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/settingscache"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/settings_cache"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 func NotifyAdminsOnUserRegistration(ctx context.Context, db *sql.DB, userID, login, displayName, registeredAt string) error {
@@ -25,7 +25,7 @@ func NotifyAdminsOnUserRegistration(ctx context.Context, db *sql.DB, userID, log
 	if err != nil {
 		return err
 	}
-	externalURL, err := settingscache.ExternalURL(ctx, db)
+	externalURL, err := settings_cache.ExternalURL(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func notifyAdminUserRegistration(ctx context.Context, db *sql.DB, q *sqlcdb.Quer
 	if err != nil {
 		return nil
 	}
-	if settings.TriggerUserRegistration != 1 {
+	if !settings.TriggerUserRegistration {
 		return nil
 	}
 	localeCode, timezone, currencyCode, err := userFormatting(ctx, db, adminID)
@@ -65,11 +65,11 @@ func notifyAdminUserRegistration(ctx context.Context, db *sql.DB, q *sqlcdb.Quer
 	if display == "" {
 		display = login
 	}
-	modURL := moderationURLPlaceholderValue(externalURLValue, localeCode, userID)
+	modURL := ModerationURLPlaceholderValue(externalURLValue, localeCode, userID)
 	data := FormatData{
 		"login":          login,
 		"display_name":   display,
-		"registered_at":  timeutil.FormatDisplayDateTimeShortInTimezone(registeredAt, timezone),
+		"registered_at":  time_util.FormatDisplayDateTimeShortInTimezone(registeredAt, timezone),
 		"moderation_url": modURL,
 		"amount":         FormatAmountDisplay(0, currencyCode),
 	}

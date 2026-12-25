@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { listMerchants } from '$lib/api/client';
 import { user } from '$lib/stores/auth';
-import { resolveAccountId } from './account-resolve';
+import { resolveWalletId } from './wallet-resolve';
 import {
 	allKnownPackages,
 	allKnownSmsSenderEntries,
@@ -12,7 +12,7 @@ import { suggestCategoryForDraft } from './category-suggest';
 import { applyNativeDraftNotifySync, syncDraftNotifyToNative } from './draft-notify';
 import { addInterceptDraft, removeDraftMatchingCancel, updateInterceptDraft } from './drafts';
 import { appendLocalHistoryFromRaw } from './history-local';
-import { matchMerchant } from './merchant-match';
+import { matchMerchant } from './shop-match';
 import { parseBankNotification } from './parsers';
 import {
 	acknowledgeNativePending,
@@ -81,11 +81,11 @@ export async function processPendingBankNotificationsDetailed(): Promise<Process
 		return { added: 0, cancelled: 0 };
 	}
 
-	let merchants: { id: string; name: string; aliases?: string[] }[];
+	let shops: { id: string; name: string; aliases?: string[] }[];
 	try {
-		merchants = await listMerchants();
+		shops = await listMerchants();
 	} catch {
-		merchants = [];
+		shops = [];
 	}
 
 	let added = 0;
@@ -109,7 +109,7 @@ export async function processPendingBankNotificationsDetailed(): Promise<Process
 			ackKeys.push(key);
 			continue;
 		}
-		if (await ingestRawNotification(raw, settings, merchants, u.id)) {
+		if (await ingestRawNotification(raw, settings, shops, u.id)) {
 			added += 1;
 		}
 		ackKeys.push(key);
@@ -124,19 +124,19 @@ export async function processPendingBankNotificationsDetailed(): Promise<Process
 export async function ingestRawNotification(
 	raw: RawBankNotification,
 	settings: ReturnType<typeof loadInterceptSettings>,
-	merchants: { id: string; name: string; aliases?: string[] }[],
+	shops: { id: string; name: string; aliases?: string[] }[],
 	userId: string
 ): Promise<boolean> {
 	const parsed = parseBankNotification(raw);
 	if (!parsed || parsed.kind === 'cancel') return false;
-	const accountId = resolveAccountId(parsed, settings);
-	const merchant = matchMerchant(parsed.merchantText, merchants);
+	const walletId = resolveWalletId(parsed, settings);
+	const shop = matchMerchant(parsed.merchantText, shops);
 	const draft = addInterceptDraft(
 		parsed,
 		{
-			accountId,
-			merchantId: merchant.merchantId,
-			merchantName: merchant.merchantName
+			walletId,
+			shopId: shop.shopId,
+			merchantName: shop.merchantName
 		},
 		userId
 	);
@@ -147,7 +147,7 @@ export async function ingestRawNotification(
 
 async function attachCategorySuggestion(draft: InterceptDraft, userId: string): Promise<void> {
 	const suggest = await suggestCategoryForDraft(
-		draft.merchantId,
+		draft.shopId,
 		draft.merchantName || draft.parsed.merchantText,
 		draftTxType(draft)
 	);

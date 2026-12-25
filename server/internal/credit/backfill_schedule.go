@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type repairCreditRow struct {
@@ -21,7 +21,7 @@ type repairCreditRow struct {
 // RepairShortSchedules appends missing scheduled payments for credits created with the
 // old schedule generator that stopped early when principal was covered.
 func RepairShortSchedules(ctx context.Context, db *sql.DB) error {
-	rows, err := queries(db).ListActiveCreditsForScheduleRepair(ctx)
+	rows, err := Queries(db).ListActiveCreditsForScheduleRepair(ctx)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func RepairShortSchedules(ctx context.Context, db *sql.DB) error {
 			interestRate:       row.InterestRate,
 			paymentInterval:    row.PaymentInterval,
 			monthlyPayment:     row.MonthlyPayment,
-			addedRetroactively: row.AddedRetroactively == 1,
+			addedRetroactively: row.AddedRetroactively,
 			creditKind:         row.CreditKind,
 		})
 	}
@@ -51,7 +51,7 @@ func RepairShortSchedules(ctx context.Context, db *sql.DB) error {
 }
 
 func repairCreditSchedule(ctx context.Context, db *sql.DB, c repairCreditRow) error {
-	payments, err := queries(db).ListCreditPayments(ctx, c.id)
+	payments, err := Queries(db).ListCreditPayments(ctx, c.id)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func repairCreditSchedule(ctx context.Context, db *sql.DB, c repairCreditRow) er
 		return nil
 	}
 
-	issueDate, err := timeutil.ParseUTC(c.issueDate)
+	issueDate, err := time_util.ParseUTC(c.issueDate)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func repairCreditSchedule(ctx context.Context, db *sql.DB, c repairCreditRow) er
 	if err != nil {
 		return err
 	}
-	todayStart, err := timeutil.TodayStartUTC(tz, timeutil.NowUTC())
+	todayStart, err := time_util.TodayStartUTC(tz, time_util.NowUTC())
 	if err != nil {
 		return err
 	}
@@ -90,20 +90,20 @@ func repairCreditSchedule(ctx context.Context, db *sql.DB, c repairCreditRow) er
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	q := queries(tx)
+	q := Queries(tx)
 	var retroPaid int64
 	for _, e := range entries[len(payments):] {
-		payDate, err := timeutil.ParseUTC(e.PaymentDate)
+		payDate, err := time_util.ParseUTC(e.PaymentDate)
 		if err != nil {
 			return err
 		}
 		kind := "scheduled"
-		applied := int64(0)
-		excludeStats := int64(0)
+		applied := false
+		excludeStats := false
 		if c.addedRetroactively && payDate.Before(todayStart) {
 			kind = "retroactive"
-			applied = 1
-			excludeStats = 1
+			applied = true
+			excludeStats = true
 			retroPaid += e.Amount
 		}
 		if err := q.InsertCreditPayment(ctx, sqlcdb.InsertCreditPaymentParams{
@@ -120,7 +120,7 @@ func repairCreditSchedule(ctx context.Context, db *sql.DB, c repairCreditRow) er
 		if err != nil {
 			return err
 		}
-		newPaid := capPaidToPrincipal(c.principal, creditRow.PaidAmount+retroPaid)
+		newPaid := CapPaidToPrincipal(c.principal, creditRow.PaidAmount+retroPaid)
 		if newPaid != creditRow.PaidAmount {
 			if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 				PaidAmount: newPaid, UpdatedAt: nowStr, ID: c.id, UserID: c.userID,

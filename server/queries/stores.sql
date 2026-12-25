@@ -1,22 +1,22 @@
 -- name: ListStoresByUser :many
 SELECT id, user_id, name, created_at
 FROM stores
-WHERE user_id IN (sqlc.slice('owner_ids'))
-ORDER BY name COLLATE NOCASE ASC;
+WHERE user_id = ANY(sqlc.arg('owner_ids')::text[])
+ORDER BY lower(name) ASC;
 
 -- name: GetStoreByNormalizedName :one
 SELECT id, user_id, name, name_normalized, created_at
 FROM stores
-WHERE user_id = ? AND name_normalized = ?;
+WHERE user_id = $1 AND name_normalized = $2;
 
 -- name: InsertStore :exec
 INSERT INTO stores (id, user_id, name, name_normalized, created_at)
-VALUES (?, ?, ?, ?, ?);
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: GetStoreUserID :one
-SELECT user_id FROM stores WHERE id = ?;
+SELECT user_id FROM stores WHERE id = $1;
 
 -- name: GetStoreByID :one
 SELECT id, user_id, name, name_normalized, created_at
 FROM stores
-WHERE id = sqlc.arg('id') AND user_id IN (sqlc.slice('owner_ids'));
+WHERE id = sqlc.arg('id') AND user_id = ANY(sqlc.arg('owner_ids')::text[]);

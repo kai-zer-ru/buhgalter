@@ -10,26 +10,18 @@ import (
 
 const emptyKeyboardJSON = `{"rows":[]}`
 
-// InlineKeyboard is the stored/API shape for TG and MAX keyboards.
-// Example: {"rows":[[{"type":"url","text":"Открыть","url":"{debt_url}"}]]}
-// Placement is template-only: tokens "g:<id>" and "l:<id>". Absent → global rows, then local rows.
 type InlineKeyboard struct {
 	Rows      [][]KeyboardButton `json:"rows"`
 	Placement [][]string         `json:"placement,omitempty"`
 }
 
-// KeyboardButton is a provider-agnostic button. Exactly one action type is set
-// via Type; provider-specific fields are filled accordingly.
-// ID is stored so a template can refer to a global button. Provider payloads omit it.
 type KeyboardButton struct {
 	ID   string `json:"id,omitempty"`
 	Type string `json:"type"`
 	Text string `json:"text"`
 
-	// Shared / Telegram URL-like
 	URL string `json:"url,omitempty"`
 
-	// Telegram
 	CallbackData                 string                       `json:"callback_data,omitempty"`
 	WebApp                       *WebAppInfo                  `json:"web_app,omitempty"`
 	LoginURL                     *LoginURL                    `json:"login_url,omitempty"`
@@ -40,7 +32,6 @@ type KeyboardButton struct {
 	Pay                          bool                         `json:"pay,omitempty"`
 	CopyText                     *CopyTextButton              `json:"copy_text,omitempty"`
 
-	// MAX: callback / clipboard / message payload; open_app may use URL
 	Payload string `json:"payload,omitempty"`
 }
 
@@ -111,7 +102,6 @@ func (kb *InlineKeyboard) IsEmpty() bool {
 	return true
 }
 
-// EnsureButtonIDs assigns a stable id to every button that does not have one.
 func EnsureButtonIDs(kb *InlineKeyboard) {
 	if kb == nil {
 		return
@@ -136,7 +126,6 @@ func (kb *InlineKeyboard) ButtonCount() int {
 	return n
 }
 
-// ToTelegramReplyMarkup builds Bot API reply_markup.inline_keyboard (no type field).
 func (kb *InlineKeyboard) ToTelegramReplyMarkup() map[string]any {
 	if kb == nil || kb.IsEmpty() {
 		return nil
@@ -215,7 +204,6 @@ func telegramButtonPayload(btn KeyboardButton) map[string]any {
 	return m
 }
 
-// ToMaxInlineKeyboardAttachment builds MAX attachments[] entry.
 func (kb *InlineKeyboard) ToMaxInlineKeyboardAttachment() map[string]any {
 	if kb == nil || kb.IsEmpty() {
 		return nil

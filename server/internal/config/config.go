@@ -9,6 +9,7 @@ import (
 
 type Config struct {
 	Addr          string
+	DatabaseURL   string
 	DBPath        string
 	DataDir       string
 	LogDir        string
@@ -26,14 +27,17 @@ type Config struct {
 	MDNSName      string
 }
 
-func Load(version, installMethod, buildCommit, buildTime string) Config {
+func Load(version, installMethod, buildCommit, buildTime string) (Config, error) {
 	envFile := ResolveEnvFilePath()
-	_ = LoadDotEnv(envFile)
-
+	err := LoadDotEnv(envFile)
+	if err != nil {
+		return Config{}, err
+	}
 	dataDir := envOr("BUHGALTER_DATA_DIR", "./data")
 
 	cfg := Config{
 		Addr:          envOr("BUHGALTER_ADDR", ":8765"),
+		DatabaseURL:   strings.TrimSpace(os.Getenv("BUHGALTER_DATABASE_URL")),
 		DBPath:        envOr("BUHGALTER_DB_PATH", "./data/buhgalter.db"),
 		DataDir:       dataDir,
 		LogDir:        envOr("BUHGALTER_LOG_DIR", "./logs"),
@@ -58,7 +62,7 @@ func Load(version, installMethod, buildCommit, buildTime string) Config {
 		}
 	}
 	cfg.AllowedHosts = ParseHostList(os.Getenv(allowedHostsEnvKey))
-	return cfg
+	return cfg, nil
 }
 
 func envOr(key, fallback string) string {

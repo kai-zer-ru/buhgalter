@@ -17,7 +17,7 @@ type PersonRef struct {
 }
 
 var ErrScopeMismatch = errors.New("scope mismatch")
-var ErrTransferForeign = errors.New("transfer foreign account")
+var ErrTransferForeign = errors.New("transfer foreign wallet")
 
 func withRowMeta(t Transaction, ownerUserID string, createdByID *string, createdByName string) Transaction {
 	t.OwnerUserID = ownerUserID
@@ -39,16 +39,16 @@ func viewerFrom(actorID string, ownerIDs []string) auth.Scope {
 }
 
 func decorateVisible(ctx context.Context, db sqlcdb.DBTX, actorID string, ownerIDs []string, t *Transaction) {
-	t.Scope = scope.AccountScope(viewerFrom(actorID, ownerIDs), t.OwnerUserID)
-	maskTransferAccount(ctx, db, ownerIDs, t)
+	t.Scope = scope.WalletScope(viewerFrom(actorID, ownerIDs), t.OwnerUserID)
+	maskTransferWallet(ctx, db, ownerIDs, t)
 }
 
-func maskTransferAccount(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, t *Transaction) {
-	if t.TransferAccountID == nil || *t.TransferAccountID == "" {
+func maskTransferWallet(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, t *Transaction) {
+	if t.TransferWalletID == nil || *t.TransferWalletID == "" {
 		return
 	}
-	otherID := *t.TransferAccountID
-	_, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: otherID, OwnerIds: ownerIDs})
+	otherID := *t.TransferWalletID
+	_, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: otherID, OwnerIds: ownerIDs})
 	if err == nil {
 		return
 	}
@@ -56,15 +56,15 @@ func maskTransferAccount(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string,
 		return
 	}
 	label := "Личный счёт"
-	row, err := queries(db).GetAccountOwnerDisplay(ctx, otherID)
+	row, err := queries(db).GetWalletOwnerDisplay(ctx, otherID)
 	if err == nil && row.DisplayName != "" {
 		label = fmt.Sprintf("Личный счёт %s", row.DisplayName)
 	}
-	t.TransferAccountID = nil
-	t.TransferAccountName = ""
-	t.TransferAccountStatus = ""
-	t.TransferAccountMasked = true
-	t.TransferAccountLabel = label
+	t.TransferWalletID = nil
+	t.TransferWalletName = ""
+	t.TransferWalletStatus = ""
+	t.TransferWalletMasked = true
+	t.TransferWalletLabel = label
 }
 
 func assertCatalogOwner(ctx context.Context, db sqlcdb.DBTX, principalID, categoryID string) error {
@@ -124,7 +124,7 @@ func assertStoreOwner(ctx context.Context, db sqlcdb.DBTX, principalID, storeID 
 	}
 	uid, err := queries(db).GetStoreUserID(ctx, storeID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
@@ -152,9 +152,9 @@ func assertSubcategoryOwner(ctx context.Context, db sqlcdb.DBTX, principalID, su
 	return nil
 }
 
-func requireVisibleAccounts(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, accountIDs ...string) error {
-	for _, id := range uniqueAccountIDs(accountIDs...) {
-		_, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: id, OwnerIds: ownerIDs})
+func requireVisibleWallets(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, walletIDs ...string) error {
+	for _, id := range uniqueWalletIDs(walletIDs...) {
+		_, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: id, OwnerIds: ownerIDs})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrTransferForeign
 		}

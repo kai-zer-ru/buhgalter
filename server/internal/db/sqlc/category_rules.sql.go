@@ -7,11 +7,12 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const countCategoryRulesByUser = `-- name: CountCategoryRulesByUser :one
-SELECT COUNT(*) FROM category_rules WHERE user_id = ?
+SELECT COUNT(*) FROM category_rules WHERE user_id = $1
 `
 
 func (q *Queries) CountCategoryRulesByUser(ctx context.Context, userID string) (int64, error) {
@@ -23,7 +24,7 @@ func (q *Queries) CountCategoryRulesByUser(ctx context.Context, userID string) (
 
 const deleteCategoryRule = `-- name: DeleteCategoryRule :execrows
 DELETE FROM category_rules
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteCategoryRuleParams struct {
@@ -42,10 +43,10 @@ func (q *Queries) DeleteCategoryRule(ctx context.Context, arg DeleteCategoryRule
 const getCategoryRuleByID = `-- name: GetCategoryRuleByID :one
 SELECT
     id, user_id, kind, pattern,
-    category_id, subcategory_id, default_account_id,
+    category_id, subcategory_id, default_wallet_id,
     priority, created_at, updated_at
 FROM category_rules
-WHERE id = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id = $1 AND user_id = ANY($2::text[])
 `
 
 type GetCategoryRuleByIDParams struct {
@@ -54,18 +55,7 @@ type GetCategoryRuleByIDParams struct {
 }
 
 func (q *Queries) GetCategoryRuleByID(ctx context.Context, arg GetCategoryRuleByIDParams) (CategoryRule, error) {
-	query := getCategoryRuleByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getCategoryRuleByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i CategoryRule
 	err := row.Scan(
 		&i.ID,
@@ -74,7 +64,7 @@ func (q *Queries) GetCategoryRuleByID(ctx context.Context, arg GetCategoryRuleBy
 		&i.Pattern,
 		&i.CategoryID,
 		&i.SubcategoryID,
-		&i.DefaultAccountID,
+		&i.DefaultWalletID,
 		&i.Priority,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -85,26 +75,26 @@ func (q *Queries) GetCategoryRuleByID(ctx context.Context, arg GetCategoryRuleBy
 const insertCategoryRule = `-- name: InsertCategoryRule :exec
 INSERT INTO category_rules (
     id, user_id, kind, pattern,
-    category_id, subcategory_id, default_account_id,
+    category_id, subcategory_id, default_wallet_id,
     priority, created_at, updated_at
 ) VALUES (
-    ?, ?, ?, ?,
-    ?, ?, ?,
-    ?, ?, ?
+    $1, $2, $3, $4,
+    $5, $6, $7,
+    $8, $9, $10
 )
 `
 
 type InsertCategoryRuleParams struct {
-	ID               string  `json:"id"`
-	UserID           string  `json:"user_id"`
-	Kind             string  `json:"kind"`
-	Pattern          *string `json:"pattern"`
-	CategoryID       string  `json:"category_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	DefaultAccountID *string `json:"default_account_id"`
-	Priority         int64   `json:"priority"`
-	CreatedAt        string  `json:"created_at"`
-	UpdatedAt        string  `json:"updated_at"`
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
+	Kind            string  `json:"kind"`
+	Pattern         *string `json:"pattern"`
+	CategoryID      string  `json:"category_id"`
+	SubcategoryID   *string `json:"subcategory_id"`
+	DefaultWalletID *string `json:"default_wallet_id"`
+	Priority        int64   `json:"priority"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) InsertCategoryRule(ctx context.Context, arg InsertCategoryRuleParams) error {
@@ -115,7 +105,7 @@ func (q *Queries) InsertCategoryRule(ctx context.Context, arg InsertCategoryRule
 		arg.Pattern,
 		arg.CategoryID,
 		arg.SubcategoryID,
-		arg.DefaultAccountID,
+		arg.DefaultWalletID,
 		arg.Priority,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -126,25 +116,15 @@ func (q *Queries) InsertCategoryRule(ctx context.Context, arg InsertCategoryRule
 const listCategoryRulesByUser = `-- name: ListCategoryRulesByUser :many
 SELECT
     id, user_id, kind, pattern,
-    category_id, subcategory_id, default_account_id,
+    category_id, subcategory_id, default_wallet_id,
     priority, created_at, updated_at
 FROM category_rules
-WHERE user_id IN (/*SLICE:owner_ids*/?)
+WHERE user_id = ANY($1::text[])
 ORDER BY priority ASC, id ASC
 `
 
 func (q *Queries) ListCategoryRulesByUser(ctx context.Context, ownerIds []string) ([]CategoryRule, error) {
-	query := listCategoryRulesByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listCategoryRulesByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +139,7 @@ func (q *Queries) ListCategoryRulesByUser(ctx context.Context, ownerIds []string
 			&i.Pattern,
 			&i.CategoryID,
 			&i.SubcategoryID,
-			&i.DefaultAccountID,
+			&i.DefaultWalletID,
 			&i.Priority,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -180,10 +160,10 @@ func (q *Queries) ListCategoryRulesByUser(ctx context.Context, ownerIds []string
 const listCategoryRulesByUserAndKind = `-- name: ListCategoryRulesByUserAndKind :many
 SELECT
     id, user_id, kind, pattern,
-    category_id, subcategory_id, default_account_id,
+    category_id, subcategory_id, default_wallet_id,
     priority, created_at, updated_at
 FROM category_rules
-WHERE kind = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE kind = $1 AND user_id = ANY($2::text[])
 ORDER BY priority ASC, id ASC
 `
 
@@ -193,18 +173,7 @@ type ListCategoryRulesByUserAndKindParams struct {
 }
 
 func (q *Queries) ListCategoryRulesByUserAndKind(ctx context.Context, arg ListCategoryRulesByUserAndKindParams) ([]CategoryRule, error) {
-	query := listCategoryRulesByUserAndKind
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Kind)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listCategoryRulesByUserAndKind, arg.Kind, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +188,7 @@ func (q *Queries) ListCategoryRulesByUserAndKind(ctx context.Context, arg ListCa
 			&i.Pattern,
 			&i.CategoryID,
 			&i.SubcategoryID,
-			&i.DefaultAccountID,
+			&i.DefaultWalletID,
 			&i.Priority,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -240,7 +209,7 @@ func (q *Queries) ListCategoryRulesByUserAndKind(ctx context.Context, arg ListCa
 const maxCategoryRulePriority = `-- name: MaxCategoryRulePriority :one
 SELECT COALESCE(MAX(priority), 0)
 FROM category_rules
-WHERE user_id = ?
+WHERE user_id = $1
 `
 
 func (q *Queries) MaxCategoryRulePriority(ctx context.Context, userID string) (interface{}, error) {
@@ -252,24 +221,24 @@ func (q *Queries) MaxCategoryRulePriority(ctx context.Context, userID string) (i
 
 const updateCategoryRule = `-- name: UpdateCategoryRule :execrows
 UPDATE category_rules
-SET kind = ?,
-    pattern = ?,
-    category_id = ?,
-    subcategory_id = ?,
-    default_account_id = ?,
-    updated_at = ?
-WHERE id = ? AND user_id = ?
+SET kind = $1,
+    pattern = $2,
+    category_id = $3,
+    subcategory_id = $4,
+    default_wallet_id = $5,
+    updated_at = $6
+WHERE id = $7 AND user_id = $8
 `
 
 type UpdateCategoryRuleParams struct {
-	Kind             string  `json:"kind"`
-	Pattern          *string `json:"pattern"`
-	CategoryID       string  `json:"category_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	DefaultAccountID *string `json:"default_account_id"`
-	UpdatedAt        string  `json:"updated_at"`
-	ID               string  `json:"id"`
-	UserID           string  `json:"user_id"`
+	Kind            string  `json:"kind"`
+	Pattern         *string `json:"pattern"`
+	CategoryID      string  `json:"category_id"`
+	SubcategoryID   *string `json:"subcategory_id"`
+	DefaultWalletID *string `json:"default_wallet_id"`
+	UpdatedAt       string  `json:"updated_at"`
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
 }
 
 func (q *Queries) UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRuleParams) (int64, error) {
@@ -278,7 +247,7 @@ func (q *Queries) UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRule
 		arg.Pattern,
 		arg.CategoryID,
 		arg.SubcategoryID,
-		arg.DefaultAccountID,
+		arg.DefaultWalletID,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.UserID,
@@ -291,8 +260,8 @@ func (q *Queries) UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRule
 
 const updateCategoryRulePriority = `-- name: UpdateCategoryRulePriority :exec
 UPDATE category_rules
-SET priority = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET priority = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type UpdateCategoryRulePriorityParams struct {

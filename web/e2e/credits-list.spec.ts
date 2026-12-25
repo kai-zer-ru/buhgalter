@@ -1,18 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 
 test('credits list: clicking a row (not the name link) opens the credit', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const name = `E2E Row Click ${Date.now()}`;
-	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/credits', {
+	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/credits', {
 		name,
 		principal_amount: '3000.00',
 		issue_date: formatUTCDateTime(new Date(Date.now() - 24 * 60 * 60 * 1000)),
 		term_months: 3,
 		interest_rate: 0,
 		payment_interval: 'month',
-		debit_account_id: account.id,
+		debit_wallet_id: wallet.id,
 		added_retroactively: false,
 		create_transactions: true
 	});

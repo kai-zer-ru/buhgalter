@@ -7,17 +7,18 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const listUserChangeEventsAfter = `-- name: ListUserChangeEventsAfter :many
 SELECT id, user_id, entity_type, entity_id, action, occurred_at
 FROM user_change_events
-WHERE id > ?1
-  AND (?2 = '' OR occurred_at >= ?2)
-  AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id > $1
+  AND ($2 = '' OR occurred_at >= $2)
+  AND user_id = ANY($3::text[])
 ORDER BY id ASC
-LIMIT ?4
+LIMIT $4
 `
 
 type ListUserChangeEventsAfterParams struct {
@@ -28,20 +29,12 @@ type ListUserChangeEventsAfterParams struct {
 }
 
 func (q *Queries) ListUserChangeEventsAfter(ctx context.Context, arg ListUserChangeEventsAfterParams) ([]UserChangeEvent, error) {
-	query := listUserChangeEventsAfter
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.AfterID)
-	queryParams = append(queryParams, arg.Since)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Limit)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listUserChangeEventsAfter,
+		arg.AfterID,
+		arg.Since,
+		pq.Array(arg.OwnerIds),
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -71,24 +64,14 @@ func (q *Queries) ListUserChangeEventsAfter(ctx context.Context, arg ListUserCha
 }
 
 const maxUserChangeEventID = `-- name: MaxUserChangeEventID :one
-SELECT IFNULL(MAX(id), 0)
+SELECT COALESCE(MAX(id), 0)
 FROM user_change_events
-WHERE user_id IN (/*SLICE:owner_ids*/?)
+WHERE user_id = ANY($1::text[])
 `
 
 func (q *Queries) MaxUserChangeEventID(ctx context.Context, ownerIds []string) (interface{}, error) {
-	query := maxUserChangeEventID
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
-	var ifnull interface{}
-	err := row.Scan(&ifnull)
-	return ifnull, err
+	row := q.db.QueryRowContext(ctx, maxUserChangeEventID, pq.Array(ownerIds))
+	var coalesce interface{}
+	err := row.Scan(&coalesce)
+	return coalesce, err
 }

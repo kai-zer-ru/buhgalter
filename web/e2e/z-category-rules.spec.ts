@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 
 test('category rules page loads and can open create dialog', async ({ page }) => {
 	await page.goto('/category-rules');
@@ -12,18 +12,18 @@ test('category rules page loads and can open create dialog', async ({ page }) =>
 });
 
 test('category rule via API appears in list', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const cats = await apiJSON<{ id: string }[]>(
 		page,
 		'GET',
-		'/api/v1/categories?type=expense&scope=personal'
+		'/api/v2/categories?type=expense&scope=personal'
 	);
-	await apiJSON(page, 'POST', '/api/v1/category-rules', {
-		kind: 'category_account',
+	await apiJSON(page, 'POST', '/api/v2/category-rules', {
+		kind: 'category_wallet',
 		category_id: cats[0].id,
-		default_account_id: account.id
+		default_wallet_id: wallet.id
 	});
 	await page.goto('/category-rules');
 	await waitAppReady(page);
-	await expect(page.getByText(/категория → счёт|category → account/i).first()).toBeVisible();
+	await expect(page.getByText(/категория → счёт|category → wallet/i).first()).toBeVisible();
 });

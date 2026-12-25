@@ -19,11 +19,11 @@ function isPublicAppPath(pathname: string): boolean {
 }
 
 async function ackPendingPasswordResetRequests(page: Page) {
-	const res = await page.request.get('/api/v1/admin/password-reset-requests');
+	const res = await page.request.get('/api/v2/admin/password-reset-requests');
 	if (!res.ok()) return;
 	const pending = (await res.json()) as { id: string }[];
 	for (const req of pending) {
-		await page.request.post(`/api/v1/admin/password-reset-requests/${req.id}/ack`);
+		await page.request.post(`/api/v2/admin/password-reset-requests/${req.id}/ack`);
 	}
 }
 
@@ -52,12 +52,12 @@ export async function waitAppReady(page: Page) {
 
 /** First-run admin via API — avoids UI/i18n races on /setup (flake → login 401). */
 export async function completeSetupIfNeeded(page: Page) {
-	const statusRes = await page.request.get('/api/v1/setup/status');
+	const statusRes = await page.request.get('/api/v2/setup/status');
 	expect(statusRes.ok(), `setup status failed: ${statusRes.status()}`).toBeTruthy();
 	const status = (await statusRes.json()) as { configured?: boolean };
 	if (status.configured) return;
 
-	const res = await page.request.post('/api/v1/setup', {
+	const res = await page.request.post('/api/v2/setup', {
 		data: {
 			admin_login: ADMIN.login,
 			admin_display_name: ADMIN.displayName,
@@ -93,7 +93,7 @@ export async function loginViaAPI(page: Page): Promise<void> {
 	let lastStatus = 0;
 	let lastBody = '';
 	for (let attempt = 0; attempt < 5; attempt++) {
-		const res = await page.request.post('/api/v1/auth/login', {
+		const res = await page.request.post('/api/v2/auth/login', {
 			data: { login: ADMIN.login, password: ADMIN.password }
 		});
 		lastStatus = res.status();
@@ -114,7 +114,7 @@ export async function loginViaAPI(page: Page): Promise<void> {
 type MeResponse = { login: string; is_admin: boolean };
 
 async function currentSession(page: Page): Promise<MeResponse | null> {
-	const me = await page.request.get('/api/v1/auth/me');
+	const me = await page.request.get('/api/v2/auth/me');
 	if (!me.ok()) return null;
 	return (await me.json()) as MeResponse;
 }
@@ -127,9 +127,9 @@ function isAdminSession(user: MeResponse | null): boolean {
 export async function restoreAdminSession(page: Page) {
 	if (isAdminSession(await currentSession(page))) return;
 
-	await page.request.post('/api/v1/auth/logout').catch(() => {});
+	await page.request.post('/api/v2/auth/logout').catch(() => {});
 
-	const res = await page.request.post('/api/v1/auth/login', {
+	const res = await page.request.post('/api/v2/auth/login', {
 		data: { login: ADMIN.login, password: ADMIN.password }
 	});
 	if (res.ok() && isAdminSession(await currentSession(page))) return;
@@ -163,12 +163,12 @@ export async function restoreAdminSession(page: Page) {
 
 export async function deleteAdminUserByLogin(page: Page, login: string) {
 	await restoreAdminSession(page);
-	const usersRes = await page.request.get('/api/v1/admin/users');
+	const usersRes = await page.request.get('/api/v2/admin/users');
 	if (!usersRes.ok()) return;
 	const users = (await usersRes.json()) as { id: string; login: string }[];
 	const target = users.find((u) => u.login === login);
 	if (!target) return;
-	await page.request.delete(`/api/v1/admin/users/${target.id}`);
+	await page.request.delete(`/api/v2/admin/users/${target.id}`);
 }
 
 export function formatUTCDateTime(date: Date): string {

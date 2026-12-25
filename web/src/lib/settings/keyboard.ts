@@ -347,10 +347,10 @@ const PRESET_BUDGET: KeyboardLinkPreset = {
 	labelKey: 'settings.notifications.keyboard.preset.open_budget_label',
 	url: '{budget_url}'
 };
-const PRESET_ACCOUNT: KeyboardLinkPreset = {
-	chipKey: 'settings.notifications.keyboard.preset.open_account',
-	labelKey: 'settings.notifications.keyboard.preset.open_account_label',
-	url: '{account_url}'
+const PRESET_WALLET: KeyboardLinkPreset = {
+	chipKey: 'settings.notifications.keyboard.preset.open_wallet',
+	labelKey: 'settings.notifications.keyboard.preset.open_wallet_label',
+	url: '{wallet_url}'
 };
 const PRESET_RESET: KeyboardLinkPreset = {
 	chipKey: 'settings.notifications.keyboard.preset.reset_password',
@@ -386,7 +386,11 @@ export function linkPresetsForTrigger(
 			return [PRESET_BUDGET];
 		case 'auto_topup_disabled':
 		case 'balance_shortfall':
-			return [PRESET_ACCOUNT];
+		case 'savings_goal_near':
+		case 'savings_goal_reached':
+		case 'savings_deadline_soon':
+		case 'savings_deadline_passed':
+			return [PRESET_WALLET];
 		case 'password_reset':
 			return [PRESET_RESET];
 		case 'user_registration':

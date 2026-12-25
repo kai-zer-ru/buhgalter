@@ -196,7 +196,7 @@ html[data-ui-style='material'] .modal-panel {
 		border-color: var(--border);
 	}
 
-	/* Catalog lists (/categories, /merchants, /tags): `.card p-0` with rows split by a hairline. */
+	/* Catalog lists (/categories, /shops, /tags): `.card p-0` with rows split by a hairline. */
 	.list-divided > * + * {
 		border-top: 1px solid var(--border);
 	}
@@ -574,24 +574,24 @@ html[data-ui-style='material'] .modal-panel {
 		transform: rotate(180deg);
 	}
 
-	.account-group-panel > summary {
+	.wallet-group-panel > summary {
 		@apply cursor-pointer list-none select-none;
 	}
 
-	.account-group-summary {
+	.wallet-group-summary {
 		@apply flex items-center justify-between gap-2;
 	}
 
-	.account-group-chevron {
+	.wallet-group-chevron {
 		@apply h-5 w-5 shrink-0 transition-transform duration-150;
 		color: var(--text-muted);
 	}
 
-	.account-group-panel[open] > .account-group-summary .account-group-chevron {
+	.wallet-group-panel[open] > .wallet-group-summary .wallet-group-chevron {
 		transform: rotate(180deg);
 	}
 
-	.account-group-panel > summary::-webkit-details-marker {
+	.wallet-group-panel > summary::-webkit-details-marker {
 		display: none;
 	}
 

@@ -3,7 +3,7 @@ import { apiJSON } from './auth';
 
 type InboxTx = {
 	id: string;
-	account_id: string;
+	wallet_id: string;
 	type: 'income' | 'expense';
 	amount_display: string;
 	transaction_date: string;
@@ -19,7 +19,7 @@ export async function clearInboxQueue(page: Page): Promise<void> {
 		const { data } = await apiJSON<{ data: InboxTx[] }>(
 			page,
 			'GET',
-			'/api/v1/transactions/inbox?limit=50'
+			'/api/v2/transactions/inbox?limit=50'
 		);
 		if (data.length === 0) return;
 
@@ -28,7 +28,7 @@ export async function clearInboxQueue(page: Page): Promise<void> {
 				const cats = await apiJSON<{ id: string }[]>(
 					page,
 					'GET',
-					'/api/v1/categories?type=expense&scope=personal'
+					'/api/v2/categories?type=expense&scope=personal'
 				);
 				expenseCategoryId = cats[0]?.id;
 			}
@@ -36,7 +36,7 @@ export async function clearInboxQueue(page: Page): Promise<void> {
 				const cats = await apiJSON<{ id: string }[]>(
 					page,
 					'GET',
-					'/api/v1/categories?type=income&scope=personal'
+					'/api/v2/categories?type=income&scope=personal'
 				);
 				incomeCategoryId = cats[0]?.id;
 			}
@@ -44,8 +44,8 @@ export async function clearInboxQueue(page: Page): Promise<void> {
 			if (!categoryId) {
 				throw new Error(`no ${tx.type} category for inbox cleanup`);
 			}
-			await apiJSON(page, 'PUT', `/api/v1/transactions/${tx.id}`, {
-				account_id: tx.account_id,
+			await apiJSON(page, 'PUT', `/api/v2/transactions/${tx.id}`, {
+				wallet_id: tx.wallet_id,
 				type: tx.type,
 				amount: tx.amount_display,
 				transaction_date: tx.transaction_date,

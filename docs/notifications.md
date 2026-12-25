@@ -2,7 +2,7 @@
 
 Self-hosted напоминания в Telegram и MAX: настройки пользователя, расписание, шаблоны сообщений и worker на сервере.
 
-API: `GET` / `PUT` `/api/v1/user/notifications`, preview и reset шаблонов — [openapi.yaml](api/openapi.yaml).
+API: `GET` / `PUT` `/api/v2/user/notifications`, preview и reset шаблонов — [openapi.yaml](api/openapi.yaml).
 
 ---
 
@@ -30,7 +30,7 @@ API: `GET` / `PUT` `/api/v1/user/notifications`, preview и reset шаблоно
 
 - Global: `keyboard_telegram` / `keyboard_max` в `notification_settings` (JSON `{"rows":[[{button}]]}`, default пустой).
 - Per-template: те же поля у `notification_templates`.
-- `GET` / `PUT` `/api/v1/user/notifications`; preview возвращает resolved text **и** resolved keyboards (tg/max). Сброс шаблона сбрасывает и его keyboard; global не трогает.
+- `GET` / `PUT` `/api/v2/user/notifications`; preview возвращает resolved text **и** resolved keyboards (tg/max). Сброс шаблона сбрасывает и его keyboard; global не трогает.
 
 ### Сборка при отправке
 
@@ -60,6 +60,7 @@ Webhook, обработка callback и CAP-6 (`internal_url`) — **вне scop
 | Плановые | `trigger_planned` | `planned_operation` |
 | Отрицательный баланс | `trigger_negative_balance` | `balance_shortfall` (+ проверка баланса в worker) |
 | Бюджет | `trigger_budget` | `budget_threshold` |
+| Накопления | `trigger_savings` | `savings_goal_near`, `savings_goal_reached`, `savings_deadline_soon`, `savings_deadline_passed` |
 | Автопополнение отключено | `trigger_auto_topup_disabled` | `auto_topup_disabled` |
 | Восстановление пароля | `trigger_password_reset` | `password_reset` (только админ) |
 | Регистрация пользователя | `trigger_user_registration` | `user_registration` (только админ, если регистрация включена) |
@@ -80,6 +81,7 @@ Webhook, обработка callback и CAP-6 (`internal_url`) — **вне scop
 | Мне должны: лимит | `owed_debt_overdue_days_limit` (0–365) | Долги |
 | Кредиты: заранее | `credit_days_before` (0–30) | Кредиты |
 | Подписки: заранее | `subscription_days_before` (0–30) | Подписки |
+| Накопления: заранее | `savings_deadline_days_before` (0–30) | Накопления |
 
 Под таблицей — **Расписание**: `notification_time_local` (локальное время `HH:MM`, timezone пользователя). Редактируется, если включён хотя бы один из toggles **Долги**, **Кредиты** или **Плановые**.
 
@@ -113,13 +115,13 @@ Webhook, обработка callback и CAP-6 (`internal_url`) — **вне scop
 
 При включённом **«Отрицательный баланс»** worker дописывает шаблон `balance_shortfall` к исходящим напоминаниям (кредит, плановый расход/перевод, долг «я должен»), если `current_balance` меньше суммы операции.
 
-Плейсхолдеры: `{amount}` — недостающая сумма (`max(0, сумма − current_balance)`, копейки) **в валюте счёта**; `{account_url}` → `/accounts/{id}` счёта с недостачей. Событие одного счёта (баланс, автопополнение, кредит, подписка, плановая) форматирует сумму валютой этого счёта; бюджет — `budgets.currency`. Шаблоны не меняются, меняются значения плейсхолдеров.
+Плейсхолдеры: `{amount}` — недостающая сумма (`max(0, сумма − current_balance)`, копейки) **в валюте счёта**; `{wallet_url}` → `/wallets/{id}` счёта с недостачей. Событие одного счёта (баланс, автопополнение, кредит, подписка, плановая) форматирует сумму валютой этого счёта; бюджет — `budgets.currency`. Шаблоны не меняются, меняются значения плейсхолдеров.
 
 ---
 
 ## Бюджет
 
-При включённом **«Бюджет»** worker и hook после расходной операции отправляют `budget_threshold`, когда фактические расходы по лимиту достигают `alert_at_percent` или 100%. Дедупликация — `budget_alert_sent`. Подробнее — [budget.md](budget.md).
+При включённом **«Бюджет»** worker и hook после расходной операции отправляют `budget_threshold`, когда фактические расходы по лимиту достигают `alert_at_percent` или 100%. Дедупликация — `budget_alerts`. Подробнее — [budget.md](budget.md).
 
 Плейсхолдеры: `{name}`, `{spent}`, `{planned}`, `{percent}`, `{budget_url}` → `/budget`.
 
@@ -138,11 +140,12 @@ Webhook, обработка callback и CAP-6 (`internal_url`) — **вне scop
 | `password_reset` | `{reset_url}` | `/admin/users?reset={user_id}` |
 | `user_registration` | `{moderation_url}` | `/admin/users?moderate={user_id}` |
 | `budget_threshold` | `{budget_url}` | `/budget` |
-| `balance_shortfall` | `{account_url}` | `/accounts/{id}` |
-| `auto_topup_disabled` | `{account_url}` | `/accounts/{id}` |
+| `balance_shortfall` | `{wallet_url}` | `/wallets/{id}` |
+| `auto_topup_disabled` | `{wallet_url}` | `/wallets/{id}` |
+| `savings_goal_near`, `savings_goal_reached`, `savings_deadline_soon`, `savings_deadline_passed` | `{wallet_url}` | `/wallets/{id}` |
 | `subscription_charge` | `{subscription_url}` | `/subscriptions/{id}` |
 
-Шаблон `balance_shortfall` — суффикс к основному сообщению; ссылка на счёт — `{account_url}`.
+Шаблон `balance_shortfall` — суффикс к основному сообщению; ссылка на счёт — `{wallet_url}`.
 
 ### Долги: направление и срок
 
@@ -172,7 +175,7 @@ Webhook, обработка callback и CAP-6 (`internal_url`) — **вне scop
 | Gating шаблонов | `TemplateSettingEnabled` |
 | Gating периодов | `PolicySettingEnabled` |
 | Суффикс баланса | [`balance.go`](../server/internal/notify/balance.go) |
-| Пороги бюджета | [`budgetnotify/check.go`](../server/internal/budgetnotify/check.go) |
+| Пороги бюджета | [`budget_notify/check.go`](../server/internal/budget_notify/check.go) |
 | URL в шаблонах | [`urls.go`](../server/internal/notify/urls.go) |
 
 Dedup: `notification_log` с тем же user/trigger/channel/entity/`dedup_date` и **`status = sent`**. Строка `error` повтор не блокирует (worker после рестарта, `Deliver`, сброс пароля, регистрация). Слот воркера на календарный день в памяти процесса — отдельно: до рестарта очередь в `notification_time_local` не крутится повторно. `trigger_type` — основной триггер (не `balance_shortfall`).

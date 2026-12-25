@@ -27,7 +27,7 @@ public class WidgetRefreshWorkerTest {
         JSONObject dashboard = new JSONObject();
         dashboard.put("total_balance", 1000);
         dashboard.put("total_forecast", 1000);
-        dashboard.put("accounts", new JSONArray());
+        dashboard.put("wallets", new JSONArray());
 
         JSONObject budget = new JSONObject();
         budget.put("items", new JSONArray());
@@ -39,7 +39,7 @@ public class WidgetRefreshWorkerTest {
         c.put("status", "active");
         c.put("next_payment_date", "2026-09-01");
         c.put("next_payment_amount", 25000);
-        c.put("debit_account_name", "Main");
+        c.put("debit_wallet_name", "Main");
         credits.put(c);
 
         JSONArray debts = new JSONArray();
@@ -90,7 +90,7 @@ public class WidgetRefreshWorkerTest {
         s.put("next_run_at", "2026-08-15T10:00:00Z");
         s.put("amount", 1500);
         s.put("amount_display", "15.00");
-        s.put("account_name", "Card");
+        s.put("wallet_name", "Card");
         subscriptions.put(s);
 
         JSONArray recurring = new JSONArray();
@@ -101,7 +101,7 @@ public class WidgetRefreshWorkerTest {
         r.put("next_run_at", "2026-08-05T09:00:00Z");
         r.put("amount", 100000);
         r.put("amount_display", "1000.00");
-        r.put("account_name", "Main");
+        r.put("wallet_name", "Main");
         r.put("category_name", "Income");
         recurring.put(r);
 
@@ -133,7 +133,7 @@ public class WidgetRefreshWorkerTest {
         cards.put("total_balance", 1001400);
         dashboard.put("credit_cards_summary", cards);
 
-        JSONArray accounts = new JSONArray();
+        JSONArray wallets = new JSONArray();
         JSONObject cash = new JSONObject();
         cash.put("id", "c1");
         cash.put("name", "Cash");
@@ -141,7 +141,7 @@ public class WidgetRefreshWorkerTest {
         cash.put("status", "active");
         cash.put("balance", 50000);
         cash.put("is_primary", false);
-        accounts.put(cash);
+        wallets.put(cash);
         JSONObject bank = new JSONObject();
         bank.put("id", "b1");
         bank.put("name", "Bank");
@@ -149,7 +149,7 @@ public class WidgetRefreshWorkerTest {
         bank.put("status", "active");
         bank.put("balance", 4099253);
         bank.put("is_primary", true);
-        accounts.put(bank);
+        wallets.put(bank);
 
         JSONObject budget = new JSONObject();
         budget.put("items", new JSONArray());
@@ -157,7 +157,7 @@ public class WidgetRefreshWorkerTest {
         JSONObject snap =
                 WidgetRefreshWorker.buildSnapshot(
                         dashboard,
-                        accounts,
+                        wallets,
                         budget,
                         new JSONArray(),
                         new JSONArray(),
@@ -177,7 +177,7 @@ public class WidgetRefreshWorkerTest {
         dashboard.put("total_balance", 100);
         dashboard.put("total_forecast", 100);
 
-        JSONArray accounts = new JSONArray();
+        JSONArray wallets = new JSONArray();
         JSONObject rub = new JSONObject();
         rub.put("id", "c1");
         rub.put("name", "Cash RUB");
@@ -185,7 +185,7 @@ public class WidgetRefreshWorkerTest {
         rub.put("currency", "RUB");
         rub.put("status", "active");
         rub.put("balance", 100);
-        accounts.put(rub);
+        wallets.put(rub);
         JSONObject gbp = new JSONObject();
         gbp.put("id", "c2");
         gbp.put("name", "Cash GBP");
@@ -193,7 +193,7 @@ public class WidgetRefreshWorkerTest {
         gbp.put("currency", "GBP");
         gbp.put("status", "active");
         gbp.put("balance", 11100000);
-        accounts.put(gbp);
+        wallets.put(gbp);
 
         JSONObject budget = new JSONObject();
         budget.put("items", new JSONArray());
@@ -201,7 +201,7 @@ public class WidgetRefreshWorkerTest {
         JSONObject snap =
                 WidgetRefreshWorker.buildSnapshot(
                         dashboard,
-                        accounts,
+                        wallets,
                         budget,
                         new JSONArray(),
                         new JSONArray(),

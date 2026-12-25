@@ -5,11 +5,11 @@ import type {
 	TransactionTemplateUpsert
 } from '$lib/api/client';
 import { fromCents } from '$lib/money';
-import { transferAccountIds } from '$lib/transaction-display';
+import { transferWalletIds } from '$lib/transaction-display';
 
 export type TemplatePrefillWarnings = {
-	accountMissing?: boolean;
-	toAccountMissing?: boolean;
+	walletMissing?: boolean;
+	toWalletMissing?: boolean;
 	categoryMissing?: boolean;
 	merchantMissing?: boolean;
 };
@@ -20,9 +20,9 @@ export type TemplatePrefill = {
 };
 
 type PrefillContext = {
-	activeAccountIds: Set<string>;
+	activeWalletIds: Set<string>;
 	categoryIds: Set<string>;
-	merchantIds: Set<string>;
+	shopIds: Set<string>;
 	tagIds: Set<string>;
 };
 
@@ -32,24 +32,24 @@ export function templateToRepeatFrom(
 	ctx: PrefillContext
 ): TemplatePrefill {
 	const warnings: TemplatePrefillWarnings = {};
-	let accountId = tpl.account_id ?? '';
-	if (accountId && !ctx.activeAccountIds.has(accountId)) {
-		accountId = '';
-		warnings.accountMissing = true;
+	let walletId = tpl.wallet_id ?? '';
+	if (walletId && !ctx.activeWalletIds.has(walletId)) {
+		walletId = '';
+		warnings.walletMissing = true;
 	}
-	let toAccountId = tpl.to_account_id ?? '';
-	if (toAccountId && !ctx.activeAccountIds.has(toAccountId)) {
-		toAccountId = '';
-		warnings.toAccountMissing = true;
+	let toWalletId = tpl.to_wallet_id ?? '';
+	if (toWalletId && !ctx.activeWalletIds.has(toWalletId)) {
+		toWalletId = '';
+		warnings.toWalletMissing = true;
 	}
 	let categoryId = tpl.category_id ?? null;
 	if (categoryId && !ctx.categoryIds.has(categoryId)) {
 		categoryId = null;
 		warnings.categoryMissing = true;
 	}
-	let merchantId = tpl.merchant_id ?? null;
-	if (merchantId && !ctx.merchantIds.has(merchantId)) {
-		merchantId = null;
+	let shopId = tpl.shop_id ?? null;
+	if (shopId && !ctx.shopIds.has(shopId)) {
+		shopId = null;
 		warnings.merchantMissing = true;
 	}
 	const tags = (tpl.tags ?? []).filter((t) => ctx.tagIds.has(t.id));
@@ -59,18 +59,18 @@ export function templateToRepeatFrom(
 
 	const tx: Transaction = {
 		id: `template:${tpl.id}`,
-		account_id: accountId,
+		wallet_id: walletId,
 		type: tpl.type,
 		kind: 'manual',
 		amount,
 		amount_display: amountDisplay,
 		description: tpl.description ?? null,
-		merchant_id: merchantId,
+		shop_id: shopId,
 		tags,
 		category_id: categoryId,
 		subcategory_id: tpl.subcategory_id ?? null,
 		transfer_group_id: tpl.type === 'transfer' ? `template:${tpl.id}` : null,
-		transfer_account_id: tpl.type === 'transfer' ? toAccountId : null,
+		transfer_wallet_id: tpl.type === 'transfer' ? toWalletId : null,
 		transfer_is_out: tpl.type === 'transfer' ? true : undefined,
 		transaction_date: '',
 		created_at: '',
@@ -86,12 +86,12 @@ export function templateUpsertFromTransaction(
 ): TransactionTemplateUpsert {
 	const tagIds = (tx.tags ?? []).map((t: TagRef) => t.id);
 	if (tx.type === 'transfer') {
-		const { fromAccountId, toAccountId } = transferAccountIds(tx);
+		const { fromWalletId, toWalletId } = transferWalletIds(tx);
 		return {
 			name,
 			type: 'transfer',
-			account_id: fromAccountId || null,
-			to_account_id: toAccountId || null,
+			wallet_id: fromWalletId || null,
+			to_wallet_id: toWalletId || null,
 			amount: tx.amount,
 			description: tx.description
 		};
@@ -99,12 +99,12 @@ export function templateUpsertFromTransaction(
 	return {
 		name,
 		type: tx.type === 'income' ? 'income' : 'expense',
-		account_id: tx.account_id || null,
+		wallet_id: tx.wallet_id || null,
 		category_id: tx.category_id,
 		subcategory_id: tx.subcategory_id,
 		amount: tx.amount,
 		description: tx.description,
-		merchant_id: tx.merchant_id ?? null,
+		shop_id: tx.shop_id ?? null,
 		tag_ids: tagIds
 	};
 }
@@ -114,7 +114,7 @@ export function defaultTemplateName(tx: Transaction): string {
 	if (desc) return desc.slice(0, 80);
 	if (tx.type === 'transfer') {
 		return (
-			[tx.account_name, tx.transfer_account_name].filter(Boolean).join(' → ').slice(0, 80) ||
+			[tx.wallet_name, tx.transfer_wallet_name].filter(Boolean).join(' → ').slice(0, 80) ||
 			'Перевод'
 		);
 	}
@@ -124,5 +124,5 @@ export function defaultTemplateName(tx: Transaction): string {
 }
 
 export function hasTemplatePrefillWarnings(w: TemplatePrefillWarnings): boolean {
-	return Boolean(w.accountMissing || w.toAccountMissing || w.categoryMissing || w.merchantMissing);
+	return Boolean(w.walletMissing || w.toWalletMissing || w.categoryMissing || w.merchantMissing);
 }

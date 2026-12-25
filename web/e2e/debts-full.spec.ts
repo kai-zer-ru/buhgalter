@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady, formatUTCDateTime } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { confirmDialog, rowMenuAction } from './helpers/ui';
 
 test('create borrowed debt (Взять в долг)', async ({ page }) => {
@@ -19,11 +19,11 @@ test('create borrowed debt (Взять в долг)', async ({ page }) => {
 });
 
 test('partial debt settlement', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const debtorName = `E2E Partial ${Date.now()}`;
 	const now = new Date();
 
-	await page.request.post('/api/v1/debts', {
+	await page.request.post('/api/v2/debts', {
 		data: {
 			debtor_name: debtorName,
 			direction: 'lent',
@@ -31,7 +31,7 @@ test('partial debt settlement', async ({ page }) => {
 			debt_date: formatUTCDateTime(now),
 			due_date: formatUTCDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
 			affects_balance: false,
-			account_id: account.id
+			wallet_id: wallet.id
 		}
 	});
 
@@ -49,11 +49,11 @@ test('partial debt settlement', async ({ page }) => {
 });
 
 test('delete active debt from row menu', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const debtorName = `E2E Debt Delete ${Date.now()}`;
 	const now = new Date();
 
-	await page.request.post('/api/v1/debts', {
+	await page.request.post('/api/v2/debts', {
 		data: {
 			debtor_name: debtorName,
 			direction: 'lent',
@@ -61,7 +61,7 @@ test('delete active debt from row menu', async ({ page }) => {
 			debt_date: formatUTCDateTime(now),
 			due_date: formatUTCDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
 			affects_balance: false,
-			account_id: account.id
+			wallet_id: wallet.id
 		}
 	});
 
@@ -76,10 +76,10 @@ test('delete active debt from row menu', async ({ page }) => {
 });
 
 test('navigate from debts list to debtor detail', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const debtorName = `E2E Debtor Page ${Date.now()}`;
 	const now = new Date();
-	const debt = await page.request.post('/api/v1/debts', {
+	const debt = await page.request.post('/api/v2/debts', {
 		data: {
 			debtor_name: debtorName,
 			direction: 'lent',
@@ -87,7 +87,7 @@ test('navigate from debts list to debtor detail', async ({ page }) => {
 			debt_date: formatUTCDateTime(now),
 			due_date: formatUTCDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
 			affects_balance: false,
-			account_id: account.id
+			wallet_id: wallet.id
 		}
 	});
 	const body = (await debt.json()) as { debtor_id: string };
@@ -102,10 +102,10 @@ test('navigate from debts list to debtor detail', async ({ page }) => {
 });
 
 test('debtor page: lend more debt', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const debtorName = `E2E Lend More ${Date.now()}`;
 	const now = new Date();
-	const debt = await page.request.post('/api/v1/debts', {
+	const debt = await page.request.post('/api/v2/debts', {
 		data: {
 			debtor_name: debtorName,
 			direction: 'lent',
@@ -113,7 +113,7 @@ test('debtor page: lend more debt', async ({ page }) => {
 			debt_date: formatUTCDateTime(now),
 			due_date: formatUTCDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
 			affects_balance: false,
-			account_id: account.id
+			wallet_id: wallet.id
 		}
 	});
 	const body = (await debt.json()) as { debtor_id: string };

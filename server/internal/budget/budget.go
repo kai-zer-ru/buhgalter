@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 const (
@@ -27,17 +27,16 @@ const (
 )
 
 var (
-	ErrNotFound        = errors.New("budget not found")
-	ErrDuplicateActive = errors.New("active budget already exists for this scope")
-	ErrInvalidScope    = errors.New("invalid budget scope")
-	ErrInvalidAmount   = errors.New("invalid budget amount")
-	ErrInvalidMonth    = errors.New("invalid month")
-	ErrInvalidCategory = errors.New("invalid category")
-	ErrInvalidSub      = errors.New("invalid subcategory")
-	ErrInvalidAccount  = errors.New("invalid account")
-	ErrAccountArchived = errors.New("account archived")
-	ErrInvalidCurrency = errors.New("invalid currency")
-	// ErrCurrencyImmutable is returned when an update tries to change the budget currency.
+	ErrNotFound          = errors.New("budget not found")
+	ErrDuplicateActive   = errors.New("active budget already exists for this scope")
+	ErrInvalidScope      = errors.New("invalid budget scope")
+	ErrInvalidAmount     = errors.New("invalid budget amount")
+	ErrInvalidMonth      = errors.New("invalid month")
+	ErrInvalidCategory   = errors.New("invalid category")
+	ErrInvalidSub        = errors.New("invalid subcategory")
+	ErrInvalidWallet     = errors.New("invalid wallet")
+	ErrWalletArchived    = errors.New("wallet archived")
+	ErrInvalidCurrency   = errors.New("invalid currency")
 	ErrCurrencyImmutable = errors.New("budget currency cannot be changed")
 	ErrCurrencyMismatch  = money.ErrCurrencyMismatch
 )
@@ -54,8 +53,8 @@ type Budget struct {
 	SubcategoryName *string `json:"subcategory_name,omitempty"`
 	Amount          int64   `json:"amount"`
 	AmountDisplay   string  `json:"amount_display"`
-	AccountID       *string `json:"account_id"`
-	AccountName     *string `json:"account_name,omitempty"`
+	WalletID        *string `json:"wallet_id"`
+	WalletName      *string `json:"wallet_name,omitempty"`
 	Currency        string  `json:"currency"`
 	Month           string  `json:"month"`
 	CopyForward     bool    `json:"copy_forward"`
@@ -83,8 +82,8 @@ type SummaryItem struct {
 	CategoryIcon           *string `json:"category_icon,omitempty"`
 	SubcategoryID          *string `json:"subcategory_id"`
 	SubcategoryName        *string `json:"subcategory_name,omitempty"`
-	AccountID              *string `json:"account_id"`
-	AccountName            *string `json:"account_name,omitempty"`
+	WalletID               *string `json:"wallet_id"`
+	WalletName             *string `json:"wallet_name,omitempty"`
 	Planned                int64   `json:"planned"`
 	PlannedDisplay         string  `json:"planned_display"`
 	Spent                  int64   `json:"spent"`
@@ -115,12 +114,12 @@ type Input struct {
 	CategoryID     *string
 	SubcategoryID  *string
 	Amount         int64
-	AccountID      *string
+	WalletID       *string
 	Month          string
 	CopyForward    bool
 	AlertAtPercent int64
 	IsActive       bool
-	// Currency is optional on create ("" = account currency, else profile currency).
+	// Currency is optional on create ("" = wallet currency, else profile currency).
 	// On update a different value is rejected; "" keeps the stored currency.
 	Currency string
 	// SkipCopyForward keeps a direct insert from also writing month+1.
@@ -224,17 +223,17 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in Input, month 
 		return Budget{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	n, err := queries(tx).UpdateBudget(ctx, sqlcdb.UpdateBudgetParams{
 		Name:           in.Name,
 		Scope:          in.Scope,
 		CategoryID:     in.CategoryID,
 		SubcategoryID:  in.SubcategoryID,
 		Amount:         in.Amount,
-		AccountID:      in.AccountID,
-		CopyForward:    boolToInt(in.CopyForward),
+		WalletID:       in.WalletID,
+		CopyForward:    in.CopyForward,
 		AlertAtPercent: in.AlertAtPercent,
-		IsActive:       boolToInt(in.IsActive),
+		IsActive:       in.IsActive,
 		UpdatedAt:      now,
 		ID:             id,
 		UserID:         userID,
@@ -306,14 +305,14 @@ func SummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, ownerIDs
 	}
 	out := make([]SummaryItem, 0)
 	for _, row := range rows {
-		if row.IsActive != 1 {
+		if !row.IsActive {
 			continue
 		}
 		period, err := ensurePeriod(ctx, db, row.ID, periodStart, row.Amount)
 		if err != nil {
 			return SummaryResult{}, err
 		}
-		spent, err := spentForBudget(ctx, db, row.UserID, row.Scope, row.CategoryID, row.SubcategoryID, row.AccountID, periodStart, periodEnd, row.Currency)
+		spent, err := spentForBudget(ctx, db, row.UserID, row.Scope, row.CategoryID, row.SubcategoryID, row.WalletID, periodStart, periodEnd, row.Currency)
 		if err != nil {
 			return SummaryResult{}, err
 		}
@@ -330,8 +329,8 @@ func SummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, ownerIDs
 			CategoryIcon:     row.CategoryIcon,
 			SubcategoryID:    row.SubcategoryID,
 			SubcategoryName:  row.SubcategoryName,
-			AccountID:        row.AccountID,
-			AccountName:      row.AccountName,
+			WalletID:         row.WalletID,
+			WalletName:       row.WalletName,
 			Planned:          planned,
 			PlannedDisplay:   money.FormatRubles(planned),
 			Spent:            spent,
@@ -342,7 +341,7 @@ func SummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, ownerIDs
 			Status:           status,
 			AlertAtPercent:   row.AlertAtPercent,
 			IsActive:         true,
-			CopyForward:      row.CopyForward == 1,
+			CopyForward:      row.CopyForward,
 		})
 	}
 	out = enrichAndSortSummary(out)
@@ -365,7 +364,7 @@ func setPeriodPlanned(ctx context.Context, db sqlcdb.DBTX, userID, budgetID, mon
 	if _, err := ensurePeriod(ctx, db, budgetID, periodStart, amount); err != nil {
 		return err
 	}
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	_, err = queries(db).UpdateBudgetPeriodPlannedAmount(ctx, sqlcdb.UpdateBudgetPeriodPlannedAmountParams{
 		PlannedAmount: amount,
 		UpdatedAt:     now,
@@ -391,7 +390,7 @@ func ensurePeriod(ctx context.Context, db sqlcdb.DBTX, budgetID, periodStart str
 		return Period{}, err
 	}
 	id := uuid.NewString()
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	if err := queries(db).InsertBudgetPeriod(ctx, sqlcdb.InsertBudgetPeriodParams{
 		ID:             id,
 		BudgetID:       budgetID,
@@ -425,7 +424,6 @@ func ensurePeriod(ctx context.Context, db sqlcdb.DBTX, budgetID, periodStart str
 	}, nil
 }
 
-// ComputeStatus returns percent used and status for tests and integrations.
 func ComputeStatus(spent, planned, alertAt int64) (int, string) {
 	return computeStatus(spent, planned, alertAt)
 }
@@ -484,16 +482,16 @@ func validateInput(ctx context.Context, db sqlcdb.DBTX, userID string, in Input)
 			return err
 		}
 	}
-	if in.AccountID != nil && *in.AccountID != "" {
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: *in.AccountID, OwnerIds: []string{userID}})
+	if in.WalletID != nil && *in.WalletID != "" {
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: *in.WalletID, OwnerIds: []string{userID}})
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrInvalidAccount
+			return ErrInvalidWallet
 		}
 		if err != nil {
 			return err
 		}
 		if acc.Status != "active" {
-			return ErrAccountArchived
+			return ErrWalletArchived
 		}
 		if in.Currency != "" && acc.Currency != in.Currency {
 			return ErrCurrencyMismatch
@@ -502,8 +500,6 @@ func validateInput(ctx context.Context, db sqlcdb.DBTX, userID string, in Input)
 	return nil
 }
 
-// resolveCurrency fills in.Currency on create: explicit code from the allowlist,
-// else the linked account's currency, else the profile currency.
 func resolveCurrency(ctx context.Context, db sqlcdb.DBTX, userID string, in Input) (Input, error) {
 	if c := money.Normalize(in.Currency); c != "" {
 		if !money.Valid(c) {
@@ -512,10 +508,10 @@ func resolveCurrency(ctx context.Context, db sqlcdb.DBTX, userID string, in Inpu
 		in.Currency = c
 		return in, nil
 	}
-	if in.AccountID != nil && *in.AccountID != "" {
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: *in.AccountID, OwnerIds: []string{userID}})
+	if in.WalletID != nil && *in.WalletID != "" {
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: *in.WalletID, OwnerIds: []string{userID}})
 		if errors.Is(err, sql.ErrNoRows) {
-			return Input{}, ErrInvalidAccount
+			return Input{}, ErrInvalidWallet
 		}
 		if err != nil {
 			return Input{}, err
@@ -580,13 +576,13 @@ func checkActiveUniqueness(ctx context.Context, db sqlcdb.DBTX, userID string, i
 		exclude = excludeID
 	}
 	cnt, err := queries(db).CountActiveBudgetConflict(ctx, sqlcdb.CountActiveBudgetConflictParams{
-		UserID:    userID,
-		Scope:     in.Scope,
-		IFNULL:    in.CategoryID,
-		IFNULL_2:  in.SubcategoryID,
-		Month:     in.Month,
-		Currency:  in.Currency,
-		ExcludeID: exclude,
+		UserID:        userID,
+		Scope:         in.Scope,
+		CategoryID:    in.CategoryID,
+		SubcategoryID: in.SubcategoryID,
+		Month:         in.Month,
+		Currency:      in.Currency,
+		ExcludeID:     exclude,
 	})
 	if err != nil {
 		return err
@@ -625,13 +621,13 @@ func budgetFromListRow(row sqlcdb.ListBudgetsByUserRow) Budget {
 		SubcategoryName: row.SubcategoryName,
 		Amount:          row.Amount,
 		AmountDisplay:   money.FormatRubles(row.Amount),
-		AccountID:       row.AccountID,
-		AccountName:     row.AccountName,
+		WalletID:        row.WalletID,
+		WalletName:      row.WalletName,
 		Currency:        row.Currency,
 		Month:           row.Month,
-		CopyForward:     row.CopyForward == 1,
+		CopyForward:     row.CopyForward,
 		AlertAtPercent:  row.AlertAtPercent,
-		IsActive:        row.IsActive == 1,
+		IsActive:        row.IsActive,
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}
@@ -650,26 +646,18 @@ func budgetFromGetRow(row sqlcdb.GetBudgetByIDRow) Budget {
 		SubcategoryName: row.SubcategoryName,
 		Amount:          row.Amount,
 		AmountDisplay:   money.FormatRubles(row.Amount),
-		AccountID:       row.AccountID,
-		AccountName:     row.AccountName,
+		WalletID:        row.WalletID,
+		WalletName:      row.WalletName,
 		Currency:        row.Currency,
 		Month:           row.Month,
-		CopyForward:     row.CopyForward == 1,
+		CopyForward:     row.CopyForward,
 		AlertAtPercent:  row.AlertAtPercent,
-		IsActive:        row.IsActive == 1,
+		IsActive:        row.IsActive,
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}
 }
 
-func boolToInt(v bool) int64 {
-	if v {
-		return 1
-	}
-	return 0
-}
-
-// MonthBounds returns period_start and period_end (exclusive) for a YYYY-MM month in user TZ.
 func MonthBounds(ctx context.Context, db *sql.DB, userID, month string) (start, endExclusive string, err error) {
 	tz, err := userTimezone(ctx, db, userID)
 	if err != nil {
@@ -682,7 +670,6 @@ func MonthBounds(ctx context.Context, db *sql.DB, userID, month string) (start, 
 	return monthBoundsExclusive(tz, year, mon)
 }
 
-// CurrentMonthQuery returns YYYY-MM for the user's current month.
 func CurrentMonthQuery(ctx context.Context, db *sql.DB, userID string) (string, error) {
 	return currentMonth(ctx, db, userID)
 }
@@ -696,6 +683,6 @@ func currentMonth(ctx context.Context, db sqlcdb.DBTX, userID string) (string, e
 	if err != nil {
 		return "", err
 	}
-	now := timeutil.NowUTC().In(loc)
+	now := time_util.NowUTC().In(loc)
 	return monthQueryValue(now.Year(), now.Month()), nil
 }

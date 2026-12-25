@@ -33,24 +33,24 @@ describe('offline cold start after days without opening the app', () => {
 		const staleOrigin = 'http://192.168.1.99:8765';
 		currentServerUrl = staleOrigin;
 		const { writeRefCache, readRefCache } = await import('$lib/offline/ref-cache');
-		writeRefCache('/api/v1/categories?type=expense', [{ id: 'c1', name: 'Еда' }]);
+		writeRefCache('/api/v2/categories?type=expense', [{ id: 'c1', name: 'Еда' }]);
 		currentServerUrl = 'http://new.lan:8765';
-		expect(readRefCache('/api/v1/categories?type=expense')).toMatchObject([{ id: 'c1' }]);
+		expect(readRefCache('/api/v2/categories?type=expense')).toMatchObject([{ id: 'c1' }]);
 	});
 
 	it('stable offline catalog survives ref-cache key drift', async () => {
 		const {
 			persistStableOfflineCatalog,
-			readAccountsFromOfflineCache,
+			readWalletsFromOfflineCache,
 			readCategoriesFromOfflineCache
 		} = await import('$lib/offline/ref-cache');
 		persistStableOfflineCatalog({
-			accounts: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
+			wallets: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
 			expense_categories: [{ id: 'c1', name: 'Еда' }],
 			income_categories: [],
 			banks: []
 		});
-		expect(readAccountsFromOfflineCache('active')).toMatchObject([{ id: 'a1' }]);
+		expect(readWalletsFromOfflineCache('active')).toMatchObject([{ id: 'a1' }]);
 		expect(readCategoriesFromOfflineCache('expense')).toMatchObject([{ id: 'c1' }]);
 	});
 
@@ -58,13 +58,13 @@ describe('offline cold start after days without opening the app', () => {
 		const { persistStableOfflineCatalog, reconcileOfflineCatalogsOnUnlock, readRefCache } =
 			await import('$lib/offline/ref-cache');
 		persistStableOfflineCatalog({
-			accounts: [{ id: 'a1', name: 'Карта', type: 'bank', status: 'active' }],
+			wallets: [{ id: 'a1', name: 'Карта', type: 'bank', status: 'active' }],
 			expense_categories: [{ id: 'c1', name: 'Еда' }],
 			income_categories: [],
 			banks: []
 		});
 		reconcileOfflineCatalogsOnUnlock();
-		expect(readRefCache('/api/v1/accounts?status=active')).toMatchObject([{ id: 'a1' }]);
-		expect(readRefCache('/api/v1/categories?type=expense')).toMatchObject([{ id: 'c1' }]);
+		expect(readRefCache('/api/v2/wallets?status=active')).toMatchObject([{ id: 'a1' }]);
+		expect(readRefCache('/api/v2/categories?type=expense')).toMatchObject([{ id: 'c1' }]);
 	});
 });

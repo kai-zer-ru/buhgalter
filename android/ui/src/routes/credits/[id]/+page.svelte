@@ -47,7 +47,7 @@
 
 	const id = $derived($page.params.id ?? '');
 	const creditPath = $derived(`/credits/${id}`);
-	const creditApiPath = $derived(`/api/v1/credits/${id}`);
+	const creditApiPath = $derived(`/api/v2/credits/${id}`);
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const currency = $derived($user?.currency ?? 'RUB');
 
@@ -75,7 +75,7 @@
 		if (loadedForID === id) return;
 		loadedForID = id;
 		credit = null;
-		loading = !refCacheReadyAny([creditApiPath, '/api/v1/banks']);
+		loading = !refCacheReadyAny([creditApiPath, '/api/v2/banks']);
 		void load();
 	});
 
@@ -84,7 +84,7 @@
 	$effect(() => {
 		const update = $refCacheUpdate;
 		if (!update || !credit || loadedForID !== id) return;
-		if (refCachePathMatches(update.path, [creditApiPath, '/api/v1/banks'])) {
+		if (refCachePathMatches(update.path, [creditApiPath, '/api/v2/banks'])) {
 			void load({ background: true });
 		}
 	});
@@ -101,7 +101,7 @@
 		if (silent && credit) {
 			refreshing = true;
 		} else if (!options.background && !credit) {
-			loading = !refCacheReadyAny([creditApiPath, '/api/v1/banks']);
+			loading = !refCacheReadyAny([creditApiPath, '/api/v2/banks']);
 		}
 		try {
 			const [c, bankList] = await Promise.all([getCredit(id), listBanks()]);
@@ -174,7 +174,7 @@
 
 	function paymentStatusExtra(p: NonNullable<Credit['schedule']>[number]): string {
 		if (p.kind === 'retroactive' && p.transaction_id) {
-			return $_('credits.payment.status.debitedFromAccount');
+			return $_('credits.payment.status.debitedFromWallet');
 		}
 		if (p.exclude_from_stats && p.kind !== 'retroactive') {
 			return $_('credits.payment.excludeFromStats');
@@ -210,9 +210,9 @@
 		void goto(resolve(creditActionPath(credit.id, 'complete', { from: creditPath })));
 	}
 
-	function openChangeAccount() {
+	function openChangeWallet() {
 		if (!credit) return;
-		void goto(resolve(creditActionPath(credit.id, 'change-account', { from: creditPath })));
+		void goto(resolve(creditActionPath(credit.id, 'change-wallet', { from: creditPath })));
 	}
 
 	function openSetDebitTime() {
@@ -330,8 +330,8 @@
 				},
 				{
 					icon: 'transfer',
-					label: $_('credits.action.changeAccount'),
-					onclick: () => openChangeAccount()
+					label: $_('credits.action.changeWallet'),
+					onclick: () => openChangeWallet()
 				},
 				{
 					icon: 'repeat',
@@ -592,13 +592,13 @@
 								</div>
 							{/if}
 							<div>
-								<p class="stat-label">{$_('credits.field.debitAccount')}</p>
+								<p class="stat-label">{$_('credits.field.debitWallet')}</p>
 								<p>
 									<a
-										href={resolve(`/accounts/${credit.debit_account_id}`)}
+										href={resolve(`/wallets/${credit.debit_wallet_id}`)}
 										class="font-medium hover:underline"
 									>
-										{credit.debit_account_name}
+										{credit.debit_wallet_name}
 									</a>
 								</p>
 							</div>
@@ -653,8 +653,8 @@
 								</p>
 							</div>
 							<div class="min-w-0 basis-full space-y-0.5 sm:flex-1 sm:basis-auto">
-								<p class="stat-label">{$_('credits.field.debitAccount')}</p>
-								<p class="truncate font-medium">{credit.debit_account_name}</p>
+								<p class="stat-label">{$_('credits.field.debitWallet')}</p>
+								<p class="truncate font-medium">{credit.debit_wallet_name}</p>
 							</div>
 							<button type="button" class="btn-primary w-full sm:w-auto" onclick={openPay}>
 								{$_('credits.action.pay')}

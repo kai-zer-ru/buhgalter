@@ -65,13 +65,13 @@
 | `user_id` | TEXT FK → users | Владелец |
 | `name` | TEXT NOT NULL | Отображаемое имя |
 | `type` | TEXT NOT NULL | `expense` \| `income` \| `transfer` |
-| `account_id` | TEXT NULL FK → accounts | Счёт (для дохода/расхода); у перевода — «откуда» |
-| `to_account_id` | TEXT NULL FK → accounts | Только `transfer` — «куда» |
+| `wallet_id` | TEXT NULL FK → accounts | Счёт (для дохода/расхода); у перевода — «откуда» |
+| `to_wallet_id` | TEXT NULL FK → accounts | Только `transfer` — «куда» |
 | `category_id` | TEXT NULL FK → categories | Доход/расход |
 | `subcategory_id` | TEXT NULL | Доход/расход |
 | `amount` | INTEGER NULL | Минорные единицы; `NULL` = ввести при создании |
 | `description` | TEXT NULL | Описание / комментарий |
-| `merchant_id` | TEXT NULL FK → merchants | Если модуль магазинов включён |
+| `shop_id` | TEXT NULL FK → merchants | Если модуль магазинов включён |
 | `icon` | TEXT NULL | Ключ иконки (как у категорий) или `NULL` |
 | `sort_order` | INTEGER NOT NULL DEFAULT 0 | Порядок в списках и quick-add |
 | `created_at` / `updated_at` | TEXT | ISO-8601 |
@@ -80,8 +80,8 @@
 
 Ограничения:
 
-- `type = transfer` → обязательны `account_id` и `to_account_id`, разные; `category_id` / `subcategory_id` / `merchant_id` — `NULL`.
-- `type` income/expense → `to_account_id` = `NULL`; категория того же `type`, что шаблон.
+- `type = transfer` → обязательны `wallet_id` и `to_wallet_id`, разные; `category_id` / `subcategory_id` / `shop_id` — `NULL`.
+- `type` income/expense → `to_wallet_id` = `NULL`; категория того же `type`, что шаблон.
 - Счета/категории/магазины должны принадлежать пользователю и быть активны на момент **создания/обновления** шаблона. При **применении**: если сущность удалена/архивирована — форма открывается с пустым полем и toast/предупреждением (не блокировать весь шаблон).
 - Комиссия перевода в шаблоне **не** хранится в MVP (как опциональное поле — follow-up).
 
@@ -99,7 +99,7 @@ flowchart LR
 
 ## API
 
-Базовый путь: `/api/v1/transaction-templates`. При `transaction_templates = false` → `FEATURE_DISABLED` (как у других модулей).
+Базовый путь: `/api/v2/transaction-templates`. При `transaction_templates = false` → `FEATURE_DISABLED` (как у других модулей).
 
 | Метод | Путь | Суть |
 |-------|------|------|
@@ -135,7 +135,7 @@ Prefill — на клиенте (`templateToRepeatFrom` → `repeatFrom` / `?tem
 
 На главной (`/` / home) — блок **перед** спойлером бюджета ([ui-budget.md](../docs/ui-budget.md)):
 
-1. Спойлер `CollapsibleSection` (`account-group-panel` + chevron), заголовок «Шаблоны» — в едином стиле с «Мои средства» / «Последние операции».
+1. Спойлер `CollapsibleSection` (`wallet-group-panel` + chevron), заголовок «Шаблоны» — в едином стиле с «Мои средства» / «Последние операции».
 2. По умолчанию **свёрнут**.
 3. Внутри — компактный список: имя + сумма (если задана), порядок `sort_order`.
 4. Тап по строке → форма с prefill (дата «сейчас»).

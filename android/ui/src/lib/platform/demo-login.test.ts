@@ -61,7 +61,7 @@ describe('demo login', () => {
 		loginMock.mockReset();
 	});
 
-	it('uses the public stand origin and demo account', () => {
+	it('uses the public stand origin and demo wallet', () => {
 		expect(DEMO_SERVER_ORIGIN).toBe('https://buhgalter-demo.kai-zer.ru');
 		expect(DEMO_LOGIN).toBe('demo');
 		expect(DEMO_PASSWORD).toBe('demo_1_demo');

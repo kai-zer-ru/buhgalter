@@ -21,20 +21,20 @@
 
 ## Меню счёта
 
-Пункт **«Автопополнение»** в `RowActionsMenu` на `/accounts` и `/accounts/[id]`.
+Пункт **«Автопополнение»** в `RowActionsMenu` на `/wallets` и `/wallets/[id]`.
 
 ---
 
 ## Диалог
 
-`$lib/components/AccountAutoTopupDialog.svelte`
+`$lib/components/WalletAutoTopupDialog.svelte`
 
 | Элемент | Поведение |
 |---------|-----------|
 | `ToggleSwitch` | главный переключатель |
 | Счёт списания | `Select` — только `bank`, без текущего |
 | Сумма порога / поддержания | `MoneyInput` |
-| Сохранить | `PUT /accounts/{id}` |
+| Сохранить | `PUT /wallets/{id}` |
 
 Счёт по умолчанию в селекте: основной `bank`, иначе первый активный `bank`.
 
@@ -42,4 +42,4 @@
 
 ## i18n
 
-Ключи `accounts.autoTopup.*` в `ru.json` / `en.json`.
+Ключи `wallets.autoTopup.*` в `ru.json` / `en.json`.

@@ -6,10 +6,10 @@ import (
 	"errors"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
-func applyLedgerFlags(ctx context.Context, db *sql.DB, userID string, out *fns.ParsedReceipt) {
+func applyLedgerFlags(ctx context.Context, db *sql.DB, userID string, out *fiscal.ParsedReceipt) {
 	if out == nil {
 		return
 	}

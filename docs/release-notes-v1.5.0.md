@@ -62,7 +62,7 @@
 
 - Управление — флаг `registration` в `GET/PUT /api/v1/admin/features`.
 - Для страницы входа по-прежнему смотрите `registration_enabled` в `GET /setup/status`.
-- При миграции текущее значение из `system_settings` переносится в `feature_flags`.
+- При миграции текущее значение из `system_settings` переносится в `features`.
 
 ## Главная и форма операции
 

@@ -7,13 +7,14 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const applyCreditPayment = `-- name: ApplyCreditPayment :execrows
 UPDATE credit_payments
-SET is_applied = 1, kind = ?, transaction_id = ?
-WHERE id = ? AND credit_id = ? AND is_applied = 0
+SET is_applied = TRUE, kind = $1, transaction_id = $2
+WHERE id = $3 AND credit_id = $4 AND is_applied = FALSE
 `
 
 type ApplyCreditPaymentParams struct {
@@ -38,8 +39,8 @@ func (q *Queries) ApplyCreditPayment(ctx context.Context, arg ApplyCreditPayment
 
 const applyScheduledPayment = `-- name: ApplyScheduledPayment :execrows
 UPDATE credit_payments
-SET transaction_id = ?, is_applied = 1, payment_date = ?, amount = ?
-WHERE id = ? AND credit_id = ? AND kind = 'scheduled' AND is_applied = 0
+SET transaction_id = $1, is_applied = TRUE, payment_date = $2, amount = $3
+WHERE id = $4 AND credit_id = $5 AND kind = 'scheduled' AND is_applied = FALSE
 `
 
 type ApplyScheduledPaymentParams struct {
@@ -65,10 +66,10 @@ func (q *Queries) ApplyScheduledPayment(ctx context.Context, arg ApplyScheduledP
 }
 
 const backdateFirstUnappliedScheduledPayment = `-- name: BackdateFirstUnappliedScheduledPayment :execrows
-UPDATE credit_payments SET payment_date = datetime('now', '-1 day')
+UPDATE credit_payments SET payment_date = utc_yesterday_text()
 WHERE id = (
     SELECT cp2.id FROM credit_payments cp2
-    WHERE cp2.credit_id = ? AND cp2.is_applied = 0 AND cp2.kind = 'scheduled' LIMIT 1
+    WHERE cp2.credit_id = $1 AND cp2.is_applied = FALSE AND cp2.kind = 'scheduled' LIMIT 1
 )
 `
 
@@ -82,8 +83,8 @@ func (q *Queries) BackdateFirstUnappliedScheduledPayment(ctx context.Context, cr
 
 const clearCreditLinkedTransactions = `-- name: ClearCreditLinkedTransactions :exec
 UPDATE credits
-SET down_payment_transaction_id = NULL, principal_transaction_id = NULL, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET down_payment_transaction_id = NULL, principal_transaction_id = NULL, updated_at = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type ClearCreditLinkedTransactionsParams struct {
@@ -99,8 +100,8 @@ func (q *Queries) ClearCreditLinkedTransactions(ctx context.Context, arg ClearCr
 
 const closeCredit = `-- name: CloseCredit :execrows
 UPDATE credits
-SET status = 'closed', closed_at = ?, updated_at = ?
-WHERE id = ? AND user_id = ? AND status = 'active'
+SET status = 'closed', closed_at = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4 AND status = 'active'
 `
 
 type CloseCreditParams struct {
@@ -125,7 +126,7 @@ func (q *Queries) CloseCredit(ctx context.Context, arg CloseCreditParams) (int64
 
 const countAppliedCreditPayments = `-- name: CountAppliedCreditPayments :one
 SELECT COUNT(*) FROM credit_payments
-WHERE credit_id = ? AND is_applied = 1
+WHERE credit_id = $1 AND is_applied = TRUE
 `
 
 func (q *Queries) CountAppliedCreditPayments(ctx context.Context, creditID string) (int64, error) {
@@ -136,7 +137,7 @@ func (q *Queries) CountAppliedCreditPayments(ctx context.Context, creditID strin
 }
 
 const countCreditPayments = `-- name: CountCreditPayments :one
-SELECT COUNT(*) FROM credit_payments WHERE credit_id = ?
+SELECT COUNT(*) FROM credit_payments WHERE credit_id = $1
 `
 
 func (q *Queries) CountCreditPayments(ctx context.Context, creditID string) (int64, error) {
@@ -147,22 +148,22 @@ func (q *Queries) CountCreditPayments(ctx context.Context, creditID string) (int
 }
 
 const creditPaymentsUnappliedByUser = `-- name: CreditPaymentsUnappliedByUser :many
-SELECT cp.id, cp.credit_id, c.name AS credit_name, c.debit_account_id, cp.amount, cp.payment_date, a.currency AS account_currency
+SELECT cp.id, cp.credit_id, c.name AS credit_name, c.debit_wallet_id, cp.amount, cp.payment_date, a.currency AS wallet_currency
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-JOIN accounts a ON a.id = c.debit_account_id
-WHERE cp.is_applied = 0 AND cp.kind = 'scheduled'
-  AND c.status = 'active' AND c.user_id = ?
+JOIN wallets a ON a.id = c.debit_wallet_id
+WHERE cp.is_applied = FALSE AND cp.kind = 'scheduled'
+  AND c.status = 'active' AND c.user_id = $1
 `
 
 type CreditPaymentsUnappliedByUserRow struct {
-	ID              string  `json:"id"`
-	CreditID        string  `json:"credit_id"`
-	CreditName      *string `json:"credit_name"`
-	DebitAccountID  string  `json:"debit_account_id"`
-	Amount          int64   `json:"amount"`
-	PaymentDate     string  `json:"payment_date"`
-	AccountCurrency string  `json:"account_currency"`
+	ID             string  `json:"id"`
+	CreditID       string  `json:"credit_id"`
+	CreditName     *string `json:"credit_name"`
+	DebitWalletID  string  `json:"debit_wallet_id"`
+	Amount         int64   `json:"amount"`
+	PaymentDate    string  `json:"payment_date"`
+	WalletCurrency string  `json:"wallet_currency"`
 }
 
 func (q *Queries) CreditPaymentsUnappliedByUser(ctx context.Context, userID string) ([]CreditPaymentsUnappliedByUserRow, error) {
@@ -178,10 +179,10 @@ func (q *Queries) CreditPaymentsUnappliedByUser(ctx context.Context, userID stri
 			&i.ID,
 			&i.CreditID,
 			&i.CreditName,
-			&i.DebitAccountID,
+			&i.DebitWalletID,
 			&i.Amount,
 			&i.PaymentDate,
-			&i.AccountCurrency,
+			&i.WalletCurrency,
 		); err != nil {
 			return nil, err
 		}
@@ -197,12 +198,12 @@ func (q *Queries) CreditPaymentsUnappliedByUser(ctx context.Context, userID stri
 }
 
 const creditPaymentsUnappliedScheduledInMonth = `-- name: CreditPaymentsUnappliedScheduledInMonth :many
-SELECT c.debit_account_id, cp.amount
+SELECT c.debit_wallet_id, cp.amount
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-WHERE cp.is_applied = 0 AND cp.kind = 'scheduled'
-  AND c.status = 'active' AND c.user_id = ?
-  AND cp.payment_date >= ? AND cp.payment_date <= ?
+WHERE cp.is_applied = FALSE AND cp.kind = 'scheduled'
+  AND c.status = 'active' AND c.user_id = $1
+  AND cp.payment_date >= $2 AND cp.payment_date <= $3
 `
 
 type CreditPaymentsUnappliedScheduledInMonthParams struct {
@@ -212,8 +213,8 @@ type CreditPaymentsUnappliedScheduledInMonthParams struct {
 }
 
 type CreditPaymentsUnappliedScheduledInMonthRow struct {
-	DebitAccountID string `json:"debit_account_id"`
-	Amount         int64  `json:"amount"`
+	DebitWalletID string `json:"debit_wallet_id"`
+	Amount        int64  `json:"amount"`
 }
 
 func (q *Queries) CreditPaymentsUnappliedScheduledInMonth(ctx context.Context, arg CreditPaymentsUnappliedScheduledInMonthParams) ([]CreditPaymentsUnappliedScheduledInMonthRow, error) {
@@ -225,7 +226,7 @@ func (q *Queries) CreditPaymentsUnappliedScheduledInMonth(ctx context.Context, a
 	items := []CreditPaymentsUnappliedScheduledInMonthRow{}
 	for rows.Next() {
 		var i CreditPaymentsUnappliedScheduledInMonthRow
-		if err := rows.Scan(&i.DebitAccountID, &i.Amount); err != nil {
+		if err := rows.Scan(&i.DebitWalletID, &i.Amount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -240,7 +241,7 @@ func (q *Queries) CreditPaymentsUnappliedScheduledInMonth(ctx context.Context, a
 }
 
 const deleteCredit = `-- name: DeleteCredit :execrows
-DELETE FROM credits WHERE id = ? AND user_id = ?
+DELETE FROM credits WHERE id = $1 AND user_id = $2
 `
 
 type DeleteCreditParams struct {
@@ -258,7 +259,7 @@ func (q *Queries) DeleteCredit(ctx context.Context, arg DeleteCreditParams) (int
 
 const deleteCreditPaymentByID = `-- name: DeleteCreditPaymentByID :execrows
 DELETE FROM credit_payments
-WHERE id = ? AND credit_id = ?
+WHERE id = $1 AND credit_id = $2
 `
 
 type DeleteCreditPaymentByIDParams struct {
@@ -275,7 +276,7 @@ func (q *Queries) DeleteCreditPaymentByID(ctx context.Context, arg DeleteCreditP
 }
 
 const deleteCreditPaymentsByCredit = `-- name: DeleteCreditPaymentsByCredit :exec
-DELETE FROM credit_payments WHERE credit_id = ?
+DELETE FROM credit_payments WHERE credit_id = $1
 `
 
 func (q *Queries) DeleteCreditPaymentsByCredit(ctx context.Context, creditID string) error {
@@ -285,7 +286,7 @@ func (q *Queries) DeleteCreditPaymentsByCredit(ctx context.Context, creditID str
 
 const deleteUnappliedCreditPayments = `-- name: DeleteUnappliedCreditPayments :execrows
 DELETE FROM credit_payments
-WHERE credit_id = ? AND is_applied = 0
+WHERE credit_id = $1 AND is_applied = FALSE
 `
 
 func (q *Queries) DeleteUnappliedCreditPayments(ctx context.Context, creditID string) (int64, error) {
@@ -298,10 +299,10 @@ func (q *Queries) DeleteUnappliedCreditPayments(ctx context.Context, creditID st
 
 const deleteUnappliedScheduledOnDate = `-- name: DeleteUnappliedScheduledOnDate :execrows
 DELETE FROM credit_payments
-WHERE credit_id = ?
+WHERE credit_id = $1
   AND kind = 'scheduled'
-  AND is_applied = 0
-  AND payment_date = ?
+  AND is_applied = FALSE
+  AND payment_date = $2
 `
 
 type DeleteUnappliedScheduledOnDateParams struct {
@@ -336,8 +337,8 @@ SELECT
     c.payment_interval,
     c.paid_amount,
     c.monthly_payment,
-    c.debit_account_id,
-    a.name AS debit_account_name,
+    c.debit_wallet_id,
+    a.name AS debit_wallet_name,
     c.debit_time_local,
     c.bank_id,
     c.bank_id_locked,
@@ -349,9 +350,9 @@ SELECT
     c.created_at,
     c.updated_at
 FROM credits c
-JOIN accounts a ON a.id = c.debit_account_id
+JOIN wallets a ON a.id = c.debit_wallet_id
 LEFT JOIN banks b ON b.id = c.bank_id
-WHERE c.id = ?1 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE c.id = $1 AND c.user_id = ANY($2::text[])
 `
 
 type GetCreditByIDParams struct {
@@ -367,9 +368,9 @@ type GetCreditByIDRow struct {
 	PrincipalAmount           int64   `json:"principal_amount"`
 	PropertyPrice             *int64  `json:"property_price"`
 	DownPayment               int64   `json:"down_payment"`
-	DownPaymentAffectsBalance int64   `json:"down_payment_affects_balance"`
+	DownPaymentAffectsBalance bool    `json:"down_payment_affects_balance"`
 	DownPaymentTransactionID  *string `json:"down_payment_transaction_id"`
-	PrincipalAffectsBalance   int64   `json:"principal_affects_balance"`
+	PrincipalAffectsBalance   bool    `json:"principal_affects_balance"`
 	PrincipalTransactionID    *string `json:"principal_transaction_id"`
 	IssueDate                 string  `json:"issue_date"`
 	TermMonths                int64   `json:"term_months"`
@@ -377,13 +378,13 @@ type GetCreditByIDRow struct {
 	PaymentInterval           string  `json:"payment_interval"`
 	PaidAmount                int64   `json:"paid_amount"`
 	MonthlyPayment            int64   `json:"monthly_payment"`
-	DebitAccountID            string  `json:"debit_account_id"`
-	DebitAccountName          string  `json:"debit_account_name"`
+	DebitWalletID             string  `json:"debit_wallet_id"`
+	DebitWalletName           string  `json:"debit_wallet_name"`
 	DebitTimeLocal            *string `json:"debit_time_local"`
 	BankID                    *string `json:"bank_id"`
-	BankIDLocked              int64   `json:"bank_id_locked"`
+	BankIDLocked              bool    `json:"bank_id_locked"`
 	BankName                  *string `json:"bank_name"`
-	AddedRetroactively        int64   `json:"added_retroactively"`
+	AddedRetroactively        bool    `json:"added_retroactively"`
 	RecordedAt                string  `json:"recorded_at"`
 	Status                    string  `json:"status"`
 	ClosedAt                  *string `json:"closed_at"`
@@ -392,18 +393,7 @@ type GetCreditByIDRow struct {
 }
 
 func (q *Queries) GetCreditByID(ctx context.Context, arg GetCreditByIDParams) (GetCreditByIDRow, error) {
-	query := getCreditByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getCreditByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetCreditByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -423,8 +413,8 @@ func (q *Queries) GetCreditByID(ctx context.Context, arg GetCreditByIDParams) (G
 		&i.PaymentInterval,
 		&i.PaidAmount,
 		&i.MonthlyPayment,
-		&i.DebitAccountID,
-		&i.DebitAccountName,
+		&i.DebitWalletID,
+		&i.DebitWalletName,
 		&i.DebitTimeLocal,
 		&i.BankID,
 		&i.BankIDLocked,
@@ -444,7 +434,7 @@ SELECT
     id, credit_id, transaction_id, amount, payment_date, kind,
     is_applied, exclude_from_stats, created_at
 FROM credit_payments
-WHERE id = ? AND credit_id = ?
+WHERE id = $1 AND credit_id = $2
 `
 
 type GetCreditPaymentByIDParams struct {
@@ -482,7 +472,7 @@ SELECT
     c.status AS credit_status
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-WHERE cp.id = ?1 AND cp.credit_id = ?2 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE cp.id = $1 AND cp.credit_id = $2 AND c.user_id = ANY($3::text[])
 `
 
 type GetCreditPaymentForUserParams struct {
@@ -498,25 +488,13 @@ type GetCreditPaymentForUserRow struct {
 	Amount        int64   `json:"amount"`
 	PaymentDate   string  `json:"payment_date"`
 	Kind          string  `json:"kind"`
-	IsApplied     int64   `json:"is_applied"`
+	IsApplied     bool    `json:"is_applied"`
 	PaidAmount    int64   `json:"paid_amount"`
 	CreditStatus  string  `json:"credit_status"`
 }
 
 func (q *Queries) GetCreditPaymentForUser(ctx context.Context, arg GetCreditPaymentForUserParams) (GetCreditPaymentForUserRow, error) {
-	query := getCreditPaymentForUser
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	queryParams = append(queryParams, arg.CreditID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getCreditPaymentForUser, arg.ID, arg.CreditID, pq.Array(arg.OwnerIds))
 	var i GetCreditPaymentForUserRow
 	err := row.Scan(
 		&i.ID,
@@ -543,7 +521,7 @@ SELECT
     c.status AS credit_status
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-WHERE cp.transaction_id = ?1 AND c.user_id IN (/*SLICE:owner_ids*/?)
+WHERE cp.transaction_id = $1 AND c.user_id = ANY($2::text[])
 `
 
 type GetCreditPaymentLinkByTransactionIDParams struct {
@@ -556,24 +534,13 @@ type GetCreditPaymentLinkByTransactionIDRow struct {
 	CreditID         string `json:"credit_id"`
 	PaymentAmount    int64  `json:"payment_amount"`
 	PaymentKind      string `json:"payment_kind"`
-	PaymentIsApplied int64  `json:"payment_is_applied"`
+	PaymentIsApplied bool   `json:"payment_is_applied"`
 	PaidAmount       int64  `json:"paid_amount"`
 	CreditStatus     string `json:"credit_status"`
 }
 
 func (q *Queries) GetCreditPaymentLinkByTransactionID(ctx context.Context, arg GetCreditPaymentLinkByTransactionIDParams) (GetCreditPaymentLinkByTransactionIDRow, error) {
-	query := getCreditPaymentLinkByTransactionID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.TransactionID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getCreditPaymentLinkByTransactionID, arg.TransactionID, pq.Array(arg.OwnerIds))
 	var i GetCreditPaymentLinkByTransactionIDRow
 	err := row.Scan(
 		&i.PaymentID,
@@ -589,9 +556,9 @@ func (q *Queries) GetCreditPaymentLinkByTransactionID(ctx context.Context, arg G
 
 const hasPaymentOnDate = `-- name: HasPaymentOnDate :one
 SELECT COUNT(*) FROM credit_payments
-WHERE credit_id = ?
-  AND payment_date = ?
-  AND is_applied = 1
+WHERE credit_id = $1
+  AND payment_date = $2
+  AND is_applied = TRUE
   AND kind IN ('early', 'auto', 'retroactive')
 `
 
@@ -613,10 +580,10 @@ INSERT INTO credits (
     down_payment_affects_balance, down_payment_transaction_id,
     principal_affects_balance, principal_transaction_id,
     issue_date, term_months, interest_rate,
-    payment_interval, paid_amount, monthly_payment, debit_account_id,
+    payment_interval, paid_amount, monthly_payment, debit_wallet_id,
     debit_time_local, bank_id, bank_id_locked,
     added_retroactively, recorded_at, status, closed_at, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 `
 
 type InsertCreditParams struct {
@@ -627,9 +594,9 @@ type InsertCreditParams struct {
 	PrincipalAmount           int64   `json:"principal_amount"`
 	PropertyPrice             *int64  `json:"property_price"`
 	DownPayment               int64   `json:"down_payment"`
-	DownPaymentAffectsBalance int64   `json:"down_payment_affects_balance"`
+	DownPaymentAffectsBalance bool    `json:"down_payment_affects_balance"`
 	DownPaymentTransactionID  *string `json:"down_payment_transaction_id"`
-	PrincipalAffectsBalance   int64   `json:"principal_affects_balance"`
+	PrincipalAffectsBalance   bool    `json:"principal_affects_balance"`
 	PrincipalTransactionID    *string `json:"principal_transaction_id"`
 	IssueDate                 string  `json:"issue_date"`
 	TermMonths                int64   `json:"term_months"`
@@ -637,11 +604,11 @@ type InsertCreditParams struct {
 	PaymentInterval           string  `json:"payment_interval"`
 	PaidAmount                int64   `json:"paid_amount"`
 	MonthlyPayment            int64   `json:"monthly_payment"`
-	DebitAccountID            string  `json:"debit_account_id"`
+	DebitWalletID             string  `json:"debit_wallet_id"`
 	DebitTimeLocal            *string `json:"debit_time_local"`
 	BankID                    *string `json:"bank_id"`
-	BankIDLocked              int64   `json:"bank_id_locked"`
-	AddedRetroactively        int64   `json:"added_retroactively"`
+	BankIDLocked              bool    `json:"bank_id_locked"`
+	AddedRetroactively        bool    `json:"added_retroactively"`
 	RecordedAt                string  `json:"recorded_at"`
 	Status                    string  `json:"status"`
 	ClosedAt                  *string `json:"closed_at"`
@@ -668,7 +635,7 @@ func (q *Queries) InsertCredit(ctx context.Context, arg InsertCreditParams) erro
 		arg.PaymentInterval,
 		arg.PaidAmount,
 		arg.MonthlyPayment,
-		arg.DebitAccountID,
+		arg.DebitWalletID,
 		arg.DebitTimeLocal,
 		arg.BankID,
 		arg.BankIDLocked,
@@ -686,7 +653,7 @@ const insertCreditPayment = `-- name: InsertCreditPayment :exec
 INSERT INTO credit_payments (
     id, credit_id, transaction_id, amount, payment_date, kind,
     is_applied, exclude_from_stats, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertCreditPaymentParams struct {
@@ -696,8 +663,8 @@ type InsertCreditPaymentParams struct {
 	Amount           int64   `json:"amount"`
 	PaymentDate      string  `json:"payment_date"`
 	Kind             string  `json:"kind"`
-	IsApplied        int64   `json:"is_applied"`
-	ExcludeFromStats int64   `json:"exclude_from_stats"`
+	IsApplied        bool    `json:"is_applied"`
+	ExcludeFromStats bool    `json:"exclude_from_stats"`
 	CreatedAt        string  `json:"created_at"`
 }
 
@@ -732,7 +699,7 @@ type ListActiveCreditsForScheduleRepairRow struct {
 	InterestRate       float64 `json:"interest_rate"`
 	PaymentInterval    string  `json:"payment_interval"`
 	MonthlyPayment     int64   `json:"monthly_payment"`
-	AddedRetroactively int64   `json:"added_retroactively"`
+	AddedRetroactively bool    `json:"added_retroactively"`
 	CreditKind         string  `json:"credit_kind"`
 }
 
@@ -772,7 +739,7 @@ func (q *Queries) ListActiveCreditsForScheduleRepair(ctx context.Context) ([]Lis
 
 const listCreditPaymentTransactionIDs = `-- name: ListCreditPaymentTransactionIDs :many
 SELECT transaction_id FROM credit_payments
-WHERE credit_id = ? AND transaction_id IS NOT NULL
+WHERE credit_id = $1 AND transaction_id IS NOT NULL
 `
 
 func (q *Queries) ListCreditPaymentTransactionIDs(ctx context.Context, creditID string) ([]*string, error) {
@@ -812,7 +779,7 @@ SELECT
     t.kind AS transaction_kind
 FROM credit_payments cp
 LEFT JOIN transactions t ON t.id = cp.transaction_id
-WHERE cp.credit_id = ?
+WHERE cp.credit_id = $1
 ORDER BY cp.payment_date ASC, cp.created_at ASC
 `
 
@@ -823,8 +790,8 @@ type ListCreditPaymentsRow struct {
 	Amount           int64   `json:"amount"`
 	PaymentDate      string  `json:"payment_date"`
 	Kind             string  `json:"kind"`
-	IsApplied        int64   `json:"is_applied"`
-	ExcludeFromStats int64   `json:"exclude_from_stats"`
+	IsApplied        bool    `json:"is_applied"`
+	ExcludeFromStats bool    `json:"exclude_from_stats"`
 	CreatedAt        string  `json:"created_at"`
 	TransactionKind  *string `json:"transaction_kind"`
 }
@@ -882,8 +849,8 @@ SELECT
     c.payment_interval,
     c.paid_amount,
     c.monthly_payment,
-    c.debit_account_id,
-    a.name AS debit_account_name,
+    c.debit_wallet_id,
+    a.name AS debit_wallet_name,
     c.debit_time_local,
     c.bank_id,
     c.bank_id_locked,
@@ -895,17 +862,17 @@ SELECT
     c.created_at,
     c.updated_at
 FROM credits c
-JOIN accounts a ON a.id = c.debit_account_id
+JOIN wallets a ON a.id = c.debit_wallet_id
 LEFT JOIN banks b ON b.id = c.bank_id
-WHERE c.user_id IN (/*SLICE:owner_ids*/?)
-  AND (? = '' OR c.status = ?)
+WHERE c.user_id = ANY($3::text[])
+  AND ($1 = '' OR c.status = $2)
 ORDER BY c.status ASC, c.issue_date DESC, c.created_at DESC
 `
 
 type ListCreditsByUserParams struct {
-	OwnerIds []string    `json:"owner_ids"`
-	Column2  interface{} `json:"column_2"`
+	Column1  interface{} `json:"column_1"`
 	Status   string      `json:"status"`
+	OwnerIds []string    `json:"owner_ids"`
 }
 
 type ListCreditsByUserRow struct {
@@ -916,9 +883,9 @@ type ListCreditsByUserRow struct {
 	PrincipalAmount           int64   `json:"principal_amount"`
 	PropertyPrice             *int64  `json:"property_price"`
 	DownPayment               int64   `json:"down_payment"`
-	DownPaymentAffectsBalance int64   `json:"down_payment_affects_balance"`
+	DownPaymentAffectsBalance bool    `json:"down_payment_affects_balance"`
 	DownPaymentTransactionID  *string `json:"down_payment_transaction_id"`
-	PrincipalAffectsBalance   int64   `json:"principal_affects_balance"`
+	PrincipalAffectsBalance   bool    `json:"principal_affects_balance"`
 	PrincipalTransactionID    *string `json:"principal_transaction_id"`
 	IssueDate                 string  `json:"issue_date"`
 	TermMonths                int64   `json:"term_months"`
@@ -926,13 +893,13 @@ type ListCreditsByUserRow struct {
 	PaymentInterval           string  `json:"payment_interval"`
 	PaidAmount                int64   `json:"paid_amount"`
 	MonthlyPayment            int64   `json:"monthly_payment"`
-	DebitAccountID            string  `json:"debit_account_id"`
-	DebitAccountName          string  `json:"debit_account_name"`
+	DebitWalletID             string  `json:"debit_wallet_id"`
+	DebitWalletName           string  `json:"debit_wallet_name"`
 	DebitTimeLocal            *string `json:"debit_time_local"`
 	BankID                    *string `json:"bank_id"`
-	BankIDLocked              int64   `json:"bank_id_locked"`
+	BankIDLocked              bool    `json:"bank_id_locked"`
 	BankName                  *string `json:"bank_name"`
-	AddedRetroactively        int64   `json:"added_retroactively"`
+	AddedRetroactively        bool    `json:"added_retroactively"`
 	RecordedAt                string  `json:"recorded_at"`
 	Status                    string  `json:"status"`
 	ClosedAt                  *string `json:"closed_at"`
@@ -941,19 +908,7 @@ type ListCreditsByUserRow struct {
 }
 
 func (q *Queries) ListCreditsByUser(ctx context.Context, arg ListCreditsByUserParams) ([]ListCreditsByUserRow, error) {
-	query := listCreditsByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column2)
-	queryParams = append(queryParams, arg.Status)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listCreditsByUser, arg.Column1, arg.Status, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -979,8 +934,8 @@ func (q *Queries) ListCreditsByUser(ctx context.Context, arg ListCreditsByUserPa
 			&i.PaymentInterval,
 			&i.PaidAmount,
 			&i.MonthlyPayment,
-			&i.DebitAccountID,
-			&i.DebitAccountName,
+			&i.DebitWalletID,
+			&i.DebitWalletName,
 			&i.DebitTimeLocal,
 			&i.BankID,
 			&i.BankIDLocked,
@@ -1018,15 +973,15 @@ SELECT
     cp.created_at,
     c.user_id,
     c.name AS credit_name,
-    c.debit_account_id,
+    c.debit_wallet_id,
     c.debit_time_local,
     c.status AS credit_status
 FROM credit_payments cp
 JOIN credits c ON c.id = cp.credit_id
-WHERE cp.is_applied = 0
+WHERE cp.is_applied = FALSE
   AND cp.kind = 'scheduled'
   AND c.status = 'active'
-  AND cp.payment_date <= ?
+  AND cp.payment_date <= $1
 ORDER BY cp.payment_date ASC
 `
 
@@ -1037,12 +992,12 @@ type ListDueCreditPaymentsRow struct {
 	Amount           int64   `json:"amount"`
 	PaymentDate      string  `json:"payment_date"`
 	Kind             string  `json:"kind"`
-	IsApplied        int64   `json:"is_applied"`
-	ExcludeFromStats int64   `json:"exclude_from_stats"`
+	IsApplied        bool    `json:"is_applied"`
+	ExcludeFromStats bool    `json:"exclude_from_stats"`
 	CreatedAt        string  `json:"created_at"`
 	UserID           string  `json:"user_id"`
 	CreditName       *string `json:"credit_name"`
-	DebitAccountID   string  `json:"debit_account_id"`
+	DebitWalletID    string  `json:"debit_wallet_id"`
 	DebitTimeLocal   *string `json:"debit_time_local"`
 	CreditStatus     string  `json:"credit_status"`
 }
@@ -1068,7 +1023,7 @@ func (q *Queries) ListDueCreditPayments(ctx context.Context, paymentDate string)
 			&i.CreatedAt,
 			&i.UserID,
 			&i.CreditName,
-			&i.DebitAccountID,
+			&i.DebitWalletID,
 			&i.DebitTimeLocal,
 			&i.CreditStatus,
 		); err != nil {
@@ -1117,8 +1072,8 @@ func (q *Queries) ListUsersWithLinkedCreditPayments(ctx context.Context) ([]stri
 
 const markCreditPaymentApplied = `-- name: MarkCreditPaymentApplied :execrows
 UPDATE credit_payments
-SET is_applied = 1
-WHERE id = ? AND credit_id = ? AND is_applied = 0 AND transaction_id IS NOT NULL
+SET is_applied = TRUE
+WHERE id = $1 AND credit_id = $2 AND is_applied = FALSE AND transaction_id IS NOT NULL
 `
 
 type MarkCreditPaymentAppliedParams struct {
@@ -1136,21 +1091,21 @@ func (q *Queries) MarkCreditPaymentApplied(ctx context.Context, arg MarkCreditPa
 
 const relinkCreditPaymentExpenseCategories = `-- name: RelinkCreditPaymentExpenseCategories :execrows
 UPDATE transactions
-SET category_id = ?,
+SET category_id = $1,
     subcategory_id = NULL,
-    updated_at = ?
-WHERE transactions.user_id = ?
+    updated_at = $2
+WHERE transactions.user_id = $3
   AND transactions.type = 'expense'
   AND transactions.id IN (
     SELECT cp.transaction_id
     FROM credit_payments cp
     JOIN credits c ON c.id = cp.credit_id
-    WHERE c.user_id = ?
+    WHERE c.user_id = $4
       AND cp.transaction_id IS NOT NULL
   )
   AND (
     transactions.category_id IS NULL
-    OR transactions.category_id != ?
+    OR transactions.category_id != $5
     OR transactions.subcategory_id IS NOT NULL
   )
 `
@@ -1179,21 +1134,21 @@ func (q *Queries) RelinkCreditPaymentExpenseCategories(ctx context.Context, arg 
 
 const relinkCreditPaymentIncomeCategories = `-- name: RelinkCreditPaymentIncomeCategories :execrows
 UPDATE transactions
-SET category_id = ?,
+SET category_id = $1,
     subcategory_id = NULL,
-    updated_at = ?
-WHERE transactions.user_id = ?
+    updated_at = $2
+WHERE transactions.user_id = $3
   AND transactions.type = 'income'
   AND transactions.id IN (
     SELECT cp.transaction_id
     FROM credit_payments cp
     JOIN credits c ON c.id = cp.credit_id
-    WHERE c.user_id = ?
+    WHERE c.user_id = $4
       AND cp.transaction_id IS NOT NULL
   )
   AND (
     transactions.category_id IS NULL
-    OR transactions.category_id != ?
+    OR transactions.category_id != $5
     OR transactions.subcategory_id IS NOT NULL
   )
 `
@@ -1222,8 +1177,8 @@ func (q *Queries) RelinkCreditPaymentIncomeCategories(ctx context.Context, arg R
 
 const reopenCredit = `-- name: ReopenCredit :execrows
 UPDATE credits
-SET status = 'active', closed_at = NULL, updated_at = ?
-WHERE id = ? AND user_id = ? AND status = 'closed'
+SET status = 'active', closed_at = NULL, updated_at = $1
+WHERE id = $2 AND user_id = $3 AND status = 'closed'
 `
 
 type ReopenCreditParams struct {
@@ -1242,8 +1197,8 @@ func (q *Queries) ReopenCredit(ctx context.Context, arg ReopenCreditParams) (int
 
 const revertCreditPaymentLink = `-- name: RevertCreditPaymentLink :execrows
 UPDATE credit_payments
-SET transaction_id = NULL, is_applied = 0, kind = 'scheduled'
-WHERE id = ? AND credit_id = ? AND transaction_id = ? AND is_applied = 1
+SET transaction_id = NULL, is_applied = FALSE, kind = 'scheduled'
+WHERE id = $1 AND credit_id = $2 AND transaction_id = $3 AND is_applied = TRUE
 `
 
 type RevertCreditPaymentLinkParams struct {
@@ -1262,8 +1217,8 @@ func (q *Queries) RevertCreditPaymentLink(ctx context.Context, arg RevertCreditP
 
 const setCreditDownPaymentTransaction = `-- name: SetCreditDownPaymentTransaction :exec
 UPDATE credits
-SET down_payment_transaction_id = ?
-WHERE id = ? AND user_id = ?
+SET down_payment_transaction_id = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type SetCreditDownPaymentTransactionParams struct {
@@ -1279,8 +1234,8 @@ func (q *Queries) SetCreditDownPaymentTransaction(ctx context.Context, arg SetCr
 
 const setCreditPrincipalTransaction = `-- name: SetCreditPrincipalTransaction :exec
 UPDATE credits
-SET principal_transaction_id = ?
-WHERE id = ? AND user_id = ?
+SET principal_transaction_id = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type SetCreditPrincipalTransactionParams struct {
@@ -1295,7 +1250,7 @@ func (q *Queries) SetCreditPrincipalTransaction(ctx context.Context, arg SetCred
 }
 
 const unlinkCreditPaymentTransactions = `-- name: UnlinkCreditPaymentTransactions :exec
-UPDATE credit_payments SET transaction_id = NULL WHERE credit_id = ?
+UPDATE credit_payments SET transaction_id = NULL WHERE credit_id = $1
 `
 
 func (q *Queries) UnlinkCreditPaymentTransactions(ctx context.Context, creditID string) error {
@@ -1306,23 +1261,23 @@ func (q *Queries) UnlinkCreditPaymentTransactions(ctx context.Context, creditID 
 const updateCredit = `-- name: UpdateCredit :execrows
 UPDATE credits
 SET
-    name = ?,
-    monthly_payment = ?,
-    debit_account_id = ?,
-    debit_time_local = ?,
-    bank_id = ?,
-    bank_id_locked = ?,
-    updated_at = ?
-WHERE id = ? AND user_id = ? AND status = 'active'
+    name = $1,
+    monthly_payment = $2,
+    debit_wallet_id = $3,
+    debit_time_local = $4,
+    bank_id = $5,
+    bank_id_locked = $6,
+    updated_at = $7
+WHERE id = $8 AND user_id = $9 AND status = 'active'
 `
 
 type UpdateCreditParams struct {
 	Name           *string `json:"name"`
 	MonthlyPayment int64   `json:"monthly_payment"`
-	DebitAccountID string  `json:"debit_account_id"`
+	DebitWalletID  string  `json:"debit_wallet_id"`
 	DebitTimeLocal *string `json:"debit_time_local"`
 	BankID         *string `json:"bank_id"`
-	BankIDLocked   int64   `json:"bank_id_locked"`
+	BankIDLocked   bool    `json:"bank_id_locked"`
 	UpdatedAt      string  `json:"updated_at"`
 	ID             string  `json:"id"`
 	UserID         string  `json:"user_id"`
@@ -1332,7 +1287,7 @@ func (q *Queries) UpdateCredit(ctx context.Context, arg UpdateCreditParams) (int
 	result, err := q.db.ExecContext(ctx, updateCredit,
 		arg.Name,
 		arg.MonthlyPayment,
-		arg.DebitAccountID,
+		arg.DebitWalletID,
 		arg.DebitTimeLocal,
 		arg.BankID,
 		arg.BankIDLocked,
@@ -1348,8 +1303,8 @@ func (q *Queries) UpdateCredit(ctx context.Context, arg UpdateCreditParams) (int
 
 const updateCreditPaidAmount = `-- name: UpdateCreditPaidAmount :exec
 UPDATE credits
-SET paid_amount = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET paid_amount = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type UpdateCreditPaidAmountParams struct {
@@ -1369,36 +1324,10 @@ func (q *Queries) UpdateCreditPaidAmount(ctx context.Context, arg UpdateCreditPa
 	return err
 }
 
-const updateFutureTransactionAccount = `-- name: UpdateFutureTransactionAccount :execrows
-UPDATE transactions
-SET account_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ? AND kind = 'future'
-`
-
-type UpdateFutureTransactionAccountParams struct {
-	AccountID string `json:"account_id"`
-	UpdatedAt string `json:"updated_at"`
-	ID        string `json:"id"`
-	UserID    string `json:"user_id"`
-}
-
-func (q *Queries) UpdateFutureTransactionAccount(ctx context.Context, arg UpdateFutureTransactionAccountParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateFutureTransactionAccount,
-		arg.AccountID,
-		arg.UpdatedAt,
-		arg.ID,
-		arg.UserID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const updateFutureTransactionAmount = `-- name: UpdateFutureTransactionAmount :execrows
 UPDATE transactions
-SET amount = ?, updated_at = ?
-WHERE id = ? AND user_id = ? AND kind = 'future'
+SET amount = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4 AND kind = 'future'
 `
 
 type UpdateFutureTransactionAmountParams struct {
@@ -1421,10 +1350,36 @@ func (q *Queries) UpdateFutureTransactionAmount(ctx context.Context, arg UpdateF
 	return result.RowsAffected()
 }
 
+const updateFutureTransactionWallet = `-- name: UpdateFutureTransactionWallet :execrows
+UPDATE transactions
+SET wallet_id = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4 AND kind = 'future'
+`
+
+type UpdateFutureTransactionWalletParams struct {
+	WalletID  string `json:"wallet_id"`
+	UpdatedAt string `json:"updated_at"`
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+}
+
+func (q *Queries) UpdateFutureTransactionWallet(ctx context.Context, arg UpdateFutureTransactionWalletParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateFutureTransactionWallet,
+		arg.WalletID,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateScheduledCreditPaymentAmount = `-- name: UpdateScheduledCreditPaymentAmount :execrows
 UPDATE credit_payments
-SET amount = ?
-WHERE id = ? AND credit_id = ? AND is_applied = 0 AND kind = 'scheduled'
+SET amount = $1
+WHERE id = $2 AND credit_id = $3 AND is_applied = FALSE AND kind = 'scheduled'
 `
 
 type UpdateScheduledCreditPaymentAmountParams struct {

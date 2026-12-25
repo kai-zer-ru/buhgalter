@@ -2,7 +2,7 @@
 
 **Реализовано** в **v1.7.0** ([ROADMAP](../ROADMAP.md#v170)): веб — постоянный канал + cooldown SWR. Android пока без сокета (SWR ~1 мин).
 
-Веб держит **одно постоянное соединение** и получает с сервера сигнал «данные изменились»; CRUD остаётся на `GET/POST /api/v1/...`. Без сокета (прокси без Upgrade, старый сервер) — тихий откат на SWR с cooldown.
+Веб держит **одно постоянное соединение** и получает с сервера сигнал «данные изменились»; CRUD остаётся на `GET/POST /api/v2/...`. Без сокета (прокси без Upgrade, старый сервер) — тихий откат на SWR с cooldown.
 
 Связанные документы: [ui-api-cache.md](../docs/ui-api-cache.md), [webhooks.md](webhooks.md), [android-client-platform.md](../docs/android-client-platform.md), [install/nginx.md](../docs/install/nginx.md), [team-collaboration.md](team-collaboration.md).
 
@@ -65,7 +65,7 @@
   [браузер / Android foreground]
            │  WebSocket
            ▼
-  GET /api/v1/realtime  (Upgrade)
+  GET /api/v2/realtime  (Upgrade)
            │
            ▼
   in-memory Hub (по user_id)
@@ -81,7 +81,7 @@ REST остаётся единственным способом **изменит
 
 ### Эндпоинт
 
-- `GET /api/v1/realtime` — handshake WebSocket.
+- `GET /api/v2/realtime` — handshake WebSocket.
 - Та же авторизация, что у API: session cookie (веб, same-origin) или `Authorization: Bearer` (Android / внешний клиент). Токен **не** класть в query (`?token=`) — попадёт в access-логи nginx.
 - Origin / Host сверять с `BUHGALTER_ALLOWED_HOSTS` и внешним URL из админки (CSRF на Upgrade).
 - Не кешировать: добавить путь в исключения [apicache](../docs/ui-api-cache.md) рядом с `/health` и `/sync/transaction-changes`.
@@ -109,7 +109,7 @@ REST остаётся единственным способом **изменит
   "at": "2026-09-18T12:00:00Z",
   "entities": ["transaction", "account"],
   "ids": ["…"],
-  "hint_paths": ["/api/v1/dashboard", "/api/v1/accounts"]
+  "hint_paths": ["/api/v2/dashboard", "/api/v2/wallets"]
 }
 ```
 
@@ -124,12 +124,12 @@ REST остаётся единственным способом **изменит
 
 MVP можно упростить до одного грубого `invalidate` без `hint_paths`: открытая страница одна, лишний GET по её путям дешевле нынешнего прогрева всего кеша. Тонкие `entities`/`ids` — вторая очередь, стыкуется с уже существующей лентой `user_change_events`.
 
-**С v1.7.0:** сервер шлёт `hint_paths` + `entities` по типу мутации (`apicache.HintsForMutation`); клиент сбрасывает только эти пути и soft-reload совпадающих блоков. Пустые `hint_paths` — грубый invalidate (scheduler без контекста пути, неизвестный write).
+**С v1.7.0:** сервер шлёт `hint_paths` + `entities` по типу мутации (`api_cache.HintsForMutation`); клиент сбрасывает только эти пути и soft-reload совпадающих блоков. Пустые `hint_paths` — грубый invalidate (scheduler без контекста пути, неизвестный write).
 
 Клиент → сервер (опционально, не в первом срезе):
 
 ```json
-{ "v": 1, "type": "subscribe", "paths": ["/api/v1/dashboard"] }
+{ "v": 1, "type": "subscribe", "paths": ["/api/v2/dashboard"] }
 ```
 
 Без подписки сервер шлёт все события пользователя — для 1–2 вкладок это нормально.
@@ -196,7 +196,7 @@ WebView сидит на `https://localhost`. REST уже не идёт «гол�
 Дополнить [install/nginx.md](../docs/install/nginx.md) и `docker/nginx.conf.example`:
 
 ```nginx
-location /api/v1/realtime {
+location /api/v2/realtime {
     proxy_pass http://127.0.0.1:8765;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
@@ -242,7 +242,7 @@ Caddy обычно проксирует Upgrade сам; Cloudflare — WebSocket
 
 ### 2. WebSocket + веб
 
-- [x] `GET /api/v1/realtime`, OpenAPI (описание handshake; WS в OpenAPI ограничен — текстом).
+- [x] `GET /api/v2/realtime`, OpenAPI (описание handshake; WS в OpenAPI ограничен — текстом).
 - [x] Клиент `web/src/lib/realtime.ts`: connect, backoff, fallback на SWR.
 - [x] Событие `invalidate` → refetch открытой страницы; при живом сокете выключить «revalidate на каждый GET».
 - [x] Документация nginx.

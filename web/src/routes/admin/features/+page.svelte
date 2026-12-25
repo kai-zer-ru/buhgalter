@@ -7,7 +7,7 @@
 	import GroupHeading from '$lib/components/GroupHeading.svelte';
 	import PageLoadGate from '$lib/components/PageLoadGate.svelte';
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
-	import { loadFeatureFlags } from '$lib/features';
+	import { loadFeatures } from '$lib/features';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
@@ -52,7 +52,7 @@
 				...f,
 				enabled: snap[f.key] ?? f.enabled
 			}));
-			await loadFeatureFlags();
+			await loadFeatures();
 		} catch (err) {
 			featureItems = prev;
 			toast.fromError(err);

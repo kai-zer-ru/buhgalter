@@ -3,7 +3,7 @@ export type EntityKind =
 	| 'transfer'
 	| 'category'
 	| 'debt'
-	| 'account'
+	| 'wallet'
 	| 'budget'
 	| 'credit'
 	| 'recurring'
@@ -12,23 +12,23 @@ export type EntityKind =
 export type PendingOp = 'create' | 'update' | 'delete';
 
 export type TransactionPayload = {
-	account_id: string;
+	wallet_id: string;
 	type: 'income' | 'expense';
 	amount: string;
 	description?: string;
 	category_id?: string;
 	subcategory_id?: string;
 	subcategory_name?: string;
-	merchant_id?: string;
-	merchant_name?: string;
+	shop_id?: string;
+	shop_name?: string;
 	tag_ids?: string[];
 	tag_names?: string[];
 	transaction_date: string;
 };
 
 export type TransferPayload = {
-	from_account_id: string;
-	to_account_id: string;
+	from_wallet_id: string;
+	to_wallet_id: string;
 	amount: string;
 	to_amount?: string;
 	commission?: string;
@@ -41,7 +41,7 @@ export type CategoryPayload = {
 	type: 'income' | 'expense';
 	icon: string;
 	sort_order?: number;
-	scope?: 'personal' | 'household';
+	scope?: 'personal' | 'family';
 };
 
 export type CategoryUpdatePayload = {
@@ -59,7 +59,7 @@ export type DebtPayload = {
 	due_date: string;
 	affects_balance: boolean;
 	description?: string;
-	account_id?: string;
+	wallet_id?: string;
 };
 
 export type DebtSettlePayload = {
@@ -67,35 +67,53 @@ export type DebtSettlePayload = {
 	amount?: string;
 	settled_at: string;
 	affects_balance: boolean;
-	account_id?: string;
+	wallet_id?: string;
 };
 
-export type AccountCreatePayload = {
+export type WalletCreatePayload = {
 	name: string;
-	type: 'cash' | 'bank' | 'credit_card';
+	type: 'cash' | 'bank' | 'credit_card' | 'deposit';
+	opened_on?: string;
+	target_amount?: string;
+	target_date?: string;
+	interest_rate?: number;
+	interest_period?: string;
+	interest_anchor?: string;
+	interest_time_local?: string;
+	alert_at_percent?: number;
 	bank_id?: string;
 	initial_balance: string;
 	credit_limit?: string;
-	payment_account_id?: string;
+	payment_wallet_id?: string;
 	currency?: string;
 	shared?: boolean;
 };
 
-export type AccountUpdatePayload = {
+export type WalletUpdatePayload = {
 	name: string;
 	bank_id?: string;
 	initial_balance?: string;
 	credit_limit?: string;
-	payment_account_id?: string | null;
+	payment_wallet_id?: string | null;
 	auto_topup_enabled?: boolean;
 	auto_topup_threshold?: string;
 	auto_topup_target?: string;
-	auto_topup_source_account_id?: string;
+	auto_topup_source_wallet_id?: string;
+	opened_on?: string;
+	target_amount?: string;
+	target_date?: string;
+	interest_rate?: number;
+	interest_period?: string;
+	interest_anchor?: string;
+	interest_time_local?: string;
+	alert_at_percent?: number;
+	rate_effective_from?: string;
+	clear_target?: boolean;
 };
 
 /** Archive / unarchive encoded as update payload for replay. */
-export type AccountStatusPayload =
-	| { action: 'archive'; transfer_to_account_id?: string }
+export type WalletStatusPayload =
+	| { action: 'archive'; transfer_to_wallet_id?: string }
 	| { action: 'unarchive' };
 
 export type BudgetPayload = {
@@ -103,7 +121,7 @@ export type BudgetPayload = {
 	scope: 'category' | 'subcategory' | 'all_expense';
 	category_id?: string;
 	subcategory_id?: string;
-	account_id?: string;
+	wallet_id?: string;
 	amount: string;
 	alert_at_percent?: number;
 	is_active?: boolean;
@@ -117,7 +135,7 @@ export type CreditMetaUpdatePayload = {
 	action: 'update';
 	credit_id: string;
 	name?: string | null;
-	debit_account_id?: string;
+	debit_wallet_id?: string;
 	debit_time_local?: string | null;
 	bank_id?: string | null;
 };
@@ -127,7 +145,7 @@ export type CreditPayPayload = {
 	credit_id: string;
 	amount: string;
 	payment_date: string;
-	account_id?: string;
+	wallet_id?: string;
 };
 
 export type CreditCompletePayload = {
@@ -167,7 +185,7 @@ export type RecurringPayload = {
 	type: 'income' | 'expense';
 	amount: string;
 	description?: string;
-	account_id: string;
+	wallet_id: string;
 	category_id: string;
 	subcategory_id?: string;
 	period: 'week' | 'two_weeks' | 'month' | 'year';
@@ -184,7 +202,7 @@ export type SubscriptionPayload = {
 	description?: string;
 	icon?: string;
 	website_url?: string;
-	account_id: string;
+	wallet_id: string;
 	period: 'week' | 'two_weeks' | 'month' | 'quarter' | 'half_year' | 'year';
 	weekday?: number;
 	day_of_month?: number;
@@ -203,9 +221,9 @@ export type OutboxPayload =
 	| CategoryUpdatePayload
 	| DebtPayload
 	| DebtSettlePayload
-	| AccountCreatePayload
-	| AccountUpdatePayload
-	| AccountStatusPayload
+	| WalletCreatePayload
+	| WalletUpdatePayload
+	| WalletStatusPayload
 	| BudgetPayload
 	| CreditActionPayload
 	| RecurringPayload
@@ -240,13 +258,13 @@ export function makeLocalKey(): string {
 	return `${LOCAL_KEY_PREFIX}${id}`;
 }
 
-export function isAccountStatusPayload(p: unknown): p is AccountStatusPayload {
+export function isWalletStatusPayload(p: unknown): p is WalletStatusPayload {
 	return (
 		!!p &&
 		typeof p === 'object' &&
 		'action' in p &&
-		((p as AccountStatusPayload).action === 'archive' ||
-			(p as AccountStatusPayload).action === 'unarchive')
+		((p as WalletStatusPayload).action === 'archive' ||
+			(p as WalletStatusPayload).action === 'unarchive')
 	);
 }
 

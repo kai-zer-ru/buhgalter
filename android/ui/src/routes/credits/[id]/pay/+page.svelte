@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import { _ } from 'svelte-i18n';
-	import { getCredit, listAccounts, type Account, type Credit } from '$lib/api/client';
+	import { getCredit, listWallets, type Wallet, type Credit } from '$lib/api/client';
 	import { addCreditPayment } from '$lib/offline/credits-api';
 	import { parseFormReturnPath } from '$lib/android/form-routes';
 	import { leaveForm } from '$lib/android/form-nav';
@@ -13,7 +13,7 @@
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
 	import { dateOnlyPicker } from '$lib/datetime-picker-standards';
 	import MoneyDisplay from '$lib/components/MoneyDisplay.svelte';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions } from '$lib/select-options';
 	import { fromDatetimeLocalValue } from '$lib/dates';
 	import { toAPIAmount } from '$lib/money';
 	import { user } from '$lib/stores/auth';
@@ -29,15 +29,15 @@
 	const currency = $derived($user?.currency ?? 'RUB');
 
 	let credit = $state<Credit | null>(null);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
 	let saving = $state(false);
 	let payAmount = $state('');
-	let payAccountId = $state('');
+	let payWalletId = $state('');
 	let payDateLocal = $state('');
 
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const payRemaining = $derived(() => {
 		if (!credit || !payAmount) return null;
 		const amt = Math.round(parseFloat(payAmount.replace(',', '.')) * 100) || 0;
@@ -52,13 +52,13 @@
 	async function load() {
 		loading = true;
 		try {
-			const [c, accs] = await Promise.all([getCredit(creditId), listAccounts()]);
+			const [c, accs] = await Promise.all([getCredit(creditId), listWallets()]);
 			credit = c;
-			accounts = accs.filter((a) => a.status === 'active');
+			wallets = accs.filter((a) => a.status === 'active');
 			const amountQ = $page.url.searchParams.get('amount');
 			const dateQ = $page.url.searchParams.get('date');
 			payAmount = amountQ ?? defaultPayAmount(c);
-			payAccountId = c.debit_account_id;
+			payWalletId = c.debit_wallet_id;
 			payDateLocal = dateQ ?? defaultPayDate(c, tz);
 			loadError = null;
 		} catch (err) {
@@ -81,7 +81,7 @@
 			await addCreditPayment(credit.id, {
 				amount: toAPIAmount(payAmount),
 				payment_date: fromDatetimeLocalValue(payDateLocal, tz),
-				account_id: payAccountId || undefined
+				wallet_id: payWalletId || undefined
 			});
 			toast($_('common.saved'));
 			finish();
@@ -102,10 +102,10 @@
 					<MoneyInput bind:value={payAmount} />
 				</label>
 				<Select
-					id="pay-account"
-					label={$_('credits.pay.account')}
-					bind:value={payAccountId}
-					options={accountOptions}
+					id="pay-wallet"
+					label={$_('credits.pay.wallet')}
+					bind:value={payWalletId}
+					options={walletOptions}
 				/>
 				<DateTimePicker
 					label={$_('credits.pay.date')}

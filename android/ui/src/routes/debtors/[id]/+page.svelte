@@ -41,7 +41,7 @@
 	let ready = $state(false);
 
 	const debtorId = $derived($page.params.id ?? '');
-	const debtorApiPath = $derived(`/api/v1/debtors/${debtorId}`);
+	const debtorApiPath = $derived(`/api/v2/debtors/${debtorId}`);
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const currency = $derived($user?.currency ?? 'RUB');
 
@@ -70,9 +70,9 @@
 		if (
 			refCachePathMatches(update.path, [
 				debtorApiPath,
-				'/api/v1/debts?settled=false',
-				'/api/v1/debts?settled=true',
-				'/api/v1/debtors'
+				'/api/v2/debts?settled=false',
+				'/api/v2/debts?settled=true',
+				'/api/v2/debtors'
 			])
 		) {
 			void load({ background: true });

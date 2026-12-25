@@ -9,7 +9,7 @@
 	import { transactionNewPath, transferNewPath } from '$lib/android/form-routes';
 	import { toast } from '$lib/toast';
 	import { listMerchants } from '$lib/api/client';
-	import { toMerchantRefs } from '$lib/android/notification-intercept/merchant-match';
+	import { toMerchantRefs } from '$lib/android/notification-intercept/shop-match';
 	import { bankIdForPackage, walletIdForPackage } from '$lib/android/notification-intercept/banks';
 	import { parseBankNotification } from '$lib/android/notification-intercept/parsers';
 	import {
@@ -38,7 +38,7 @@
 	let scanning = $state(false);
 	let creatingKey = $state<string | null>(null);
 	let debug = $state<NativeListenerDebugState | null>(null);
-	let merchants = $state<{ id: string; name: string; aliases?: string[] }[]>([]);
+	let shops = $state<{ id: string; name: string; aliases?: string[] }[]>([]);
 
 	function refresh() {
 		if (!isNativeApp()) {
@@ -56,10 +56,10 @@
 		refresh();
 		void listMerchants()
 			.then((rows) => {
-				merchants = toMerchantRefs(rows);
+				shops = toMerchantRefs(rows);
 			})
 			.catch(() => {
-				merchants = [];
+				shops = [];
 			});
 	});
 
@@ -144,14 +144,14 @@
 	}
 
 	function isTransferPair(row: NotificationHistoryItem): boolean {
-		return Boolean(historyTransferComplement(row, items, getCurrentInterceptSettings(), merchants));
+		return Boolean(historyTransferComplement(row, items, getCurrentInterceptSettings(), shops));
 	}
 
 	async function createOperation(row: NotificationHistoryItem) {
 		const key = rowKey(row);
 		creatingKey = key;
 		try {
-			const prefill = await prefillFromHistoryItem(row, getCurrentInterceptSettings(), merchants);
+			const prefill = await prefillFromHistoryItem(row, getCurrentInterceptSettings(), shops);
 			if (!prefill) {
 				toast.error($_('bankNotifications.history.createFailed'));
 				return;
@@ -182,7 +182,7 @@
 				row,
 				items,
 				getCurrentInterceptSettings(),
-				merchants
+				shops
 			);
 			if (!prefill) {
 				toast.error($_('bankNotifications.drafts.pairInvalid'));

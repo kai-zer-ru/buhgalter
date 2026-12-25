@@ -20,7 +20,7 @@ describe('transactionsListPath', () => {
 			sort: 'date_desc'
 		});
 		expect(a).toBe(b);
-		expect(a).toBe('/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc');
+		expect(a).toBe('/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc');
 	});
 
 	it('home path constants match listTransactions param shapes used on home/warm', () => {
@@ -48,9 +48,9 @@ describe('transactionsListPath', () => {
 				kind: 'manual',
 				limit: '10',
 				page: '1',
-				scope: 'household',
+				scope: 'family',
 				sort: 'date_desc'
 			})
-		).toBe('/api/v1/transactions?kind=manual&limit=10&page=1&scope=household&sort=date_desc');
+		).toBe('/api/v2/transactions?kind=manual&limit=10&page=1&scope=family&sort=date_desc');
 	});
 });

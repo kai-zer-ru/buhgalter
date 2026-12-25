@@ -6,22 +6,19 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-// EnsureCreditPaymentCategories moves linked credit payment transactions into
-// the system «Кредиты» category (expense/income by type) and clears subcategory.
-// Idempotent: already-correct rows are skipped.
 func EnsureCreditPaymentCategories(ctx context.Context, db *sql.DB) error {
-	q := queries(db)
+	q := Queries(db)
 	userIDs, err := q.ListUsersWithLinkedCreditPayments(ctx)
 	if err != nil {
 		return fmt.Errorf("list users with linked credit payments: %w", err)
 	}
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	for _, userID := range userIDs {
-		expenseCat, err := categoryseed.CreditCategoryID(ctx, db, userID)
+		expenseCat, err := category_seed.CreditCategoryID(ctx, db, userID)
 		if err != nil {
 			return fmt.Errorf("credit expense category for %s: %w", userID, err)
 		}
@@ -34,7 +31,7 @@ func EnsureCreditPaymentCategories(ctx context.Context, db *sql.DB) error {
 		}); err != nil {
 			return fmt.Errorf("relink expense categories for %s: %w", userID, err)
 		}
-		incomeCat, err := categoryseed.CreditIncomeCategoryID(ctx, db, userID)
+		incomeCat, err := category_seed.CreditIncomeCategoryID(ctx, db, userID)
 		if err != nil {
 			return fmt.Errorf("credit income category for %s: %w", userID, err)
 		}

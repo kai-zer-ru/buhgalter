@@ -21,13 +21,13 @@ const receipt: ParsedReceipt = {
 	total_sum: 5000,
 	store_name: 'Shop',
 	items: [],
-	fns_check_url: 'https://example.com'
+	check_url: 'https://example.com'
 };
 
 function tx(amount: number): Transaction {
 	return {
 		id: 'tx-1',
-		account_id: 'acc-1',
+		wallet_id: 'acc-1',
 		type: 'expense',
 		amount,
 		amount_display: (amount / 100).toFixed(2),

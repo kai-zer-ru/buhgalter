@@ -7,16 +7,15 @@ import (
 )
 
 const (
-	maxConnsPerUser = 16
-	sendBuffer      = 8
+	MaxConnsPerUser = 16
+	SendBuffer      = 8
 	pingInterval    = 25 * time.Second
 	writeWait       = 10 * time.Second
 )
 
-// Conn is a single client subscription.
 type Conn struct {
 	userID    string
-	send      chan Event
+	Send      chan Event
 	closeOnce sync.Once
 	closed    chan struct{}
 }
@@ -28,32 +27,30 @@ func (c *Conn) close() {
 	})
 }
 
-// Hub fans out events to authenticated WebSocket clients by user_id.
 type Hub struct {
-	mu    sync.Mutex
-	conns map[string]map[*Conn]struct{} // userID → set
+	Mu    sync.Mutex
+	Conns map[string]map[*Conn]struct{} // userID → set
 }
 
 func NewHub() *Hub {
-	return &Hub{conns: make(map[string]map[*Conn]struct{})}
+	return &Hub{Conns: make(map[string]map[*Conn]struct{})}
 }
 
-// Register adds a connection; excess oldest connections for the user are closed.
 func (h *Hub) Register(userID string) *Conn {
 	c := &Conn{
 		userID: userID,
-		send:   make(chan Event, sendBuffer),
+		Send:   make(chan Event, SendBuffer),
 		closed: make(chan struct{}),
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	set := h.conns[userID]
+	h.Mu.Lock()
+	defer h.Mu.Unlock()
+	set := h.Conns[userID]
 	if set == nil {
 		set = make(map[*Conn]struct{})
-		h.conns[userID] = set
+		h.Conns[userID] = set
 	}
-	for len(set) >= maxConnsPerUser {
+	for len(set) >= MaxConnsPerUser {
 		var oldest *Conn
 		for existing := range set {
 			oldest = existing
@@ -69,74 +66,59 @@ func (h *Hub) Register(userID string) *Conn {
 	return c
 }
 
-// Unregister removes a connection.
 func (h *Hub) Unregister(c *Conn) {
 	if c == nil {
 		return
 	}
-	h.mu.Lock()
-	set := h.conns[c.userID]
+	h.Mu.Lock()
+	set := h.Conns[c.userID]
 	if set != nil {
 		delete(set, c)
 		if len(set) == 0 {
-			delete(h.conns, c.userID)
+			delete(h.Conns, c.userID)
 		}
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	c.close()
 }
 
-// Publish sends an event to all connections of userID (non-blocking per conn).
 func (h *Hub) Publish(userID string, ev Event) {
 	if h == nil || userID == "" {
 		return
 	}
-	h.mu.Lock()
-	set := h.conns[userID]
+	h.Mu.Lock()
+	set := h.Conns[userID]
 	targets := make([]*Conn, 0, len(set))
 	for c := range set {
 		targets = append(targets, c)
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 
 	for _, c := range targets {
 		select {
 		case <-c.closed:
-		case c.send <- ev:
+		case c.Send <- ev:
 		default:
 			h.drop(c)
 		}
 	}
 }
 
-// PublishInvalidate publishes a coarse (no hint_paths) invalidate event.
-func (h *Hub) PublishInvalidate(userID string) {
-	h.Publish(userID, NewInvalidate(nil, nil))
-}
-
-// PublishInvalidateHints publishes a path-aware invalidate event.
 func (h *Hub) PublishInvalidateHints(userID string, hintPaths, entities []string) {
 	h.Publish(userID, NewInvalidate(hintPaths, entities))
 }
 
 func (h *Hub) drop(c *Conn) {
-	h.mu.Lock()
-	set := h.conns[c.userID]
+	h.Mu.Lock()
+	set := h.Conns[c.userID]
 	if set != nil {
 		delete(set, c)
 		if len(set) == 0 {
-			delete(h.conns, c.userID)
+			delete(h.Conns, c.userID)
 		}
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	c.close()
-}
-
-// CountForUser returns live connections for tests.
-func (h *Hub) CountForUser(userID string) int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.conns[userID])
 }
 
 func encodeEvent(ev Event) ([]byte, error) {

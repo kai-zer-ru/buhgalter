@@ -10,14 +10,13 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 )
 
-const apiTokenPrefix = "bhg_"
+const ApiTokenPrefix = "bhg_"
 
-// defaultTokenLifetime is the expiry when the client does not set never_expires or expires_at.
-const defaultTokenLifetime = 30 * 24 * time.Hour
+const DefaultTokenLifetime = 30 * 24 * time.Hour
 
 var errTokenExpiresInvalid = errors.New("invalid expires_at")
 
-func resolveTokenExpiry(neverExpires bool, expiresAt *string, now time.Time) (dbValue any, responsePtr *string, perpetual bool, err error) {
+func ResolveTokenExpiry(neverExpires bool, expiresAt *string, now time.Time) (dbValue any, responsePtr *string, perpetual bool, err error) {
 	if neverExpires {
 		return nil, nil, true, nil
 	}
@@ -32,17 +31,17 @@ func resolveTokenExpiry(neverExpires bool, expiresAt *string, now time.Time) (db
 		s := t.UTC().Format(time.RFC3339)
 		return s, &s, false, nil
 	}
-	t := now.UTC().Add(defaultTokenLifetime)
+	t := now.UTC().Add(DefaultTokenLifetime)
 	s := t.Format(time.RFC3339)
 	return s, &s, false, nil
 }
 
-func generateAPIToken() (raw, hash, prefix string, err error) {
+func GenerateAPIToken() (raw, hash, prefix string, err error) {
 	b := make([]byte, 24)
 	if _, err = rand.Read(b); err != nil {
 		return "", "", "", err
 	}
-	raw = apiTokenPrefix + base64.RawURLEncoding.EncodeToString(b)
+	raw = ApiTokenPrefix + base64.RawURLEncoding.EncodeToString(b)
 	if len(raw) < 8 {
 		return "", "", "", fmt.Errorf("token too short")
 	}

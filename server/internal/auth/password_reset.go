@@ -20,8 +20,6 @@ type PasswordResetRequest struct {
 	CreatedAt   string `json:"created_at"`
 }
 
-// RequestPasswordReset records a password reset request for an existing user.
-// Returns nil when the login is unknown (caller should still respond with success).
 func RequestPasswordReset(ctx context.Context, db *sql.DB, login string) error {
 	login = strings.TrimSpace(login)
 	if login == "" {

@@ -24,25 +24,25 @@ describe('mergeInterceptBindings', () => {
 					{
 						bankId: 'tinkoff',
 						packageName: 'com.idamob.tinkoff.android',
-						accountId: 'acc-1'
+						walletId: 'acc-1'
 					}
 				],
-				cardBindings: [{ bankId: 'tinkoff', last4: '1111', accountId: 'acc-local' }]
+				cardBindings: [{ bankId: 'tinkoff', last4: '1111', walletId: 'acc-local' }]
 			},
 			{
 				bankBindings: [
 					{
 						bankId: 'sberbank',
 						packageName: 'ru.sberbankmobile',
-						accountId: 'acc-2'
+						walletId: 'acc-2'
 					}
 				],
-				cardBindings: [{ bankId: 'tinkoff', last4: '1111', accountId: 'acc-remote' }]
+				cardBindings: [{ bankId: 'tinkoff', last4: '1111', walletId: 'acc-remote' }]
 			}
 		);
 		expect(merged.bankBindings).toHaveLength(2);
 		expect(merged.cardBindings).toEqual([
-			{ bankId: 'tinkoff', last4: '1111', accountId: 'acc-local' }
+			{ bankId: 'tinkoff', last4: '1111', walletId: 'acc-local' }
 		]);
 	});
 });
@@ -60,10 +60,10 @@ describe('syncInterceptSettingsFromServer', () => {
 				{
 					package_name: 'com.idamob.tinkoff.android',
 					bank_id: 'tinkoff',
-					account_id: 'acc-1'
+					wallet_id: 'acc-1'
 				}
 			],
-			card_bindings: [{ bank_id: 'tinkoff', last4: '1234', account_id: 'acc-1' }]
+			card_bindings: [{ bank_id: 'tinkoff', last4: '1234', wallet_id: 'acc-1' }]
 		});
 
 		await syncInterceptSettingsFromServer('u1');
@@ -84,7 +84,7 @@ describe('syncInterceptSettingsFromServer', () => {
 					{
 						bankId: 'sberbank',
 						packageName: 'ru.sberbankmobile',
-						accountId: 'acc-sber'
+						walletId: 'acc-sber'
 					}
 				],
 				cardBindings: []
@@ -101,7 +101,7 @@ describe('syncInterceptSettingsFromServer', () => {
 				{
 					package_name: 'ru.sberbankmobile',
 					bank_id: 'sberbank',
-					account_id: 'acc-sber'
+					wallet_id: 'acc-sber'
 				}
 			],
 			card_bindings: []
@@ -119,7 +119,7 @@ describe('syncInterceptSettingsFromServer', () => {
 					{
 						bankId: 'tinkoff',
 						packageName: 'com.idamob.tinkoff.android',
-						accountId: 'acc-1'
+						walletId: 'acc-1'
 					}
 				],
 				cardBindings: []
@@ -145,7 +145,7 @@ describe('syncInterceptSettingsFromServer', () => {
 					{
 						bankId: 'tinkoff',
 						packageName: 'com.idamob.tinkoff.android',
-						accountId: 'acc-local'
+						walletId: 'acc-local'
 					}
 				],
 				cardBindings: []
@@ -157,7 +157,7 @@ describe('syncInterceptSettingsFromServer', () => {
 				{
 					package_name: 'ru.sberbankmobile',
 					bank_id: 'sberbank',
-					account_id: 'acc-remote'
+					wallet_id: 'acc-remote'
 				}
 			],
 			card_bindings: []
@@ -172,12 +172,12 @@ describe('syncInterceptSettingsFromServer', () => {
 				{
 					package_name: 'com.idamob.tinkoff.android',
 					bank_id: 'tinkoff',
-					account_id: 'acc-local'
+					wallet_id: 'acc-local'
 				},
 				{
 					package_name: 'ru.sberbankmobile',
 					bank_id: 'sberbank',
-					account_id: 'acc-remote'
+					wallet_id: 'acc-remote'
 				}
 			]),
 			card_bindings: []

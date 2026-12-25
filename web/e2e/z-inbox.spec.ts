@@ -1,16 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { selectCombobox } from './helpers/transactions';
 import { clearInboxQueue } from './helpers/inbox';
 import { openRowActions } from './helpers/ui';
 
 test('inbox lists uncategorized transaction and clears after category assign', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const tag = `E2E inbox ${Date.now()}`;
 	const amount = '15.00';
-	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount,
 		description: tag,
@@ -19,13 +19,13 @@ test('inbox lists uncategorized transaction and clears after category assign', a
 	const inboxPeek = await apiJSON<{ data: { id: string }[] }>(
 		page,
 		'GET',
-		'/api/v1/transactions/inbox?limit=50'
+		'/api/v2/transactions/inbox?limit=50'
 	);
 	expect(inboxPeek.data.some((t) => t.id === created.id)).toBe(true);
 
 	await page.goto('/transactions/inbox');
 	await waitAppReady(page);
-	const row = page.getByRole('row').filter({ hasText: account.name }).filter({ hasText: amount });
+	const row = page.getByRole('row').filter({ hasText: wallet.name }).filter({ hasText: amount });
 	await expect(row).toBeVisible({ timeout: 15_000 });
 	await openRowActions(row);
 	await page.getByRole('menuitem', { name: /изменить|edit/i }).click();
@@ -49,9 +49,9 @@ test('nav inbox hidden when queue empty', async ({ page }) => {
 });
 
 test('nav inbox badge shows count after uncategorized create', async ({ page }) => {
-	const account = await createCashAccount(page);
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	const wallet = await createCashWallet(page);
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '1.00',
 		description: `E2E badge ${Date.now()}`,

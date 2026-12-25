@@ -1,20 +1,20 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
-import { createCreditCardAccount } from './helpers/setup-data';
+import { createCreditCardWallet } from './helpers/setup-data';
 import { rowMenuAction } from './helpers/ui';
 
 test.describe('credit card — change limit', () => {
 	test('increase limit via menu and keep debt unchanged', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 720 });
-		const card = await createCreditCardAccount(page);
+		const card = await createCreditCardWallet(page);
 		const before = await apiJSON<{
 			id: string;
 			balance: number;
 			credit_limit: number;
-		}>(page, 'GET', `/api/v1/accounts/${card.id}`);
+		}>(page, 'GET', `/api/v2/wallets/${card.id}`);
 		const debtBefore = before.credit_limit - before.balance;
 
-		await page.goto('/accounts');
+		await page.goto('/wallets');
 		await waitAppReady(page);
 		const cardEl = page.locator('.card').filter({ hasText: card.name }).first();
 		await rowMenuAction(page, cardEl, 'Изменить лимит');
@@ -30,16 +30,16 @@ test.describe('credit card — change limit', () => {
 		const after = await apiJSON<{
 			balance: number;
 			credit_limit: number;
-		}>(page, 'GET', `/api/v1/accounts/${card.id}`);
+		}>(page, 'GET', `/api/v2/wallets/${card.id}`);
 		expect(after.credit_limit).toBe(7_000_000);
 		expect(after.credit_limit - after.balance).toBe(debtBefore);
 	});
 
 	test('decrease blocked when card is not fully paid', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 720 });
-		const card = await createCreditCardAccount(page);
+		const card = await createCreditCardWallet(page);
 
-		await page.goto('/accounts');
+		await page.goto('/wallets');
 		await waitAppReady(page);
 		const cardEl = page.locator('.card').filter({ hasText: card.name }).first();
 		await rowMenuAction(page, cardEl, 'Изменить лимит');

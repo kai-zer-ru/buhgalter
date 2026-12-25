@@ -15,10 +15,10 @@
 		parsePostLoginPath
 	} from '$lib/auth/post-login-redirect';
 	import { isPublicAppRoute, sessionExpiredTick } from '$lib/auth/session-expired';
-	import { householdMe, householdNavLabelKey } from '$lib/household/membership';
+	import { familyMe, familyNavLabelKey } from '$lib/family/membership';
 	import { invalidateApiCache } from '$lib/api/cache';
 	import {
-		clearFeatureFlags,
+		clearFeatures,
 		featureFlags,
 		featureRequiredForPath,
 		isFeatureEnabled
@@ -31,7 +31,7 @@
 	import { setLocale } from '$lib/i18n';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import PromptDialog from '$lib/components/PromptDialog.svelte';
-	import AccountTransferConfirmDialog from '$lib/components/AccountTransferConfirmDialog.svelte';
+	import WalletTransferConfirmDialog from '$lib/components/WalletTransferConfirmDialog.svelte';
 	import UpdateAvailableModal from '$lib/components/UpdateAvailableModal.svelte';
 	import AppIcon from '$lib/components/AppIcon.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
@@ -44,6 +44,7 @@
 
 	let { children } = $props();
 	let ready = $state(false);
+	let bootstrapDone = $state(false);
 	let bootError = $state<string | null>(null);
 	let navOpen = $state(false);
 	let mobileNavView = $state<'root' | 'other' | 'settings' | 'admin'>('root');
@@ -100,7 +101,7 @@
 		disconnectRealtime();
 		clearSessionHint();
 		clearRefCache();
-		clearFeatureFlags();
+		clearFeatures();
 		setRefCacheUserId(null);
 		user.set(null);
 		invalidateApiCache();
@@ -110,7 +111,7 @@
 	});
 
 	$effect(() => {
-		if (!ready || bootError) return;
+		if (!bootstrapDone || !ready || bootError) return;
 		if (isPublicAppRoute(path)) return;
 		if ($user === null) {
 			void goto(resolve(loginHrefFor(path, $page.url.search) as '/'), { replaceState: true });
@@ -166,9 +167,9 @@
 			isActive: (p) => p.startsWith('/transactions/inbox')
 		},
 		{
-			path: '/accounts',
-			labelKey: 'nav.accounts',
-			isActive: (p) => p.startsWith('/accounts')
+			path: '/wallets',
+			labelKey: 'nav.wallets',
+			isActive: (p) => p.startsWith('/wallets')
 		},
 		{
 			path: '/debts',
@@ -188,15 +189,15 @@
 			isActive: (p) => p.startsWith('/categories')
 		},
 		{
-			path: '/merchants',
-			labelKey: 'nav.merchants',
-			feature: 'merchants_tags',
-			isActive: (p) => p.startsWith('/merchants')
+			path: '/shops',
+			labelKey: 'nav.shops',
+			feature: 'shops_tags',
+			isActive: (p) => p.startsWith('/shops')
 		},
 		{
 			path: '/tags',
 			labelKey: 'nav.tags',
-			feature: 'merchants_tags',
+			feature: 'shops_tags',
 			isActive: (p) => p.startsWith('/tags')
 		},
 		{
@@ -241,10 +242,10 @@
 			isActive: (p) => p === '/settings/tokens'
 		},
 		{
-			path: '/settings/household',
-			labelKey: 'settings.tab.household',
-			feature: 'household',
-			isActive: (p) => p.startsWith('/settings/household')
+			path: '/settings/family',
+			labelKey: 'settings.tab.family',
+			feature: 'family',
+			isActive: (p) => p.startsWith('/settings/family')
 		},
 		{
 			path: '/settings/notifications',
@@ -275,8 +276,8 @@
 		settingsNavItemsAll
 			.filter((item) => !item.feature || isFeatureEnabled(item.feature, $featureFlags))
 			.map((item) =>
-				item.path === '/settings/household'
-					? { ...item, labelKey: householdNavLabelKey($householdMe) }
+				item.path === '/settings/family'
+					? { ...item, labelKey: familyNavLabelKey($familyMe) }
 					: item
 			)
 	);
@@ -313,12 +314,12 @@
 		return (
 			p.startsWith('/transactions/inbox') ||
 			p.startsWith('/category-rules') ||
-			p.startsWith('/accounts') ||
+			p.startsWith('/wallets') ||
 			p.startsWith('/debts') ||
 			p.startsWith('/debtors') ||
 			p.startsWith('/credits') ||
 			p.startsWith('/categories') ||
-			p.startsWith('/merchants') ||
+			p.startsWith('/shops') ||
 			p.startsWith('/tags') ||
 			p.startsWith('/recurring-operations') ||
 			p.startsWith('/subscriptions') ||
@@ -364,12 +365,13 @@
 	}
 
 	async function goReady(route: string) {
-		ready = true;
 		await goto(resolve(route as '/'));
+		ready = true;
 	}
 
 	async function bootstrap() {
 		bootError = null;
+		bootstrapDone = false;
 		const softBoot = get(user) !== null && hasRecentSession();
 		if (!softBoot) {
 			ready = false;
@@ -382,6 +384,18 @@
 		const currentSearch = $page.url.search;
 		try {
 			const status = await getSetupStatus();
+			if (status.restore_running) {
+				const dest =
+					status.restore_job?.source === 'setup' || !status.configured
+						? '/setup'
+						: '/admin/backups';
+				if (currentPath !== dest) {
+					await goReady(dest);
+					return;
+				}
+				ready = true;
+				return;
+			}
 			if (!status.configured && currentPath !== '/setup') {
 				await goReady('/setup');
 				return;
@@ -435,6 +449,8 @@
 				bootError = 'server_unavailable';
 				return;
 			}
+		} finally {
+			bootstrapDone = true;
 		}
 		ready = true;
 	}
@@ -690,7 +706,7 @@
 
 <ConfirmDialog />
 <PromptDialog />
-<AccountTransferConfirmDialog />
+<WalletTransferConfirmDialog />
 {#if pendingUpdate && $user?.is_admin}
 	<UpdateAvailableModal update={pendingUpdate} onclose={() => (pendingUpdate = null)} />
 {/if}

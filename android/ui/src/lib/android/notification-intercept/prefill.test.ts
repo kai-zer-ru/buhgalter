@@ -20,8 +20,8 @@ describe('intercept prefill', () => {
 		expect(takeInterceptPrefill()).toEqual({
 			description: 'Shop',
 			amount: '10.00',
-			accountId: undefined,
-			merchantId: undefined,
+			walletId: undefined,
+			shopId: undefined,
 			merchantName: undefined,
 			categoryId: undefined,
 			subcategoryId: undefined,
@@ -57,12 +57,12 @@ describe('intercept prefill', () => {
 				merchantText: 'Cafe',
 				rawHash: 'h'
 			},
-			accountId: 'a1',
+			walletId: 'a1',
 			merchantName: 'Cafe'
 		};
 		const prefill = prefillFromDraft(draft);
 		expect(prefill.draftId).toBe('d2');
-		expect(prefill.accountId).toBe('a1');
+		expect(prefill.walletId).toBe('a1');
 		expect(prefill.merchantName).toBe('Cafe');
 		expect(prefill.description).toBeUndefined();
 		expect(prefill.categoryId).toBeUndefined();
@@ -81,8 +81,8 @@ describe('intercept prefill', () => {
 				merchantText: 'Cafe',
 				rawHash: 'h-cat'
 			},
-			accountId: 'a1',
-			merchantId: 'm1',
+			walletId: 'a1',
+			shopId: 'm1',
 			categoryId: 'cat-stored',
 			subcategoryId: 'sub-stored'
 		};
@@ -99,15 +99,15 @@ describe('intercept prefill', () => {
 
 	it('set/take transfer prefill once', () => {
 		setInterceptTransferPrefill({
-			fromAccountId: 'a1',
-			toAccountId: 'a2',
+			fromWalletId: 'a1',
+			toWalletId: 'a2',
 			amount: '10.00',
 			description: '  move  ',
 			draftIds: ['d1', 'd2']
 		});
 		expect(takeInterceptTransferPrefill()).toEqual({
-			fromAccountId: 'a1',
-			toAccountId: 'a2',
+			fromWalletId: 'a1',
+			toWalletId: 'a2',
 			amount: '10.00',
 			description: 'move',
 			occurredAt: undefined,
@@ -116,7 +116,7 @@ describe('intercept prefill', () => {
 		expect(takeInterceptTransferPrefill()).toBeNull();
 	});
 
-	it('income draft uses label as description, not merchant', () => {
+	it('income draft uses label as description, not shop', () => {
 		const draft: InterceptDraft = {
 			id: 'd3',
 			createdAt: new Date().toISOString(),
@@ -129,7 +129,7 @@ describe('intercept prefill', () => {
 				rawHash: 'h2',
 				kind: 'income'
 			},
-			accountId: 'a1',
+			walletId: 'a1',
 			merchantName: 'Выплата процентов'
 		};
 		const prefill = prefillFromDraft(draft);

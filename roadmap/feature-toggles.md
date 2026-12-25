@@ -36,7 +36,7 @@
 ### Каталог в коде + overrides в БД
 
 - В коде — **реестр** известных флагов: `key`, человекочитаемые title/description (i18n), `default_enabled`.
-- В БД — таблица overrides, например `feature_flags (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at …)`.
+- В БД — таблица overrides, например `features (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at …)`.
 - Нет строки в БД → берётся `default_enabled` из реестра.
 - Неизвестный ключ в PUT от клиента → ошибка валидации (не молча игнорировать).
 - Ключ из БД, которого уже нет в реестре (после отката версии) → игнорировать при чтении, не падать.
@@ -68,7 +68,7 @@
 
 Кредитные карты — **тип счёта**, не отдельный модуль в MVP: отключать через флаги не предлагаем (иначе ломается модель счетов).
 
-**Миграция `registration`:** скопировать текущее `system_settings.registration_enabled` в `feature_flags`; колонку из `system_settings` и поле из `GET/PUT /admin/settings` убрать (breaking для API-клиентов админки — отметить в release notes). Setup (`POST /setup`) и админский toggle пишут в `feature_flags`, не в settings. Поведение без изменений: `POST /auth/register` при выключенном флаге — отказ; ссылка регистрации на `/login` скрыта; шаблон/триггер `user_registration` в UI уведомлений — только при `registration = true` (и при включённом `notifications`).
+**Миграция `registration`:** скопировать текущее `system_settings.registration_enabled` в `features`; колонку из `system_settings` и поле из `GET/PUT /admin/settings` убрать (breaking для API-клиентов админки — отметить в release notes). Setup (`POST /setup`) и админский toggle пишут в `features`, не в settings. Поведение без изменений: `POST /auth/register` при выключенном флаге — отказ; ссылка регистрации на `/login` скрыта; шаблон/триггер `user_registration` в UI уведомлений — только при `registration = true` (и при включённом `notifications`).
 
 **Публичное чтение:** значение `registration` нужно **без** сессии (`GET /setup/status` или узкий публичный снимок) — страница логина. Остальные флаги — только авторизованным.
 
@@ -89,7 +89,7 @@
 | Навигация (web / Android) | Пункт меню, хаб, виджеты модуля скрыты. |
 | Прямой URL / deep link | Редирект на `/` или экран «модуль отключён админом» (один общий empty-state); без 500. |
 | API модуля | `404` с кодом вроде `FEATURE_DISABLED` (или `403` — выбрать один и зафиксировать в OpenAPI). Список/CRUD недоступны. |
-| Связанные поля в «чужих» ответах | Опциональные поля модуля (`merchant_id`, теги и т.п.) можно отдавать как `null`/пусто **или** резать на записи — зафиксировать per-модуль; минимум: нельзя **создавать/менять** через API выключенного модуля. |
+| Связанные поля в «чужих» ответах | Опциональные поля модуля (`shop_id`, теги и т.п.) можно отдавать как `null`/пусто **или** резать на записи — зафиксировать per-модуль; минимум: нельзя **создавать/менять** через API выключенного модуля. |
 | Фоновые задачи | Scheduler / notify / auto-topup для модуля **не выполняются**. |
 | Кеш | Смена флагов сбрасывает серверный GET-кеш и клиентский ref-cache (как `PUT /admin/settings`). |
 
@@ -101,9 +101,9 @@
 
 | Метод | Путь | Кто | Суть |
 |-------|------|-----|------|
-| `GET` | `/api/v1/features` | любой авторизованный | Снимок `{ key: bool, … }` или список `{ key, enabled }` — для UI. Только ключи из реестра. |
-| `GET` | `/api/v1/admin/features` | admin | То же + метаданные (title keys / descriptions) для формы. |
-| `PUT` | `/api/v1/admin/features` | admin | Полная или частичная запись overrides; ответ — актуальный снимок. |
+| `GET` | `/api/v2/features` | любой авторизованный | Снимок `{ key: bool, … }` или список `{ key, enabled }` — для UI. Только ключи из реестра. |
+| `GET` | `/api/v2/admin/features` | admin | То же + метаданные (title keys / descriptions) для формы. |
+| `PUT` | `/api/v2/admin/features` | admin | Полная или частичная запись overrides; ответ — актуальный снимок. |
 
 Альтернатива поменьше: расширить `GET/PUT /admin/settings` объектом `features` и дублировать read-only снимок в `GET /auth/me`. Допустимо, если не раздувать `me`; отдельный `GET /features` предпочтительнее для кеша и явного контракта клиентов.
 

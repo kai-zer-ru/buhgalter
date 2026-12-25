@@ -1,19 +1,18 @@
 package stats
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 type Handler struct {
@@ -21,9 +20,8 @@ type Handler struct {
 }
 
 func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	f, currency, available, ok := h.filtersWithCurrency(w, r, info)
@@ -37,13 +35,12 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Currency = currency
 	out.AvailableCurrencies = available
-	writeJSON(w, http.StatusOK, out)
+	app_error.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) ByCategory(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	f, currency, available, ok := h.filtersWithCurrency(w, r, info)
@@ -55,13 +52,12 @@ func (h *Handler) ByCategory(w http.ResponseWriter, r *http.Request) {
 	if writeStatsError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
 }
 
 func (h *Handler) BySubcategory(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	f, currency, available, ok := h.filtersWithCurrency(w, r, info)
@@ -73,13 +69,12 @@ func (h *Handler) BySubcategory(w http.ResponseWriter, r *http.Request) {
 	if writeStatsError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
 }
 
 func (h *Handler) ByStore(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	f, currency, available, ok := h.filtersWithCurrency(w, r, info)
@@ -91,13 +86,12 @@ func (h *Handler) ByStore(w http.ResponseWriter, r *http.Request) {
 	if writeStatsError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
 }
 
 func (h *Handler) ByPeriod(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	groupBy := r.URL.Query().Get("group_by")
@@ -105,7 +99,7 @@ func (h *Handler) ByPeriod(w http.ResponseWriter, r *http.Request) {
 		groupBy = "day"
 	}
 	if groupBy != "day" && groupBy != "week" && groupBy != "month" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_GROUP_BY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_GROUP_BY")
 		return
 	}
 	f, currency, available, ok := h.filtersWithCurrency(w, r, info)
@@ -117,13 +111,12 @@ func (h *Handler) ByPeriod(w http.ResponseWriter, r *http.Request) {
 	if writeStatsError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "currency": currency, "available_currencies": available})
 }
 
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	q := r.URL.Query()
@@ -135,11 +128,11 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := transaction.ListOwned(r.Context(), h.Store.DB(), scope.FilterOwnerIDs(info.Scope, q.Get("scope")), info.User.ID, transaction.ListFilters{
-		AccountID:  q.Get("account_id"),
+		WalletID:   q.Get("wallet_id"),
 		Type:       q.Get("type"),
 		CategoryID: q.Get("category_id"),
 		StoreID:    q.Get("store_id"),
-		MerchantID: q.Get("merchant_id"),
+		ShopID:     q.Get("shop_id"),
 		Kind:       q.Get("kind"),
 		From:       q.Get("from"),
 		To:         q.Get("to"),
@@ -150,22 +143,21 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		Currency:   currency,
 	})
 	if errors.Is(err, transaction.ErrInvalidDate) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_PERIOD_DATE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_PERIOD_DATE")
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	result.Currency = currency
 	result.AvailableCurrencies = available
-	writeJSON(w, http.StatusOK, result)
+	app_error.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) NetWorth(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	q := r.URL.Query()
@@ -185,13 +177,12 @@ func (h *Handler) NetWorth(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Currency = currency
 	out.AvailableCurrencies = available
-	writeJSON(w, http.StatusOK, out)
+	app_error.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) Context(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	q := r.URL.Query()
@@ -206,19 +197,19 @@ func (h *Handler) Context(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	switch {
-	case q.Get("account_id") != "":
-		if acc, aerr := sqlcdb.New(h.Store.DB()).GetAccountByID(r.Context(), sqlcdb.GetAccountByIDParams{ID: q.Get("account_id"), OwnerIds: f.OwnerIDs}); aerr == nil {
+	case q.Get("wallet_id") != "":
+		if acc, aerr := sqlcdb.New(h.Store.DB()).GetWalletByID(r.Context(), sqlcdb.GetWalletByIDParams{ID: q.Get("wallet_id"), OwnerIds: f.OwnerIDs}); aerr == nil {
 			currency = money.ProfileOrDefault(acc.Currency)
 			f.Currency = currency
 		}
-		out, err = svc.ContextAccount(r.Context(), info.User.ID, q.Get("account_id"), f)
+		out, err = svc.ContextWallet(r.Context(), info.User.ID, q.Get("wallet_id"), f)
 	case q.Get("debtor_id") != "":
 		out, err = svc.ContextDebtor(r.Context(), info.User.ID, q.Get("debtor_id"), f)
 	case q.Get("credit_id") != "":
 		if cr, cerr := sqlcdb.New(h.Store.DB()).GetCreditByID(r.Context(), sqlcdb.GetCreditByIDParams{
 			ID: q.Get("credit_id"), OwnerIds: info.Scope.OwnerIDs(),
 		}); cerr == nil {
-			if acc, aerr := sqlcdb.New(h.Store.DB()).GetAccountByID(r.Context(), sqlcdb.GetAccountByIDParams{ID: cr.DebitAccountID, OwnerIds: info.Scope.OwnerIDs()}); aerr == nil {
+			if acc, aerr := sqlcdb.New(h.Store.DB()).GetWalletByID(r.Context(), sqlcdb.GetWalletByIDParams{ID: cr.DebitWalletID, OwnerIds: info.Scope.OwnerIDs()}); aerr == nil {
 				currency = money.ProfileOrDefault(acc.Currency)
 				f.Currency = currency
 			}
@@ -234,7 +225,7 @@ func (h *Handler) Context(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Currency = currency
 	out.AvailableCurrencies = available
-	writeJSON(w, http.StatusOK, out)
+	app_error.WriteJSON(w, http.StatusOK, out)
 }
 
 func filtersFromQuery(r *http.Request) Filters {
@@ -244,10 +235,10 @@ func filtersFromQuery(r *http.Request) Filters {
 		From:          q.Get("from"),
 		To:            q.Get("to"),
 		Type:          q.Get("type"),
-		AccountID:     q.Get("account_id"),
+		WalletID:      q.Get("wallet_id"),
 		CategoryID:    q.Get("category_id"),
 		StoreID:       q.Get("store_id"),
-		MerchantID:    q.Get("merchant_id"),
+		ShopID:        q.Get("shop_id"),
 		Kind:          q.Get("kind"),
 		Search:        q.Get("search"),
 		IncludeFuture: includeFuture,
@@ -256,23 +247,23 @@ func filtersFromQuery(r *http.Request) Filters {
 
 func (h *Handler) resolveCurrency(w http.ResponseWriter, r *http.Request, info auth.AuthInfo) (currency string, available []string, ok bool) {
 	ownerIDs := scope.FilterOwnerIDs(info.Scope, r.URL.Query().Get("scope"))
-	available, err := account.ActiveCurrenciesOwned(r.Context(), h.Store.DB(), info.User.ID, ownerIDs)
+	available, err := wallet.ActiveCurrenciesOwned(r.Context(), h.Store.DB(), info.User.ID, ownerIDs)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return "", nil, false
 	}
-	profile, err := account.ProfileCurrency(r.Context(), h.Store.DB(), info.User.ID)
+	profile, err := wallet.ProfileCurrency(r.Context(), h.Store.DB(), info.User.ID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return "", nil, false
 	}
 	currency, err = money.ParseQueryCurrency(r.URL.Query().Get("currency"), profile)
 	if errors.Is(err, money.ErrInvalidCurrency) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY")
 		return "", nil, false
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return "", nil, false
 	}
 	return currency, available, true
@@ -294,19 +285,13 @@ func writeStatsError(w http.ResponseWriter, r *http.Request, err error) bool {
 		return false
 	}
 	if errors.Is(err, ErrInvalidDate) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_PERIOD_DATE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_PERIOD_DATE")
 		return true
 	}
 	if errors.Is(err, ErrInvalidGroupBy) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_GROUP_BY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_GROUP_BY")
 		return true
 	}
-	apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+	app_error.WriteInternal(w, r, err)
 	return true
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

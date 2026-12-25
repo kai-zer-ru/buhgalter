@@ -15,7 +15,7 @@
 		getUIMeta,
 		listRecurringOperations,
 		listSubcategories,
-		type Account,
+		type Wallet,
 		type Category,
 		type RecurringOperation,
 		type Subcategory
@@ -54,18 +54,18 @@
 	import { toast } from '$lib/toast';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import {
-		accountSelectOptions,
-		accountsFromUIMeta,
+		walletSelectOptions,
+		walletsFromUIMeta,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
 	import { user } from '$lib/stores/auth';
-	import { matchRefByName, refsForAccount } from '$lib/household/refs-for-account';
+	import { matchRefByName, refsForWallet } from '$lib/family/refs-for-wallet';
 
-	const RECURRING_PATH = '/api/v1/recurring-operations';
+	const RECURRING_PATH = '/api/v2/recurring-operations';
 
 	let items = $state<RecurringOperation[]>([]);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
 	let loading = $state(!refCacheReady(RECURRING_PATH));
@@ -78,7 +78,7 @@
 	let type = $state<'income' | 'expense'>('expense');
 	let amount = $state('');
 	let description = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let categoryId = $state('');
 	let subcategoryId = $state('');
 	let period = $state<'week' | 'two_weeks' | 'month' | 'year'>('month');
@@ -99,15 +99,15 @@
 			}
 		].filter((g) => g.items.length > 0)
 	);
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === accountId));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
 	const categoryOptions = $derived(
 		categorySelectOptions(
-			refsForAccount(selectedAcc, categories).filter(
+			refsForWallet(selectedAcc, categories).filter(
 				(item) => item.type === type && !item.is_system
 			)
 		)
 	);
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const subcategoryOptions = $derived(subcategorySelectOptions(subcategories));
 
 	onMount(() => {
@@ -146,13 +146,13 @@
 	}
 
 	function firstCategoryByType(nextType: 'income' | 'expense') {
-		return refsForAccount(selectedAcc, categories).find(
+		return refsForWallet(selectedAcc, categories).find(
 			(item) => item.type === nextType && !item.is_system
 		);
 	}
 
-	function onRecurringAccountChange() {
-		const nextCats = refsForAccount(selectedAcc, categories).filter(
+	function onRecurringWalletChange() {
+		const nextCats = refsForWallet(selectedAcc, categories).filter(
 			(item) => item.type === type && !item.is_system
 		);
 		const current = categories.find((c) => c.id === categoryId);
@@ -173,16 +173,16 @@
 		try {
 			const [ops, meta] = await Promise.all([listRecurringOperations(), getUIMeta()]);
 			items = opts.background ? assignIfChanged(items, ops) : ops;
-			accounts = accountsFromUIMeta(
-				meta.accounts.filter((acc) => acc.status === 'active'),
+			wallets = walletsFromUIMeta(
+				meta.wallets.filter((acc) => acc.status === 'active'),
 				meta.banks
-			) as Account[];
+			) as Wallet[];
 			const uniqueByID: Record<string, Category> = {};
 			for (const cat of [...meta.expense_categories, ...meta.income_categories]) {
 				uniqueByID[cat.id] = cat;
 			}
 			categories = Object.values(uniqueByID);
-			if (!accountId && accounts.length > 0) accountId = accounts[0].id;
+			if (!walletId && wallets.length > 0) walletId = wallets[0].id;
 			if (!categoryId) categoryId = firstCategoryByType(type)?.id ?? '';
 			await loadSubcategories();
 			if (!opts.background) await prefillFromQueryTransaction();
@@ -208,7 +208,7 @@
 			type = tx.type;
 			amount = formatMoneyForInput(tx.amount_display);
 			description = tx.description ?? '';
-			accountId = tx.account_id;
+			walletId = tx.wallet_id;
 			categoryId = tx.category_id ?? '';
 			subcategoryId = tx.subcategory_id ?? '';
 			const local = toDatetimeLocalValue(tx.transaction_date, tz);
@@ -256,7 +256,7 @@
 		type = 'expense';
 		amount = '';
 		description = '';
-		accountId = accounts[0]?.id ?? '';
+		walletId = wallets[0]?.id ?? '';
 		const firstCategory = firstCategoryByType('expense');
 		categoryId = firstCategory?.id ?? '';
 		subcategoryId = '';
@@ -279,7 +279,7 @@
 		type = item.type;
 		amount = formatMoneyForInput(item.amount_display);
 		description = item.description ?? '';
-		accountId = item.account_id;
+		walletId = item.wallet_id;
 		categoryId = item.category_id;
 		subcategoryId = item.subcategory_id ?? '';
 		period = item.period;
@@ -317,7 +317,7 @@
 				type,
 				amount: toAPIAmount(amount),
 				description: description.trim() || undefined,
-				account_id: accountId,
+				wallet_id: walletId,
 				category_id: categoryId,
 				subcategory_id: subcategoryId || undefined,
 				period,
@@ -477,10 +477,10 @@
 
 		<div class="grid gap-3 md:grid-cols-3">
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={accountId}
-				options={accountOptions}
-				onchange={() => onRecurringAccountChange()}
+				label={$_('transactions.field.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
+				onchange={() => onRecurringWalletChange()}
 				usePortal
 			/>
 			<Select
@@ -646,7 +646,7 @@
 											<tr style:color="var(--text-muted)">
 												<th class="p-3">{$_('transactions.col.description')}</th>
 												<th class="p-3">{$_('recurring.period')}</th>
-												<th class="p-3">{$_('transactions.field.account')}</th>
+												<th class="p-3">{$_('transactions.field.wallet')}</th>
 												<th class="p-3">{$_('recurring.nextRun')}</th>
 												<th class="p-3"></th>
 											</tr>
@@ -665,7 +665,7 @@
 														</div>
 													</td>
 													<td class="p-3">{periodLabel(item.period)}</td>
-													<td class="p-3">{item.account_name}</td>
+													<td class="p-3">{item.wallet_name}</td>
 													<td class="p-3"
 														>{formatAPIOperationDateTimeForDisplay(item.next_run_at, tz)}</td
 													>
@@ -698,7 +698,7 @@
 												</p>
 												<p class="truncate text-xs" style:color="var(--text-muted)">
 													{item.category_name}{#if item.subcategory_name}&nbsp;› {item.subcategory_name}{/if}
-													· {item.account_name}
+													· {item.wallet_name}
 												</p>
 											</div>
 											<div class="shrink-0 text-right">

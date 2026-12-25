@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/accountbalance"
-	"github.com/kai-zer-ru/buhgalter/internal/balancehooks"
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_hooks"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 type Credit struct {
@@ -45,8 +45,8 @@ type Credit struct {
 	CalculatedMonthlyPayment  *int64          `json:"calculated_monthly_payment,omitempty"`
 	RemainingAmount           int64           `json:"remaining_amount"`
 	RemainingAmountDisplay    string          `json:"remaining_amount_display"`
-	DebitAccountID            string          `json:"debit_account_id"`
-	DebitAccountName          string          `json:"debit_account_name"`
+	DebitWalletID             string          `json:"debit_wallet_id"`
+	DebitWalletName           string          `json:"debit_wallet_name"`
 	DebitTimeLocal            *string         `json:"debit_time_local,omitempty"`
 	BankID                    *string         `json:"bank_id,omitempty"`
 	BankName                  *string         `json:"bank_name,omitempty"`
@@ -85,14 +85,14 @@ type CreateInput struct {
 	PropertyPrice             *int64
 	DownPayment               int64
 	DownPaymentAffectsBalance bool
-	DownPaymentAccountID      *string
+	DownPaymentWalletID       *string
 	IssueDate                 time.Time
 	TermMonths                int
 	InterestRate              float64
 	PaymentInterval           PaymentInterval
 	PaidAmount                int64
 	MonthlyPayment            *int64
-	DebitAccountID            string
+	DebitWalletID             string
 	DebitTimeLocal            *string
 	BankID                    *string
 	AddedRetroactively        *bool
@@ -106,7 +106,7 @@ type CreateInput struct {
 type UpdateInput struct {
 	Name           *string
 	MonthlyPayment *int64
-	DebitAccountID *string
+	DebitWalletID  *string
 	DebitTimeLocal *string
 	BankID         *string
 	BankIDSet      bool
@@ -115,7 +115,7 @@ type UpdateInput struct {
 type PayPaymentInput struct {
 	Amount        int64
 	PaymentDate   time.Time
-	AccountID     string
+	WalletID      string
 	TransactionID string // optional: reuse existing expense as this payment
 }
 
@@ -128,12 +128,11 @@ var (
 	ErrNotFound                   = errors.New("credit not found")
 	ErrInvalidAmount              = errors.New("invalid amount")
 	ErrInvalidTerm                = errors.New("invalid term")
-	ErrInvalidAccount             = errors.New("invalid account")
-	ErrAccountArchived            = errors.New("account is archived")
+	ErrInvalidWallet              = errors.New("invalid wallet")
+	ErrWalletArchived             = errors.New("wallet is archived")
 	ErrAlreadyClosed              = errors.New("credit already closed")
 	ErrInvalidInterval            = errors.New("invalid payment interval")
 	ErrInvalidPaymentDate         = errors.New("invalid payment date")
-	ErrPaymentApplied             = errors.New("payment already applied")
 	ErrNoPendingPayment           = errors.New("no pending scheduled payment")
 	ErrCannotRemoveRetroactive    = errors.New("cannot remove retroactive payment")
 	ErrOnlyLatestPaymentDelete    = errors.New("only latest applied payment can be deleted")
@@ -171,7 +170,7 @@ type PreviewInput struct {
 	FirstPaymentToday bool
 }
 
-func queries(db sqlcdb.DBTX) *sqlcdb.Queries {
+func Queries(db sqlcdb.DBTX) *sqlcdb.Queries {
 	return sqlcdb.New(db)
 }
 
@@ -183,8 +182,8 @@ func ListForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, statusFil
 	if len(ownerIDs) == 0 {
 		return []Credit{}, nil
 	}
-	rows, err := queries(db).ListCreditsByUser(ctx, sqlcdb.ListCreditsByUserParams{
-		OwnerIds: ownerIDs, Column2: statusFilter, Status: statusFilter,
+	rows, err := Queries(db).ListCreditsByUser(ctx, sqlcdb.ListCreditsByUserParams{
+		OwnerIds: ownerIDs, Column1: statusFilter, Status: statusFilter,
 	})
 	if err != nil {
 		return nil, err
@@ -208,7 +207,7 @@ func GetByIDForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, id str
 	if len(ownerIDs) == 0 {
 		return Credit{}, ErrNotFound
 	}
-	row, err := queries(db).GetCreditByID(ctx, sqlcdb.GetCreditByIDParams{ID: id, OwnerIds: ownerIDs})
+	row, err := Queries(db).GetCreditByID(ctx, sqlcdb.GetCreditByIDParams{ID: id, OwnerIds: ownerIDs})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credit{}, ErrNotFound
 	}
@@ -237,19 +236,18 @@ func calculatedMonthlyPayment(principal int64, termMonths int, interestRate floa
 	return monthly
 }
 
-// resolvesToCalculatedPayment reports whether user input should use the auto-calculated payment.
 // Only an exact match counts as "no override": a whole-ruble truncation of the calculated
 // amount (e.g. 323.00 vs 323.83) is a real user edit and must be applied.
-func resolvesToCalculatedPayment(calculated, userMonthly int64) bool {
+func ResolvesToCalculatedPayment(calculated, userMonthly int64) bool {
 	return userMonthly == calculated
 }
 
-func resolveScheduleMonthly(principal int64, termMonths int, interestRate float64, creditKind string, interval PaymentInterval, issueDate time.Time, userMonthly *int64) (monthly int64, userSet bool) {
+func ResolveScheduleMonthly(principal int64, termMonths int, interestRate float64, creditKind string, interval PaymentInterval, issueDate time.Time, userMonthly *int64) (monthly int64, userSet bool) {
 	monthly = calculatedMonthlyPayment(principal, termMonths, interestRate, creditKind, interval, issueDate)
 	if userMonthly == nil {
 		return monthly, false
 	}
-	if resolvesToCalculatedPayment(monthly, *userMonthly) {
+	if ResolvesToCalculatedPayment(monthly, *userMonthly) {
 		return monthly, false
 	}
 	return *userMonthly, true
@@ -277,7 +275,7 @@ func PreviewSchedule(in PreviewInput) (PreviewResult, error) {
 	autoMonthly := calculatedMonthlyPayment(
 		in.Principal, in.TermMonths, in.InterestRate, in.CreditKind, in.PaymentInterval, in.IssueDate,
 	)
-	monthly, userSet := resolveScheduleMonthly(
+	monthly, userSet := ResolveScheduleMonthly(
 		in.Principal, in.TermMonths, in.InterestRate, in.CreditKind, in.PaymentInterval, in.IssueDate, in.MonthlyPayment,
 	)
 	if userSet && normalizeCreditKind(in.CreditKind) != CreditKindMortgage {
@@ -330,15 +328,15 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	if !in.PaymentInterval.Valid() {
 		return Credit{}, ErrInvalidInterval
 	}
-	if err := validateActiveAccount(ctx, db, userID, in.DebitAccountID); err != nil {
+	if err := validateActiveWallet(ctx, db, userID, in.DebitWalletID); err != nil {
 		return Credit{}, err
 	}
 	if creditKind == CreditKindMortgage && downPayment > 0 && in.DownPaymentAffectsBalance &&
-		in.DownPaymentAccountID != nil && strings.TrimSpace(*in.DownPaymentAccountID) != "" {
-		if err := validateActiveAccount(ctx, db, userID, *in.DownPaymentAccountID); err != nil {
+		in.DownPaymentWalletID != nil && strings.TrimSpace(*in.DownPaymentWalletID) != "" {
+		if err := validateActiveWallet(ctx, db, userID, *in.DownPaymentWalletID); err != nil {
 			return Credit{}, err
 		}
-		if err := validateSameCurrency(ctx, db, userID, in.DebitAccountID, *in.DownPaymentAccountID); err != nil {
+		if err := validateSameCurrency(ctx, db, userID, in.DebitWalletID, *in.DownPaymentWalletID); err != nil {
 			return Credit{}, err
 		}
 	}
@@ -354,7 +352,7 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	if in.MonthlyPayment != nil && *in.MonthlyPayment <= 0 {
 		return Credit{}, ErrInvalidAmount
 	}
-	monthly, userSet := resolveScheduleMonthly(
+	monthly, userSet := ResolveScheduleMonthly(
 		principalAmount, in.TermMonths, in.InterestRate, creditKind, in.PaymentInterval, in.IssueDate, in.MonthlyPayment,
 	)
 	if userSet && creditKind != CreditKindMortgage {
@@ -392,7 +390,7 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	if err != nil {
 		return Credit{}, err
 	}
-	todayStart, err := timeutil.TodayStartUTC(tz, timeutil.NowUTC())
+	todayStart, err := time_util.TodayStartUTC(tz, time_util.NowUTC())
 	if err != nil {
 		return Credit{}, err
 	}
@@ -416,8 +414,8 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	id := uuid.NewString()
 	now := time.Now().UTC()
 	nowStr := now.Format(time.RFC3339)
-	recordedAt := timeutil.FormatUTC(now)
-	issueDate := timeutil.FormatUTC(in.IssueDate)
+	recordedAt := time_util.FormatUTC(now)
+	issueDate := time_util.FormatUTC(in.IssueDate)
 
 	dbTx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -425,27 +423,24 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 
 	paidAmount := in.PaidAmount
-	addedRetroInt := int64(0)
-	if addedRetro {
-		addedRetroInt = 1
-	}
+	addedRetroInt := addedRetro
 
 	if err := q.InsertCredit(ctx, sqlcdb.InsertCreditParams{
 		ID: id, UserID: userID, Name: in.Name,
 		CreditKind:      creditKind,
 		PrincipalAmount: principalAmount, PropertyPrice: propertyPrice, DownPayment: downPayment,
-		DownPaymentAffectsBalance: boolToInt64(in.DownPaymentAffectsBalance),
+		DownPaymentAffectsBalance: in.DownPaymentAffectsBalance,
 		DownPaymentTransactionID:  nil,
-		PrincipalAffectsBalance:   boolToInt64(in.PrincipalAffectsBalance),
+		PrincipalAffectsBalance:   in.PrincipalAffectsBalance,
 		PrincipalTransactionID:    nil,
 		IssueDate:                 issueDate,
 		TermMonths:                int64(in.TermMonths), InterestRate: in.InterestRate,
 		PaymentInterval: string(in.PaymentInterval), PaidAmount: paidAmount,
-		MonthlyPayment: monthly, DebitAccountID: in.DebitAccountID,
-		DebitTimeLocal: debitTimeLocal, BankID: bankID, BankIDLocked: 0,
+		MonthlyPayment: monthly, DebitWalletID: in.DebitWalletID,
+		DebitTimeLocal: debitTimeLocal, BankID: bankID, BankIDLocked: false,
 		AddedRetroactively: addedRetroInt, RecordedAt: recordedAt,
 		Status: "active", ClosedAt: nil, CreatedAt: nowStr, UpdatedAt: nowStr,
 	}); err != nil {
@@ -461,49 +456,49 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	var downPaymentTxID *string
 	var principalTxID *string
 	if creditKind == CreditKindMortgage && downPayment > 0 && in.DownPaymentAffectsBalance {
-		downPaymentAccountID := in.DebitAccountID
-		if in.DownPaymentAccountID != nil && strings.TrimSpace(*in.DownPaymentAccountID) != "" {
-			if err := validateActiveAccount(ctx, db, userID, *in.DownPaymentAccountID); err != nil {
+		downPaymentWalletID := in.DebitWalletID
+		if in.DownPaymentWalletID != nil && strings.TrimSpace(*in.DownPaymentWalletID) != "" {
+			if err := validateActiveWallet(ctx, db, userID, *in.DownPaymentWalletID); err != nil {
 				return Credit{}, err
 			}
-			downPaymentAccountID = *in.DownPaymentAccountID
+			downPaymentWalletID = *in.DownPaymentWalletID
 		}
-		tid, err := insertCreditExpenseTransaction(ctx, dbTx, userID, downPaymentAccountID, in.Name, downPayment, in.IssueDate, true)
+		tid, err := insertCreditExpenseTransaction(ctx, dbTx, userID, downPaymentWalletID, in.Name, downPayment, in.IssueDate, true)
 		if err != nil {
 			return Credit{}, err
 		}
 		downPaymentTxID = &tid
 	}
 	if in.PrincipalAffectsBalance {
-		tid, err := insertCreditIncomeTransaction(ctx, dbTx, userID, in.DebitAccountID, in.Name, principalAmount, in.IssueDate, true)
+		tid, err := insertCreditIncomeTransaction(ctx, dbTx, userID, in.DebitWalletID, in.Name, principalAmount, in.IssueDate, true)
 		if err != nil {
 			return Credit{}, err
 		}
 		principalTxID = &tid
 	}
 	for i, e := range entries {
-		payDate, err := timeutil.ParseUTC(e.PaymentDate)
+		payDate, err := time_util.ParseUTC(e.PaymentDate)
 		if err != nil {
 			return Credit{}, err
 		}
 		kind := "scheduled"
-		applied := int64(0)
-		excludeStats := int64(0)
+		applied := false
+		excludeStats := false
 		if addedRetro && payDate.Before(todayStart) {
 			kind = "retroactive"
-			applied = 1
-			excludeStats = 1
+			applied = true
+			excludeStats = true
 			retroPaid += e.Amount
 		}
 
 		var txID *string
 		if _, debitRetro := debitRetro[i]; debitRetro {
-			tid, err := insertCreditExpenseTransaction(ctx, dbTx, userID, in.DebitAccountID, in.Name, e.Amount, payDate, true)
+			tid, err := insertCreditExpenseTransaction(ctx, dbTx, userID, in.DebitWalletID, in.Name, e.Amount, payDate, true)
 			if err != nil {
 				return Credit{}, err
 			}
 			txID = &tid
-			excludeStats = 0
+			excludeStats = false
 		}
 		// Auto-debit does not precreate future transactions.
 		// Transactions are created only when the scheduled moment is reached by the scheduler.
@@ -517,7 +512,7 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 		}
 	}
 
-	paidAmount = capPaidToPrincipal(principalAmount, in.PaidAmount+retroPaid)
+	paidAmount = CapPaidToPrincipal(principalAmount, in.PaidAmount+retroPaid)
 	if paidAmount != in.PaidAmount {
 		if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 			PaidAmount: paidAmount, UpdatedAt: nowStr, ID: id, UserID: userID,
@@ -547,14 +542,14 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 	if err := dbTx.Commit(); err != nil {
 		return Credit{}, err
 	}
-	syncAccountBalances(ctx, db, userID, in.IssueDate, in.DebitAccountID)
+	syncWalletBalances(ctx, db, userID, in.IssueDate, in.DebitWalletID)
 	if creditKind == CreditKindMortgage && downPayment > 0 && in.DownPaymentAffectsBalance {
-		downPaymentAccountID := in.DebitAccountID
-		if in.DownPaymentAccountID != nil && strings.TrimSpace(*in.DownPaymentAccountID) != "" {
-			downPaymentAccountID = *in.DownPaymentAccountID
+		downPaymentWalletID := in.DebitWalletID
+		if in.DownPaymentWalletID != nil && strings.TrimSpace(*in.DownPaymentWalletID) != "" {
+			downPaymentWalletID = *in.DownPaymentWalletID
 		}
-		if downPaymentAccountID != in.DebitAccountID {
-			syncAccountBalances(ctx, db, userID, in.IssueDate, downPaymentAccountID)
+		if downPaymentWalletID != in.DebitWalletID {
+			syncWalletBalances(ctx, db, userID, in.IssueDate, downPaymentWalletID)
 		}
 	}
 	return GetByID(ctx, db, userID, id, true)
@@ -562,7 +557,7 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Cre
 
 func scheduleHasPastPayment(entries []ScheduleEntry, todayStart time.Time) bool {
 	for _, e := range entries {
-		payDate, err := timeutil.ParseUTC(e.PaymentDate)
+		payDate, err := time_util.ParseUTC(e.PaymentDate)
 		if err != nil {
 			continue
 		}
@@ -583,7 +578,7 @@ func retroactiveDebitEntrySet(entries []ScheduleEntry, addedRetro bool, todaySta
 	}
 	var retroIdx []int
 	for i, e := range entries {
-		payDate, err := timeutil.ParseUTC(e.PaymentDate)
+		payDate, err := time_util.ParseUTC(e.PaymentDate)
 		if err != nil {
 			return nil, err
 		}
@@ -620,17 +615,17 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in UpdateInput) 
 		}
 		monthly = *in.MonthlyPayment
 	}
-	debitAccount := existing.DebitAccountID
-	if in.DebitAccountID != nil {
-		if err := validateActiveAccount(ctx, db, userID, *in.DebitAccountID); err != nil {
+	debitWallet := existing.DebitWalletID
+	if in.DebitWalletID != nil {
+		if err := validateActiveWallet(ctx, db, userID, *in.DebitWalletID); err != nil {
 			return Credit{}, err
 		}
-		if *in.DebitAccountID != existing.DebitAccountID {
-			if err := validateSameCurrency(ctx, db, userID, existing.DebitAccountID, *in.DebitAccountID); err != nil {
+		if *in.DebitWalletID != existing.DebitWalletID {
+			if err := validateSameCurrency(ctx, db, userID, existing.DebitWalletID, *in.DebitWalletID); err != nil {
 				return Credit{}, err
 			}
 		}
-		debitAccount = *in.DebitAccountID
+		debitWallet = *in.DebitWalletID
 	}
 	debitTimeLocal := existing.DebitTimeLocal
 	if in.DebitTimeLocal != nil {
@@ -655,15 +650,15 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in UpdateInput) 
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	n, err := q.UpdateCredit(ctx, sqlcdb.UpdateCreditParams{
 		Name:           name,
 		MonthlyPayment: monthly,
-		DebitAccountID: debitAccount,
+		DebitWalletID:  debitWallet,
 		DebitTimeLocal: debitTimeLocal,
 		BankID:         bankID,
-		BankIDLocked:   0,
+		BankIDLocked:   false,
 		UpdatedAt:      nowStr,
 		ID:             id,
 		UserID:         userID,
@@ -675,8 +670,8 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in UpdateInput) 
 		return Credit{}, ErrNotFound
 	}
 
-	if in.DebitAccountID != nil && *in.DebitAccountID != existing.DebitAccountID {
-		if err := updateFutureTransactionAccounts(ctx, dbTx, userID, id, *in.DebitAccountID, nowStr); err != nil {
+	if in.DebitWalletID != nil && *in.DebitWalletID != existing.DebitWalletID {
+		if err := updateFutureTransactionWallets(ctx, dbTx, userID, id, *in.DebitWalletID, nowStr); err != nil {
 			return Credit{}, err
 		}
 	}
@@ -690,7 +685,7 @@ func Update(ctx context.Context, db *sql.DB, userID, id string, in UpdateInput) 
 func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, in PayPaymentInput) (Credit, error) {
 	attachID := strings.TrimSpace(in.TransactionID)
 	var attachDesc *string
-	attachAccountID := ""
+	attachWalletID := ""
 	if attachID != "" {
 		row, err := loadAttachableExpense(ctx, db, userID, attachID)
 		if err != nil {
@@ -700,17 +695,17 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 			in.Amount = row.Amount
 		}
 		if in.PaymentDate.IsZero() {
-			payDate, err := timeutil.ParseUTC(row.TransactionDate)
+			payDate, err := time_util.ParseUTC(row.TransactionDate)
 			if err != nil {
 				return Credit{}, ErrInvalidPaymentDate
 			}
 			in.PaymentDate = payDate
 		}
-		if in.AccountID == "" {
-			in.AccountID = row.AccountID
+		if in.WalletID == "" {
+			in.WalletID = row.WalletID
 		}
 		attachDesc = row.Description
-		attachAccountID = row.AccountID
+		attachWalletID = row.WalletID
 	}
 	if in.Amount <= 0 {
 		return Credit{}, ErrInvalidAmount
@@ -726,19 +721,19 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 	if in.Amount > remaining {
 		return Credit{}, ErrInvalidAmount
 	}
-	debitAccountID := c.DebitAccountID
-	if in.AccountID != "" {
-		debitAccountID = in.AccountID
+	debitWalletID := c.DebitWalletID
+	if in.WalletID != "" {
+		debitWalletID = in.WalletID
 	}
-	if err := validateActiveAccount(ctx, db, userID, debitAccountID); err != nil {
+	if err := validateActiveWallet(ctx, db, userID, debitWalletID); err != nil {
 		return Credit{}, err
 	}
-	// The payment account and an attached operation's account must share the credit's currency.
-	for _, accID := range []string{debitAccountID, attachAccountID} {
-		if accID == "" || accID == c.DebitAccountID {
+	// The payment wallet and an attached operation's wallet must share the credit's currency.
+	for _, accID := range []string{debitWalletID, attachWalletID} {
+		if accID == "" || accID == c.DebitWalletID {
 			continue
 		}
-		if err := validateSameCurrency(ctx, db, userID, c.DebitAccountID, accID); err != nil {
+		if err := validateSameCurrency(ctx, db, userID, c.DebitWalletID, accID); err != nil {
 			return Credit{}, err
 		}
 	}
@@ -762,14 +757,14 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	payDate := timeutil.FormatUTC(in.PaymentDate)
+	payDate := time_util.FormatUTC(in.PaymentDate)
 	txKind, err := resolveTransactionKind(ctx, dbTx, userID, in.PaymentDate)
 	if err != nil {
 		return Credit{}, err
 	}
-	catID, err := categoryseed.CreditCategoryID(ctx, dbTx, userID)
+	catID, err := category_seed.CreditCategoryID(ctx, dbTx, userID)
 	if err != nil {
 		return Credit{}, err
 	}
@@ -787,7 +782,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 		}
 		txID = attachID
 		if err := q.UpdateTransaction(ctx, sqlcdb.UpdateTransactionParams{
-			AccountID:       debitAccountID,
+			WalletID:        debitWalletID,
 			Type:            "expense",
 			Kind:            txKind,
 			Amount:          in.Amount,
@@ -802,7 +797,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 			return Credit{}, err
 		}
 		if _, err := q.UpdateTransactionAffectsBalance(ctx, sqlcdb.UpdateTransactionAffectsBalanceParams{
-			AffectsBalance: 1,
+			AffectsBalance: true,
 			UpdatedAt:      nowStr,
 			ID:             txID,
 			UserID:         userID,
@@ -812,7 +807,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 	case existingTxID != nil && *existingTxID != "":
 		txID = *existingTxID
 		if err := q.UpdateTransaction(ctx, sqlcdb.UpdateTransactionParams{
-			AccountID:       debitAccountID,
+			WalletID:        debitWalletID,
 			Type:            "expense",
 			Kind:            txKind,
 			Amount:          in.Amount,
@@ -828,7 +823,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 			return Credit{}, err
 		}
 		if _, err := q.UpdateTransactionAffectsBalance(ctx, sqlcdb.UpdateTransactionAffectsBalanceParams{
-			AffectsBalance: 1,
+			AffectsBalance: true,
 			UpdatedAt:      nowStr,
 			ID:             txID,
 			UserID:         userID,
@@ -836,7 +831,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 			return Credit{}, err
 		}
 	default:
-		txID, err = insertCreditExpenseTransaction(ctx, dbTx, userID, debitAccountID, c.Name, in.Amount, in.PaymentDate, true)
+		txID, err = insertCreditExpenseTransaction(ctx, dbTx, userID, debitWalletID, c.Name, in.Amount, in.PaymentDate, true)
 		if err != nil {
 			return Credit{}, err
 		}
@@ -856,7 +851,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 		return Credit{}, ErrNoPendingPayment
 	}
 
-	newPaid := capPaidToPrincipal(c.PrincipalAmount, c.PaidAmount+in.Amount)
+	newPaid := CapPaidToPrincipal(c.PrincipalAmount, c.PaidAmount+in.Amount)
 	if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 		PaidAmount: newPaid, UpdatedAt: nowStr, ID: creditID, UserID: userID,
 	}); err != nil {
@@ -874,7 +869,7 @@ func PayNextScheduled(ctx context.Context, db *sql.DB, userID, creditID string, 
 	if err := dbTx.Commit(); err != nil {
 		return Credit{}, err
 	}
-	syncAccountBalances(ctx, db, userID, in.PaymentDate, debitAccountID)
+	syncWalletBalances(ctx, db, userID, in.PaymentDate, debitWalletID)
 	return GetByID(ctx, db, userID, creditID, true)
 }
 
@@ -888,7 +883,7 @@ func paymentDescription(creditName *string, existing *string) *string {
 }
 
 func loadAttachableExpense(ctx context.Context, db *sql.DB, userID, txID string) (sqlcdb.GetTransactionByIDRow, error) {
-	row, err := queries(db).GetTransactionByID(ctx, sqlcdb.GetTransactionByIDParams{ID: txID, OwnerIds: []string{userID}})
+	row, err := Queries(db).GetTransactionByID(ctx, sqlcdb.GetTransactionByIDParams{ID: txID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlcdb.GetTransactionByIDRow{}, ErrTransactionNotFound
 	}
@@ -926,7 +921,7 @@ func Complete(ctx context.Context, db *sql.DB, userID, id string, in CompleteInp
 
 	paymentDate := in.PaymentDate
 	if paymentDate.IsZero() {
-		paymentDate = timeutil.NowUTC()
+		paymentDate = time_util.NowUTC()
 	}
 
 	dbTx, err := db.BeginTx(ctx, nil)
@@ -935,39 +930,39 @@ func Complete(ctx context.Context, db *sql.DB, userID, id string, in CompleteInp
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	if err := cancelUnappliedPayments(ctx, dbTx, userID, id); err != nil {
 		return Credit{}, err
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	payDateStr := timeutil.FormatUTC(paymentDate)
+	payDateStr := time_util.FormatUTC(paymentDate)
 
 	if remaining > 0 {
 		if in.AffectsBalance {
-			if err := validateActiveAccount(ctx, db, userID, c.DebitAccountID); err != nil {
+			if err := validateActiveWallet(ctx, db, userID, c.DebitWalletID); err != nil {
 				return Credit{}, err
 			}
-			txID, err := insertCreditExpenseTransaction(ctx, dbTx, userID, c.DebitAccountID, c.Name, remaining, paymentDate, true)
+			txID, err := insertCreditExpenseTransaction(ctx, dbTx, userID, c.DebitWalletID, c.Name, remaining, paymentDate, true)
 			if err != nil {
 				return Credit{}, err
 			}
 			if err := q.InsertCreditPayment(ctx, sqlcdb.InsertCreditPaymentParams{
 				ID: uuid.NewString(), CreditID: id, TransactionID: &txID,
 				Amount: remaining, PaymentDate: payDateStr, Kind: "auto",
-				IsApplied: 1, ExcludeFromStats: 0, CreatedAt: nowStr,
+				IsApplied: true, ExcludeFromStats: false, CreatedAt: nowStr,
 			}); err != nil {
 				return Credit{}, err
 			}
 		} else {
-			txID, err := insertCreditExpenseTransaction(ctx, dbTx, userID, c.DebitAccountID, c.Name, remaining, paymentDate, false)
+			txID, err := insertCreditExpenseTransaction(ctx, dbTx, userID, c.DebitWalletID, c.Name, remaining, paymentDate, false)
 			if err != nil {
 				return Credit{}, err
 			}
 			if err := q.InsertCreditPayment(ctx, sqlcdb.InsertCreditPaymentParams{
 				ID: uuid.NewString(), CreditID: id, TransactionID: &txID,
 				Amount: remaining, PaymentDate: payDateStr, Kind: "auto",
-				IsApplied: 1, ExcludeFromStats: 0, CreatedAt: nowStr,
+				IsApplied: true, ExcludeFromStats: false, CreatedAt: nowStr,
 			}); err != nil {
 				return Credit{}, err
 			}
@@ -997,17 +992,9 @@ func Complete(ctx context.Context, db *sql.DB, userID, id string, in CompleteInp
 		return Credit{}, err
 	}
 	if remaining > 0 && in.AffectsBalance {
-		syncAccountBalances(ctx, db, userID, paymentDate, c.DebitAccountID)
+		syncWalletBalances(ctx, db, userID, paymentDate, c.DebitWalletID)
 	}
 	return GetByID(ctx, db, userID, id, true)
-}
-
-// Close completes a credit with no remaining balance (used by auto-close).
-func Close(ctx context.Context, db *sql.DB, userID, id string) (Credit, error) {
-	return Complete(ctx, db, userID, id, CompleteInput{
-		AffectsBalance: false,
-		PaymentDate:    timeutil.NowUTC(),
-	})
 }
 
 func Delete(ctx context.Context, db *sql.DB, userID, id, mode string) error {
@@ -1025,7 +1012,7 @@ func Delete(ctx context.Context, db *sql.DB, userID, id, mode string) error {
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	creditRow, err := q.GetCreditByID(ctx, sqlcdb.GetCreditByIDParams{ID: id, OwnerIds: []string{userID}})
 	if err != nil {
 		return err
@@ -1063,7 +1050,7 @@ func Delete(ctx context.Context, db *sql.DB, userID, id, mode string) error {
 				desc += suffix
 			}
 			if err := q.UpdateTransaction(ctx, sqlcdb.UpdateTransactionParams{
-				AccountID: row.AccountID, Type: row.Type, Kind: row.Kind,
+				WalletID: row.WalletID, Type: row.Type, Kind: row.Kind,
 				Amount: row.Amount, Description: &desc,
 				CategoryID: row.CategoryID, SubcategoryID: row.SubcategoryID,
 				StoreID:         row.StoreID,
@@ -1107,13 +1094,13 @@ func Delete(ctx context.Context, db *sql.DB, userID, id, mode string) error {
 		return err
 	}
 	if mode == "cascade" {
-		syncAccountBalances(ctx, db, userID, time.Time{}, creditRow.DebitAccountID)
+		syncWalletBalances(ctx, db, userID, time.Time{}, creditRow.DebitWalletID)
 	}
 	return nil
 }
 
 func ApplyDuePayments(ctx context.Context, db *sql.DB, userID string, todayCutoff string, localTime string) (int, error) {
-	rows, err := queries(db).ListDueCreditPayments(ctx, todayCutoff)
+	rows, err := Queries(db).ListDueCreditPayments(ctx, todayCutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -1140,7 +1127,7 @@ func ApplyDuePayments(ctx context.Context, db *sql.DB, userID string, todayCutof
 }
 
 func processAutoPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueCreditPaymentsRow) (bool, error) {
-	count, err := queries(db).HasPaymentOnDate(ctx, sqlcdb.HasPaymentOnDateParams{
+	count, err := Queries(db).HasPaymentOnDate(ctx, sqlcdb.HasPaymentOnDateParams{
 		CreditID: row.CreditID, PaymentDate: row.PaymentDate,
 	})
 	if err != nil {
@@ -1160,8 +1147,8 @@ func processAutoPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueCredi
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
-	payDate, err := timeutil.ParseUTC(row.PaymentDate)
+	q := Queries(dbTx)
+	payDate, err := time_util.ParseUTC(row.PaymentDate)
 	if err != nil {
 		return false, err
 	}
@@ -1169,12 +1156,12 @@ func processAutoPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueCredi
 	if err != nil {
 		return false, err
 	}
-	txDate, err := paymentTransactionDate(payDate, row.DebitTimeLocal, tz)
+	txDate, err := PaymentTransactionDate(payDate, row.DebitTimeLocal, tz)
 	if err != nil {
 		return false, err
 	}
 	creditName := row.CreditName
-	txID, err := insertCreditExpenseTransaction(ctx, dbTx, row.UserID, row.DebitAccountID, creditName, row.Amount, txDate, true)
+	txID, err := insertCreditExpenseTransaction(ctx, dbTx, row.UserID, row.DebitWalletID, creditName, row.Amount, txDate, true)
 	if err != nil {
 		return false, err
 	}
@@ -1193,7 +1180,7 @@ func processAutoPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueCredi
 	if err != nil {
 		return false, err
 	}
-	newPaid := capPaidToPrincipal(creditRow.PrincipalAmount, creditRow.PaidAmount+row.Amount)
+	newPaid := CapPaidToPrincipal(creditRow.PrincipalAmount, creditRow.PaidAmount+row.Amount)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 		PaidAmount: newPaid, UpdatedAt: nowStr, ID: row.CreditID, UserID: row.UserID,
@@ -1207,7 +1194,7 @@ func processAutoPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueCredi
 	if err := dbTx.Commit(); err != nil {
 		return false, err
 	}
-	syncAccountBalances(ctx, db, row.UserID, txDate, row.DebitAccountID)
+	syncWalletBalances(ctx, db, row.UserID, txDate, row.DebitWalletID)
 	return true, nil
 }
 
@@ -1218,7 +1205,7 @@ func applyPrecreatedPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueC
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	n, err := q.MarkCreditPaymentApplied(ctx, sqlcdb.MarkCreditPaymentAppliedParams{
 		ID: row.ID, CreditID: row.CreditID,
 	})
@@ -1244,7 +1231,7 @@ func applyPrecreatedPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueC
 	if err != nil {
 		return false, err
 	}
-	newPaid := capPaidToPrincipal(creditRow.PrincipalAmount, creditRow.PaidAmount+row.Amount)
+	newPaid := CapPaidToPrincipal(creditRow.PrincipalAmount, creditRow.PaidAmount+row.Amount)
 	if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 		PaidAmount: newPaid, UpdatedAt: nowStr, ID: row.CreditID, UserID: row.UserID,
 	}); err != nil {
@@ -1256,28 +1243,28 @@ func applyPrecreatedPayment(ctx context.Context, db *sql.DB, row sqlcdb.ListDueC
 	if err := dbTx.Commit(); err != nil {
 		return false, err
 	}
-	asOf, _ := timeutil.ParseUTC(row.PaymentDate)
-	syncAccountBalances(ctx, db, row.UserID, asOf, row.DebitAccountID)
+	asOf, _ := time_util.ParseUTC(row.PaymentDate)
+	syncWalletBalances(ctx, db, row.UserID, asOf, row.DebitWalletID)
 	return true, nil
 }
 
-func insertCreditExpenseTransaction(ctx context.Context, db sqlcdb.DBTX, userID, accountID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool) (string, error) {
-	catID, err := categoryseed.CreditCategoryID(ctx, db, userID)
+func insertCreditExpenseTransaction(ctx context.Context, db sqlcdb.DBTX, userID, walletID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool) (string, error) {
+	catID, err := category_seed.CreditCategoryID(ctx, db, userID)
 	if err != nil {
 		return "", err
 	}
-	return insertCreditBalanceTransaction(ctx, db, userID, accountID, creditName, amount, payDate, affectsBalance, "expense", catID)
+	return insertCreditBalanceTransaction(ctx, db, userID, walletID, creditName, amount, payDate, affectsBalance, "expense", catID)
 }
 
-func insertCreditIncomeTransaction(ctx context.Context, db sqlcdb.DBTX, userID, accountID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool) (string, error) {
-	catID, err := categoryseed.CreditIncomeCategoryID(ctx, db, userID)
+func insertCreditIncomeTransaction(ctx context.Context, db sqlcdb.DBTX, userID, walletID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool) (string, error) {
+	catID, err := category_seed.CreditIncomeCategoryID(ctx, db, userID)
 	if err != nil {
 		return "", err
 	}
-	return insertCreditBalanceTransaction(ctx, db, userID, accountID, creditName, amount, payDate, affectsBalance, "income", catID)
+	return insertCreditBalanceTransaction(ctx, db, userID, walletID, creditName, amount, payDate, affectsBalance, "income", catID)
 }
 
-func insertCreditBalanceTransaction(ctx context.Context, db sqlcdb.DBTX, userID, accountID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool, txType, catID string) (string, error) {
+func insertCreditBalanceTransaction(ctx context.Context, db sqlcdb.DBTX, userID, walletID string, creditName *string, amount int64, payDate time.Time, affectsBalance bool, txType, catID string) (string, error) {
 	kind, err := resolveTransactionKind(ctx, db, userID, payDate)
 	if err != nil {
 		return "", err
@@ -1285,16 +1272,13 @@ func insertCreditBalanceTransaction(ctx context.Context, db sqlcdb.DBTX, userID,
 	desc := creditDescription(creditName)
 	id := uuid.NewString()
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(payDate)
-	affects := int64(1)
-	if !affectsBalance {
-		affects = 0
-	}
-	if err := queries(db).InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: id, UserID: userID, AccountID: accountID,
+	txDate := time_util.FormatUTC(payDate)
+	affects := affectsBalance
+	if err := Queries(db).InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
+		ID: id, UserID: userID, WalletID: walletID,
 		Type: txType, Kind: kind, Amount: amount, Description: &desc,
 		CategoryID: &catID, SubcategoryID: nil,
-		TransferGroupID: nil, TransferAccountID: nil,
+		TransferGroupID: nil, TransferWalletID: nil,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
 		TransactionDate: txDate, AffectsBalance: affects,
 		CreatedAt: nowStr, UpdatedAt: nowStr,
@@ -1312,14 +1296,14 @@ func creditDescription(name *string) string {
 }
 
 func cancelUnappliedPayments(ctx context.Context, db sqlcdb.DBTX, userID, creditID string) error {
-	q := queries(db)
+	q := Queries(db)
 	payments, err := q.ListCreditPayments(ctx, creditID)
 	if err != nil {
 		return err
 	}
 	var txIDs []string
 	for _, p := range payments {
-		if p.IsApplied == 1 {
+		if p.IsApplied {
 			continue
 		}
 		if p.TransactionID != nil {
@@ -1337,17 +1321,17 @@ func cancelUnappliedPayments(ctx context.Context, db sqlcdb.DBTX, userID, credit
 	return nil
 }
 
-func updateFutureTransactionAccounts(ctx context.Context, db sqlcdb.DBTX, userID, creditID, newAccountID, nowStr string) error {
-	payments, err := queries(db).ListCreditPayments(ctx, creditID)
+func updateFutureTransactionWallets(ctx context.Context, db sqlcdb.DBTX, userID, creditID, newWalletID, nowStr string) error {
+	payments, err := Queries(db).ListCreditPayments(ctx, creditID)
 	if err != nil {
 		return err
 	}
 	for _, p := range payments {
-		if p.IsApplied == 1 || p.TransactionID == nil {
+		if p.IsApplied || p.TransactionID == nil {
 			continue
 		}
-		_, err := queries(db).UpdateFutureTransactionAccount(ctx, sqlcdb.UpdateFutureTransactionAccountParams{
-			AccountID: newAccountID, UpdatedAt: nowStr, ID: *p.TransactionID, UserID: userID,
+		_, err := Queries(db).UpdateFutureTransactionWallet(ctx, sqlcdb.UpdateFutureTransactionWalletParams{
+			WalletID: newWalletID, UpdatedAt: nowStr, ID: *p.TransactionID, UserID: userID,
 		})
 		if err != nil {
 			return err
@@ -1360,26 +1344,26 @@ func maybeAutoClose(ctx context.Context, db sqlcdb.DBTX, userID, creditID string
 	if paid < principal {
 		return nil
 	}
-	applied, err := queries(db).CountAppliedCreditPayments(ctx, creditID)
+	applied, err := Queries(db).CountAppliedCreditPayments(ctx, creditID)
 	if err != nil {
 		return err
 	}
-	total, err := queries(db).CountCreditPayments(ctx, creditID)
+	total, err := Queries(db).CountCreditPayments(ctx, creditID)
 	if err != nil {
 		return err
 	}
 	if applied < total {
 		return nil
 	}
-	closedAt := timeutil.FormatUTC(timeutil.NowUTC())
-	_, err = queries(db).CloseCredit(ctx, sqlcdb.CloseCreditParams{
+	closedAt := time_util.FormatUTC(time_util.NowUTC())
+	_, err = Queries(db).CloseCredit(ctx, sqlcdb.CloseCreditParams{
 		ClosedAt: &closedAt, UpdatedAt: nowStr, ID: creditID, UserID: userID,
 	})
 	return err
 }
 
 func loadSchedule(ctx context.Context, db *sql.DB, creditID string) ([]CreditPayment, error) {
-	rows, err := queries(db).ListCreditPayments(ctx, creditID)
+	rows, err := Queries(db).ListCreditPayments(ctx, creditID)
 	if err != nil {
 		return nil, err
 	}
@@ -1396,7 +1380,7 @@ func paymentFromRow(r sqlcdb.ListCreditPaymentsRow) CreditPayment {
 		TransactionKind: r.TransactionKind,
 		Amount:          r.Amount, AmountDisplay: money.FormatRubles(r.Amount),
 		PaymentDate: r.PaymentDate, Kind: r.Kind,
-		IsApplied: r.IsApplied == 1, ExcludeFromStats: r.ExcludeFromStats == 1,
+		IsApplied: r.IsApplied, ExcludeFromStats: r.ExcludeFromStats,
 		CreatedAt: r.CreatedAt,
 	}
 }
@@ -1407,7 +1391,7 @@ func cleanupPaymentDayDuplicates(ctx context.Context, db sqlcdb.DBTX, creditID s
 	if err != nil {
 		return err
 	}
-	q := queries(db)
+	q := Queries(db)
 	payments, err := q.ListCreditPayments(ctx, creditID)
 	if err != nil {
 		return err
@@ -1416,14 +1400,14 @@ func cleanupPaymentDayDuplicates(ctx context.Context, db sqlcdb.DBTX, creditID s
 		if p.ID == keepID {
 			continue
 		}
-		scheduled, err := timeutil.ParseUTC(p.PaymentDate)
+		scheduled, err := time_util.ParseUTC(p.PaymentDate)
 		if err != nil {
 			continue
 		}
 		if !sameCalendarDayInTZ(scheduled, payDate, tz) {
 			continue
 		}
-		remove := p.Kind == "early" || (p.Kind == "scheduled" && p.IsApplied == 0)
+		remove := p.Kind == "early" || (p.Kind == "scheduled" && !p.IsApplied)
 		if !remove {
 			continue
 		}
@@ -1447,77 +1431,77 @@ func sameCalendarDayInTZ(a, b time.Time, tz string) bool {
 }
 
 func creditFromListRow(ctx context.Context, db *sql.DB, userID string, row sqlcdb.ListCreditsByUserRow) (Credit, error) {
-	return enrichCredit(ctx, db, userID, creditFields{
-		id: row.ID, name: row.Name, creditKind: row.CreditKind, principal: row.PrincipalAmount,
+	return enrichCredit(ctx, db, userID, CreditFields{
+		id: row.ID, name: row.Name, creditKind: row.CreditKind, Principal: row.PrincipalAmount,
 		propertyPrice: row.PropertyPrice, downPayment: row.DownPayment,
 		downPaymentAffectsBalance: row.DownPaymentAffectsBalance, downPaymentTransactionID: row.DownPaymentTransactionID,
 		principalAffectsBalance: row.PrincipalAffectsBalance, principalTransactionID: row.PrincipalTransactionID,
-		issueDate:  row.IssueDate,
-		termMonths: int(row.TermMonths), interestRate: row.InterestRate,
-		paymentInterval: row.PaymentInterval, paidAmount: row.PaidAmount,
-		monthlyPayment: row.MonthlyPayment, debitAccountID: row.DebitAccountID,
-		debitAccountName: row.DebitAccountName, debitTimeLocal: row.DebitTimeLocal,
+		IssueDate:  row.IssueDate,
+		TermMonths: int(row.TermMonths), interestRate: row.InterestRate,
+		Interval: row.PaymentInterval, PaidAmount: row.PaidAmount,
+		Monthly: row.MonthlyPayment, debitWalletID: row.DebitWalletID,
+		debitWalletName: row.DebitWalletName, debitTimeLocal: row.DebitTimeLocal,
 		bankID: row.BankID, bankName: row.BankName, bankIDLocked: row.BankIDLocked,
 		addedRetro: row.AddedRetroactively,
-		recordedAt: row.RecordedAt, status: row.Status, closedAt: row.ClosedAt,
+		recordedAt: row.RecordedAt, Status: row.Status, closedAt: row.ClosedAt,
 		createdAt: row.CreatedAt, updatedAt: row.UpdatedAt,
 	})
 }
 
 func creditFromGetRow(ctx context.Context, db *sql.DB, userID string, row sqlcdb.GetCreditByIDRow) (Credit, error) {
-	return enrichCredit(ctx, db, userID, creditFields{
-		id: row.ID, name: row.Name, creditKind: row.CreditKind, principal: row.PrincipalAmount,
+	return enrichCredit(ctx, db, userID, CreditFields{
+		id: row.ID, name: row.Name, creditKind: row.CreditKind, Principal: row.PrincipalAmount,
 		propertyPrice: row.PropertyPrice, downPayment: row.DownPayment,
 		downPaymentAffectsBalance: row.DownPaymentAffectsBalance, downPaymentTransactionID: row.DownPaymentTransactionID,
 		principalAffectsBalance: row.PrincipalAffectsBalance, principalTransactionID: row.PrincipalTransactionID,
-		issueDate:  row.IssueDate,
-		termMonths: int(row.TermMonths), interestRate: row.InterestRate,
-		paymentInterval: row.PaymentInterval, paidAmount: row.PaidAmount,
-		monthlyPayment: row.MonthlyPayment, debitAccountID: row.DebitAccountID,
-		debitAccountName: row.DebitAccountName, debitTimeLocal: row.DebitTimeLocal,
+		IssueDate:  row.IssueDate,
+		TermMonths: int(row.TermMonths), interestRate: row.InterestRate,
+		Interval: row.PaymentInterval, PaidAmount: row.PaidAmount,
+		Monthly: row.MonthlyPayment, debitWalletID: row.DebitWalletID,
+		debitWalletName: row.DebitWalletName, debitTimeLocal: row.DebitTimeLocal,
 		bankID: row.BankID, bankName: row.BankName, bankIDLocked: row.BankIDLocked,
 		addedRetro: row.AddedRetroactively,
-		recordedAt: row.RecordedAt, status: row.Status, closedAt: row.ClosedAt,
+		recordedAt: row.RecordedAt, Status: row.Status, closedAt: row.ClosedAt,
 		createdAt: row.CreatedAt, updatedAt: row.UpdatedAt,
 	})
 }
 
-type creditFields struct {
-	id, issueDate, paymentInterval, debitAccountID, debitAccountName             string
-	recordedAt, status, createdAt, updatedAt                                     string
+type CreditFields struct {
+	id, IssueDate, Interval, debitWalletID, debitWalletName                      string
+	recordedAt, Status, createdAt, updatedAt                                     string
 	name, debitTimeLocal, bankID, bankName                                       *string
 	closedAt                                                                     *string
 	creditKind                                                                   string
-	principal, paidAmount, monthlyPayment, downPayment                           int64
+	Principal, PaidAmount, Monthly, downPayment                                  int64
 	propertyPrice                                                                *int64
 	downPaymentTransactionID                                                     *string
 	principalTransactionID                                                       *string
-	termMonths                                                                   int
+	TermMonths                                                                   int
 	interestRate                                                                 float64
-	addedRetro, bankIDLocked, downPaymentAffectsBalance, principalAffectsBalance int64
+	addedRetro, bankIDLocked, downPaymentAffectsBalance, principalAffectsBalance bool
 }
 
-func enrichCredit(ctx context.Context, db *sql.DB, userID string, f creditFields) (Credit, error) {
-	remaining := RemainingAmount(f.principal, f.paidAmount)
-	if f.status == "closed" {
+func enrichCredit(ctx context.Context, db *sql.DB, userID string, f CreditFields) (Credit, error) {
+	remaining := RemainingAmount(f.Principal, f.PaidAmount)
+	if f.Status == "closed" {
 		remaining = 0
 	}
 	c := Credit{
 		ID: f.id, OwnerUserID: userID, Name: f.name,
 		CreditKind:      normalizeCreditKind(f.creditKind),
-		PrincipalAmount: f.principal, PrincipalAmountDisplay: money.FormatRubles(f.principal),
+		PrincipalAmount: f.Principal, PrincipalAmountDisplay: money.FormatRubles(f.Principal),
 		PropertyPrice: f.propertyPrice, DownPayment: f.downPayment, DownPaymentDisplay: money.FormatRubles(f.downPayment),
-		DownPaymentAffectsBalance: f.downPaymentAffectsBalance == 1, DownPaymentTransactionID: f.downPaymentTransactionID,
-		PrincipalAffectsBalance: f.principalAffectsBalance == 1, PrincipalTransactionID: f.principalTransactionID,
-		IssueDate: f.issueDate, TermMonths: f.termMonths, InterestRate: f.interestRate,
-		PaymentInterval: f.paymentInterval,
-		PaidAmount:      f.paidAmount, PaidAmountDisplay: money.FormatRubles(f.paidAmount),
-		MonthlyPayment: f.monthlyPayment, MonthlyPaymentDisplay: money.FormatRubles(f.monthlyPayment),
+		DownPaymentAffectsBalance: f.downPaymentAffectsBalance, DownPaymentTransactionID: f.downPaymentTransactionID,
+		PrincipalAffectsBalance: f.principalAffectsBalance, PrincipalTransactionID: f.principalTransactionID,
+		IssueDate: f.IssueDate, TermMonths: f.TermMonths, InterestRate: f.interestRate,
+		PaymentInterval: f.Interval,
+		PaidAmount:      f.PaidAmount, PaidAmountDisplay: money.FormatRubles(f.PaidAmount),
+		MonthlyPayment: f.Monthly, MonthlyPaymentDisplay: money.FormatRubles(f.Monthly),
 		RemainingAmount: remaining, RemainingAmountDisplay: money.FormatRubles(remaining),
-		DebitAccountID: f.debitAccountID, DebitAccountName: f.debitAccountName,
-		DebitTimeLocal: f.debitTimeLocal, BankID: f.bankID, BankName: f.bankName, BankIDLocked: f.bankIDLocked == 1,
-		AddedRetroactively: f.addedRetro == 1, RecordedAt: f.recordedAt,
-		Status: f.status, ClosedAt: f.closedAt,
+		DebitWalletID: f.debitWalletID, DebitWalletName: f.debitWalletName,
+		DebitTimeLocal: f.debitTimeLocal, BankID: f.bankID, BankName: f.bankName, BankIDLocked: f.bankIDLocked,
+		AddedRetroactively: f.addedRetro, RecordedAt: f.recordedAt,
+		Status: f.Status, ClosedAt: f.closedAt,
 		IsInstallment: f.interestRate == 0,
 		CreatedAt:     f.createdAt, UpdatedAt: f.updatedAt,
 	}
@@ -1526,18 +1510,18 @@ func enrichCredit(ctx context.Context, db *sql.DB, userID string, f creditFields
 		c.PropertyPriceDisplay = &formatted
 	}
 
-	if f.status == "active" {
+	if f.Status == "active" {
 		if err := repairMissingSchedule(ctx, db, userID, f); err != nil {
 			return Credit{}, err
 		}
 	}
 
-	next, err := queries(db).ListCreditPayments(ctx, f.id)
+	next, err := Queries(db).ListCreditPayments(ctx, f.id)
 	if err != nil {
 		return Credit{}, err
 	}
 	for _, p := range next {
-		if p.IsApplied == 0 {
+		if !p.IsApplied {
 			d := p.PaymentDate
 			a := p.Amount
 			c.NextPaymentDate = &d
@@ -1546,7 +1530,7 @@ func enrichCredit(ctx context.Context, db *sql.DB, userID string, f creditFields
 		}
 	}
 	if c.NextPaymentDate == nil && c.Status == "active" && c.RemainingAmount > 0 {
-		d, a, err := computeFallbackNextPayment(f)
+		d, a, err := ComputeFallbackNextPayment(f)
 		if err != nil {
 			return Credit{}, err
 		}
@@ -1558,32 +1542,31 @@ func enrichCredit(ctx context.Context, db *sql.DB, userID string, f creditFields
 	return c, nil
 }
 
-func validateActiveAccount(ctx context.Context, db *sql.DB, userID, accountID string) error {
-	row, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: accountID, OwnerIds: []string{userID}})
+func validateActiveWallet(ctx context.Context, db *sql.DB, userID, walletID string) error {
+	row, err := Queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: walletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
 	}
 	if row.Status != "active" {
-		return ErrAccountArchived
+		return ErrWalletArchived
 	}
 	return nil
 }
 
-// validateSameCurrency rejects linking an account whose currency differs from the reference account's.
-func validateSameCurrency(ctx context.Context, db *sql.DB, userID, refAccountID, accountID string) error {
-	ref, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: refAccountID, OwnerIds: []string{userID}})
+func validateSameCurrency(ctx context.Context, db *sql.DB, userID, refWalletID, walletID string) error {
+	ref, err := Queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: refWalletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
 	}
-	acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: accountID, OwnerIds: []string{userID}})
+	acc, err := Queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: walletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
@@ -1598,7 +1581,7 @@ func validateBank(ctx context.Context, db *sql.DB, bankID *string) error {
 	if bankID == nil {
 		return nil
 	}
-	ok, err := queries(db).BankExists(ctx, *bankID)
+	ok, err := Queries(db).BankExists(ctx, *bankID)
 	if err != nil {
 		return err
 	}
@@ -1622,8 +1605,7 @@ func normalizeDebitTimeLocal(value *string) (*string, error) {
 	return &trimmed, nil
 }
 
-// paymentTransactionDate combines a scheduled payment calendar date with debit_time_local in the user's timezone.
-func paymentTransactionDate(payDate time.Time, debitTimeLocal *string, tz string) (time.Time, error) {
+func PaymentTransactionDate(payDate time.Time, debitTimeLocal *string, tz string) (time.Time, error) {
 	if debitTimeLocal == nil || strings.TrimSpace(*debitTimeLocal) == "" {
 		return payDate, nil
 	}
@@ -1656,13 +1638,6 @@ func normalizeNullableID(value *string) *string {
 		return nil
 	}
 	return &trimmed
-}
-
-func boolToInt64(value bool) int64 {
-	if value {
-		return 1
-	}
-	return 0
 }
 
 func normalizeCreditKind(kind string) string {
@@ -1698,7 +1673,7 @@ func normalizeCreditAmounts(kind string, principal int64, propertyPrice *int64, 
 }
 
 func userTimezone(ctx context.Context, db *sql.DB, userID string) (string, error) {
-	tz, err := queries(db).GetUserTimezone(ctx, userID)
+	tz, err := Queries(db).GetUserTimezone(ctx, userID)
 	if err != nil {
 		return "", err
 	}
@@ -1724,7 +1699,7 @@ func resolveTransactionKind(ctx context.Context, db sqlcdb.DBTX, userID string, 
 	if err != nil {
 		return "", err
 	}
-	future, err := timeutil.IsFutureInTZ(txDate, timeutil.NowUTC(), tz)
+	future, err := time_util.IsFutureInTZ(txDate, time_util.NowUTC(), tz)
 	if err != nil {
 		return "", err
 	}
@@ -1734,9 +1709,9 @@ func resolveTransactionKind(ctx context.Context, db sqlcdb.DBTX, userID string, 
 	return "manual", nil
 }
 
-func syncAccountBalances(ctx context.Context, db *sql.DB, userID string, asOf time.Time, accountIDs ...string) {
-	ids := make([]string, 0, len(accountIDs))
-	for _, id := range accountIDs {
+func syncWalletBalances(ctx context.Context, db *sql.DB, userID string, asOf time.Time, walletIDs ...string) {
+	ids := make([]string, 0, len(walletIDs))
+	for _, id := range walletIDs {
 		if strings.TrimSpace(id) != "" {
 			ids = append(ids, id)
 		}
@@ -1744,11 +1719,10 @@ func syncAccountBalances(ctx context.Context, db *sql.DB, userID string, asOf ti
 	if len(ids) == 0 {
 		return
 	}
-	_ = accountbalance.Refresh(ctx, db, userID, ids...)
-	balancehooks.NotifyRefresh(ctx, db, userID, asOf, ids...)
+	_ = wallet_balance.Refresh(ctx, db, userID, ids...)
+	balance_hooks.NotifyRefresh(ctx, db, userID, asOf, ids...)
 }
 
-// TodayCutoffUTC returns end-of-today in user TZ as UTC datetime string for due payment queries.
 func TodayCutoffUTC(tz string, now time.Time) (string, error) {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -1757,5 +1731,5 @@ func TodayCutoffUTC(tz string, now time.Time) (string, error) {
 	inTZ := now.In(loc)
 	year, month, day := inTZ.Date()
 	end := time.Date(year, month, day, 23, 59, 59, 0, loc).UTC()
-	return timeutil.FormatUTC(end), nil
+	return time_util.FormatUTC(end), nil
 }

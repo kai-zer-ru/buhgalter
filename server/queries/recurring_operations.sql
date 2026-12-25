@@ -5,8 +5,8 @@ SELECT
     ro.type,
     ro.amount,
     ro.description,
-    ro.account_id,
-    a.name AS account_name,
+    ro.wallet_id,
+    a.name AS wallet_name,
     ro.category_id,
     c.name AS category_name,
     ro.subcategory_id,
@@ -22,10 +22,10 @@ SELECT
     ro.created_at,
     ro.updated_at
 FROM recurring_operations ro
-JOIN accounts a ON a.id = ro.account_id
+JOIN wallets a ON a.id = ro.wallet_id
 JOIN categories c ON c.id = ro.category_id
 LEFT JOIN subcategories s ON s.id = ro.subcategory_id
-WHERE ro.user_id IN (sqlc.slice('owner_ids'))
+WHERE ro.user_id = ANY(sqlc.arg('owner_ids')::text[])
 ORDER BY ro.created_at DESC;
 
 -- name: GetRecurringOperationByID :one
@@ -35,8 +35,8 @@ SELECT
     ro.type,
     ro.amount,
     ro.description,
-    ro.account_id,
-    a.name AS account_name,
+    ro.wallet_id,
+    a.name AS wallet_name,
     ro.category_id,
     c.name AS category_name,
     ro.subcategory_id,
@@ -52,41 +52,41 @@ SELECT
     ro.created_at,
     ro.updated_at
 FROM recurring_operations ro
-JOIN accounts a ON a.id = ro.account_id
+JOIN wallets a ON a.id = ro.wallet_id
 JOIN categories c ON c.id = ro.category_id
 LEFT JOIN subcategories s ON s.id = ro.subcategory_id
-WHERE ro.id = sqlc.arg('id') AND ro.user_id IN (sqlc.slice('owner_ids'));
+WHERE ro.id = sqlc.arg('id') AND ro.user_id = ANY(sqlc.arg('owner_ids')::text[]);
 
 -- name: InsertRecurringOperation :exec
 INSERT INTO recurring_operations (
     id, user_id, type, amount, description,
-    account_id, category_id, subcategory_id,
+    wallet_id, category_id, subcategory_id,
     period, weekday, day_of_month,
     start_date, time_local, next_run_at, last_run_at, active,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);
 
 -- name: UpdateRecurringOperation :execrows
 UPDATE recurring_operations
-SET type = ?, amount = ?, description = ?,
-    account_id = ?, category_id = ?, subcategory_id = ?,
-    period = ?, weekday = ?, day_of_month = ?,
-    start_date = ?, time_local = ?, next_run_at = ?, active = ?, updated_at = ?
-WHERE id = ? AND user_id = ?;
+SET type = $1, amount = $2, description = $3,
+    wallet_id = $4, category_id = $5, subcategory_id = $6,
+    period = $7, weekday = $8, day_of_month = $9,
+    start_date = $10, time_local = $11, next_run_at = $12, active = $13, updated_at = $14
+WHERE id = $15 AND user_id = $16;
 
 -- name: DeleteRecurringOperation :execrows
 DELETE FROM recurring_operations
-WHERE id = ? AND user_id = ?;
+WHERE id = $1 AND user_id = $2;
 
 -- name: ReassignRecurringOperationsCategory :exec
 UPDATE recurring_operations
-SET category_id = ?, updated_at = ?
-WHERE user_id = ? AND category_id = ?;
+SET category_id = $1, updated_at = $2
+WHERE user_id = $3 AND category_id = $4;
 
 -- name: ReassignRecurringSubcategory :exec
 UPDATE recurring_operations
-SET subcategory_id = ?, updated_at = ?
-WHERE user_id = ? AND subcategory_id = ?;
+SET subcategory_id = $1, updated_at = $2
+WHERE user_id = $3 AND subcategory_id = $4;
 
 -- name: ListDueRecurringOperations :many
 SELECT
@@ -95,7 +95,7 @@ SELECT
     type,
     amount,
     description,
-    account_id,
+    wallet_id,
     category_id,
     subcategory_id,
     period,
@@ -109,14 +109,14 @@ SELECT
     created_at,
     updated_at
 FROM recurring_operations
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC;
 
 -- name: ListActiveRecurringForForecast :many
 SELECT
     type,
     amount,
-    account_id,
+    wallet_id,
     period,
     weekday,
     day_of_month,
@@ -124,14 +124,14 @@ SELECT
     time_local,
     next_run_at
 FROM recurring_operations
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC;
 
 -- name: MarkRecurringOperationRan :execrows
 UPDATE recurring_operations
-SET next_run_at = ?, last_run_at = ?, updated_at = ?
-WHERE id = ? AND user_id = ?;
+SET next_run_at = $1, last_run_at = $2, updated_at = $3
+WHERE id = $4 AND user_id = $5;
 
 -- name: SetRecurringOperationNextRunAt :execrows
-UPDATE recurring_operations SET next_run_at = ?
-WHERE id = ? AND user_id = ?;
+UPDATE recurring_operations SET next_run_at = $1
+WHERE id = $2 AND user_id = $3;

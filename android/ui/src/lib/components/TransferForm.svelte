@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { _ } from 'svelte-i18n';
-	import { listAccounts, type Account, type Transaction } from '$lib/api/client';
+	import { listWallets, type Wallet, type Transaction } from '$lib/api/client';
 	import { createTransfer, updateTransfer } from '$lib/offline/transactions-api';
-	import { applyOutboxToAccounts } from '$lib/offline/local-state';
+	import { applyOutboxToWallets } from '$lib/offline/local-state';
 	import { outboxTick } from '$lib/offline/store';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
 	import {
@@ -14,19 +14,19 @@
 	import ModalShell from '$lib/components/ModalShell.svelte';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import Select from '$lib/components/Select.svelte';
-	import { defaultAccountId } from '$lib/accounts';
-	import { maxCreditCardPaymentKopecks, resolvePaymentAccountId } from '$lib/credit-card';
+	import { defaultWalletId } from '$lib/wallets';
+	import { maxCreditCardPaymentKopecks, resolvePaymentWalletId } from '$lib/credit-card';
 	import { fromDatetimeLocalValue, nowDatetimeLocal, toDatetimeLocalValue } from '$lib/dates';
 	import { formatTransferRate } from '$lib/finance';
 	import { formatMoneyForInput, fromCents, toAPIAmount, toCents } from '$lib/money';
-	import { transferAccountIds, transferGroupLegs, transferOutLeg } from '$lib/transaction-display';
-	import { pickOtherAccountId, transferAccountOptions } from '$lib/transfer-accounts';
+	import { transferWalletIds, transferGroupLegs, transferOutLeg } from '$lib/transaction-display';
+	import { pickOtherWalletId, transferWalletOptions } from '$lib/transfer-wallets';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
 
 	type CreatePrefill = {
-		fromAccountId?: string;
-		toAccountId?: string;
+		fromWalletId?: string;
+		toWalletId?: string;
 		amount?: string;
 		description?: string;
 		occurredAt?: string;
@@ -36,12 +36,12 @@
 		variant?: 'modal' | 'page';
 		open?: boolean;
 		backHref?: string;
-		accountId?: string;
-		creditCardPay?: Account | null;
+		walletId?: string;
+		creditCardPay?: Wallet | null;
 		editTx?: Transaction | null;
 		repeatFrom?: Transaction | null;
 		siblings?: Transaction[];
-		/** Prefill from bank-notification drafts (transfer between own accounts). */
+		/** Prefill from bank-notification drafts (transfer between own wallets). */
 		createPrefill?: CreatePrefill | null;
 		onclose: () => void;
 		onsaved: () => void;
@@ -51,7 +51,7 @@
 		variant = 'modal',
 		open = $bindable(false),
 		backHref = '/',
-		accountId = '',
+		walletId = '',
 		creditCardPay = null,
 		editTx = null,
 		repeatFrom = null,
@@ -61,15 +61,15 @@
 		onsaved
 	}: Props = $props();
 
-	let fromAccount = $state('');
-	let toAccount = $state('');
+	let fromWallet = $state('');
+	let toWallet = $state('');
 	let amount = $state('');
 	let toAmount = $state('');
 	let commission = $state('');
 	let description = $state('');
 	let dateTimeValue = $state('');
-	let accounts = $state<Account[]>([]);
-	let accountsBase = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
+	let walletsBase = $state<Wallet[]>([]);
 	let saving = $state(false);
 	let groupId = $state('');
 	let formInitialized = $state(false);
@@ -79,26 +79,36 @@
 
 	$effect(() => {
 		void $outboxTick;
-		accounts = applyOutboxToAccounts(accountsBase, tz);
+		wallets = applyOutboxToWallets(walletsBase, tz);
 	});
-	const fromAcc = $derived(accounts.find((a) => a.id === fromAccount));
-	const toAcc = $derived(accounts.find((a) => a.id === toAccount));
+	const fromAcc = $derived(wallets.find((a) => a.id === fromWallet));
+	const toAcc = $derived(wallets.find((a) => a.id === toWallet));
 	const isFx = $derived(
 		Boolean(fromAcc?.currency && toAcc?.currency && fromAcc.currency !== toAcc.currency)
 	);
 	const transferRate = $derived(formatTransferRate(toCents(amount), toCents(toAmount)));
 	const fxIncomplete = $derived(isFx && !toAmount.trim());
 	const canFullBalance = $derived(Boolean(fromAcc && fromAcc.balance > 0 && !editing));
-	const fromAccountOptions = $derived(
+	const fromWalletOptions = $derived(
 		creditCardPay
-			? transferAccountOptions(
-					accounts.filter((a) => a.type !== 'credit_card'),
-					toAccount
+			? transferWalletOptions(
+					wallets.filter((a) => a.type !== 'credit_card'),
+					toWallet
 				)
-			: transferAccountOptions(accounts, toAccount)
+			: transferWalletOptions(wallets, toWallet)
 	);
-	const toAccountOptions = $derived(transferAccountOptions(accounts, fromAccount));
+	const toWalletOptions = $derived(transferWalletOptions(wallets, fromWallet));
 	const payMode = $derived(Boolean(creditCardPay && !editing));
+	const accruedWarn = $derived.by(() => {
+		const day = dateTimeValue.slice(0, 10);
+		if (!day) return false;
+		for (const acc of [fromAcc, toAcc]) {
+			for (const range of acc?.deposit?.accrued_ranges ?? []) {
+				if (day >= range.from && day <= range.to) return true;
+			}
+		}
+		return false;
+	});
 	const maxPayKopecks = $derived(creditCardPay ? maxCreditCardPaymentKopecks(creditCardPay) : null);
 	const canFullLimit = $derived(payMode && maxPayKopecks != null && maxPayKopecks > 0);
 
@@ -107,37 +117,37 @@
 		const editSource = editTx;
 		const repeatSource = repeatFrom;
 		const related = siblings;
-		const contextAccountId = accountId;
+		const contextWalletId = walletId;
 		const payCard = creditCardPay;
 		const prefill = createPrefill;
-		void untrack(() => init(editSource, repeatSource, related, contextAccountId, payCard, prefill));
+		void untrack(() => init(editSource, repeatSource, related, contextWalletId, payCard, prefill));
 	});
 
 	$effect(() => {
 		if (variant === 'modal' && !open) return;
-		if (!fromAccount || !toAccount || fromAccount !== toAccount) return;
-		const next = pickOtherAccountId(accounts, fromAccount);
-		if (next && next !== toAccount) toAccount = next;
+		if (!fromWallet || !toWallet || fromWallet !== toWallet) return;
+		const next = pickOtherWalletId(wallets, fromWallet);
+		if (next && next !== toWallet) toWallet = next;
 	});
 
 	function applyCreatePrefill(
 		prefill: CreatePrefill,
-		list: Account[],
-		contextAccountId: string
+		list: Wallet[],
+		contextWalletId: string
 	): void {
 		const has = (id: string | undefined) => Boolean(id) && list.some((a) => a.id === id);
-		if (!prefill.fromAccountId && has(prefill.toAccountId)) {
-			toAccount = prefill.toAccountId ?? '';
-			fromAccount = pickOtherAccountId(list, toAccount);
+		if (!prefill.fromWalletId && has(prefill.toWalletId)) {
+			toWallet = prefill.toWalletId ?? '';
+			fromWallet = pickOtherWalletId(list, toWallet);
 			return;
 		}
-		fromAccount = has(prefill.fromAccountId)
-			? (prefill.fromAccountId ?? '')
-			: defaultAccountId(list, contextAccountId);
-		if (has(prefill.toAccountId) && prefill.toAccountId !== fromAccount) {
-			toAccount = prefill.toAccountId ?? '';
+		fromWallet = has(prefill.fromWalletId)
+			? (prefill.fromWalletId ?? '')
+			: defaultWalletId(list, contextWalletId);
+		if (has(prefill.toWalletId) && prefill.toWalletId !== fromWallet) {
+			toWallet = prefill.toWalletId ?? '';
 		} else {
-			toAccount = pickOtherAccountId(list, fromAccount);
+			toWallet = pickOtherWalletId(list, fromWallet);
 		}
 	}
 
@@ -145,8 +155,8 @@
 		editSource: Transaction | null | undefined,
 		repeatSource: Transaction | null | undefined,
 		related: Transaction[],
-		contextAccountId: string,
-		payCard: Account | null | undefined,
+		contextWalletId: string,
+		payCard: Wallet | null | undefined,
 		prefill: CreatePrefill | null
 	) {
 		const preserveSelection =
@@ -154,8 +164,8 @@
 			!editSource?.transfer_group_id &&
 			repeatSource?.type !== 'transfer' &&
 			!prefill;
-		const savedFrom = preserveSelection ? fromAccount : '';
-		const savedTo = preserveSelection ? toAccount : '';
+		const savedFrom = preserveSelection ? fromWallet : '';
+		const savedTo = preserveSelection ? toWallet : '';
 		if (editSource?.transfer_group_id) {
 			const legs = transferGroupLegs(editSource, related);
 			const metaLeg = legs.length >= 2 ? transferOutLeg(editSource, legs) : editSource;
@@ -164,10 +174,10 @@
 				editSource.commission_display ??
 				legs.find((leg) => leg.type === 'expense')?.amount_display ??
 				'';
-			const { fromAccountId, toAccountId } = transferAccountIds(editSource, related);
+			const { fromWalletId, toWalletId } = transferWalletIds(editSource, related);
 			groupId = editSource.transfer_group_id;
-			fromAccount = fromAccountId;
-			toAccount = toAccountId;
+			fromWallet = fromWalletId;
+			toWallet = toWalletId;
 			amount = formatMoneyForInput(metaLeg.amount_display);
 			commission = formatMoneyForInput(commissionValue);
 			description = metaLeg.description ?? '';
@@ -181,10 +191,10 @@
 				repeatSource.commission_display ??
 				legs.find((leg) => leg.type === 'expense')?.amount_display ??
 				'';
-			const { fromAccountId, toAccountId } = transferAccountIds(repeatSource, related);
+			const { fromWalletId, toWalletId } = transferWalletIds(repeatSource, related);
 			groupId = '';
-			fromAccount = fromAccountId;
-			toAccount = toAccountId;
+			fromWallet = fromWalletId;
+			toWallet = toWalletId;
 			amount = formatMoneyForInput(metaLeg.amount_display);
 			commission = formatMoneyForInput(commissionValue);
 			description = metaLeg.description ?? '';
@@ -192,8 +202,8 @@
 			toAmount = '';
 		} else if (!preserveSelection) {
 			groupId = '';
-			fromAccount = '';
-			toAccount = '';
+			fromWallet = '';
+			toWallet = '';
 			amount = prefill?.amount ? formatMoneyForInput(prefill.amount) : '';
 			toAmount = '';
 			commission = '';
@@ -208,33 +218,33 @@
 				dateTimeValue = nowDatetimeLocal(tz);
 			}
 		}
-		accountsBase = (await listAccounts('active').catch(() => [] as Account[])) ?? [];
-		accounts = applyOutboxToAccounts(accountsBase, tz);
+		walletsBase = (await listWallets('active').catch(() => [] as Wallet[])) ?? [];
+		wallets = applyOutboxToWallets(walletsBase, tz);
 		if (!editSource?.transfer_group_id && repeatSource?.type !== 'transfer') {
 			if (payCard) {
-				fromAccount = resolvePaymentAccountId(payCard, accounts) ?? '';
-				toAccount = payCard.id;
+				fromWallet = resolvePaymentWalletId(payCard, wallets) ?? '';
+				toWallet = payCard.id;
 			} else if (prefill) {
-				applyCreatePrefill(prefill, accounts, contextAccountId);
+				applyCreatePrefill(prefill, wallets, contextWalletId);
 			} else if (!preserveSelection) {
-				const from = defaultAccountId(accounts, contextAccountId);
-				fromAccount = from;
-				toAccount = pickOtherAccountId(accounts, from);
-			} else if (savedFrom && accounts.some((a) => a.id === savedFrom)) {
-				fromAccount = savedFrom;
-				if (savedTo && accounts.some((a) => a.id === savedTo && a.id !== savedFrom)) {
-					toAccount = savedTo;
+				const from = defaultWalletId(wallets, contextWalletId);
+				fromWallet = from;
+				toWallet = pickOtherWalletId(wallets, from);
+			} else if (savedFrom && wallets.some((a) => a.id === savedFrom)) {
+				fromWallet = savedFrom;
+				if (savedTo && wallets.some((a) => a.id === savedTo && a.id !== savedFrom)) {
+					toWallet = savedTo;
 				} else {
-					toAccount = pickOtherAccountId(accounts, savedFrom);
+					toWallet = pickOtherWalletId(wallets, savedFrom);
 				}
 			}
 		}
 		const src = editSource ?? (repeatSource?.type === 'transfer' ? repeatSource : null);
 		if (src) {
-			const fromCur = accounts.find((a) => a.id === fromAccount)?.currency;
-			const toCur = accounts.find((a) => a.id === toAccount)?.currency;
+			const fromCur = wallets.find((a) => a.id === fromWallet)?.currency;
+			const toCur = wallets.find((a) => a.id === toWallet)?.currency;
 			if (fromCur && toCur && fromCur !== toCur) {
-				const inLeg = transferGroupLegs(src, related).find((leg) => leg.account_id === toAccount);
+				const inLeg = transferGroupLegs(src, related).find((leg) => leg.wallet_id === toWallet);
 				if (inLeg) toAmount = formatMoneyForInput(inLeg.amount_display);
 			}
 		}
@@ -249,8 +259,8 @@
 			return;
 		}
 		const payload = {
-			from_account_id: fromAccount,
-			to_account_id: toAccount,
+			from_wallet_id: fromWallet,
+			to_wallet_id: toWallet,
 			amount: toAPIAmount(amount),
 			to_amount: isFx ? toAPIAmount(toAmount) : undefined,
 			commission: commission.trim() ? toAPIAmount(commission) : undefined,
@@ -283,10 +293,10 @@
 		amount = formatMoneyForInput(fromCents(maxPayKopecks));
 	}
 
-	function swapAccounts() {
-		const from = fromAccount;
-		fromAccount = toAccount;
-		toAccount = from;
+	function swapWallets() {
+		const from = fromWallet;
+		fromWallet = toWallet;
+		toWallet = from;
 	}
 
 	function close() {
@@ -294,7 +304,7 @@
 		onclose();
 	}
 
-	const pageTitle = $derived(payMode ? $_('accounts.creditCard.pay') : $_('transactions.transfer'));
+	const pageTitle = $derived(payMode ? $_('wallets.creditCard.pay') : $_('transactions.transfer'));
 </script>
 
 {#snippet formBody()}
@@ -303,8 +313,8 @@
 			<Select
 				id="from-acc"
 				label={$_('transactions.field.from')}
-				bind:value={fromAccount}
-				options={fromAccountOptions}
+				bind:value={fromWallet}
+				options={fromWalletOptions}
 				usePortal
 			/>
 		{:else}
@@ -312,9 +322,9 @@
 				<button
 					type="button"
 					class="btn-ghost col-start-1 row-start-1 row-span-2 flex h-11 w-10 shrink-0 items-center justify-center self-center"
-					onclick={swapAccounts}
-					aria-label={$_('transfers.swap_accounts')}
-					title={$_('transfers.swap_accounts')}
+					onclick={swapWallets}
+					aria-label={$_('transfers.swap_wallets')}
+					title={$_('transfers.swap_wallets')}
 				>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
@@ -336,8 +346,8 @@
 					<Select
 						id="from-acc"
 						label={$_('transactions.field.from')}
-						bind:value={fromAccount}
-						options={fromAccountOptions}
+						bind:value={fromWallet}
+						options={fromWalletOptions}
 						usePortal
 					/>
 				</div>
@@ -345,8 +355,8 @@
 					<Select
 						id="to-acc"
 						label={$_('transactions.field.to')}
-						bind:value={toAccount}
-						options={toAccountOptions}
+						bind:value={toWallet}
+						options={toWalletOptions}
 						usePortal
 					/>
 				</div>
@@ -373,7 +383,7 @@
 						disabled={!canFullLimit}
 						onclick={fillFullLimit}
 					>
-						{$_('accounts.creditCard.payFullLimit')}
+						{$_('wallets.creditCard.payFullLimit')}
 					</button>
 				{/if}
 			</div>
@@ -411,6 +421,9 @@
 			usePortal
 			required
 		/>
+		{#if accruedWarn}
+			<p class="text-sm" style:color="var(--warning)">{$_('wallets.deposit.accruedWarn')}</p>
+		{/if}
 	</form>
 {/snippet}
 

@@ -2,7 +2,7 @@ import {
 	getBudgetSummary,
 	getDashboard,
 	getUIMeta,
-	listAccounts,
+	listWallets,
 	listTransactions
 } from '$lib/api/client';
 
@@ -11,8 +11,8 @@ export async function warmRefCache(): Promise<void> {
 	await Promise.allSettled([
 		getDashboard(),
 		getUIMeta(),
-		listAccounts(),
-		listAccounts('active'),
+		listWallets(),
+		listWallets('active'),
 		getBudgetSummary(),
 		listTransactions({
 			kind: 'manual',

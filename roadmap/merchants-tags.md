@@ -23,7 +23,7 @@ Feature flag: `merchants_tags` (см. [feature-toggles.md](feature-toggles.md)).
 
 | Поле | Суть |
 |------|------|
-| Магазин / контрагент | Справочник пользователя (`merchants`); `transactions.merchant_id`; фильтр в списке |
+| Магазин / контрагент | Справочник пользователя (`merchants`); `transactions.shop_id`; фильтр в списке |
 | Теги | Несколько меток на операцию; `tags` + `transaction_tags`; фильтр `?tag_id=` |
 | Комментарий | Существующее поле `description` |
 
@@ -42,9 +42,9 @@ Feature flag: `merchants_tags` (см. [feature-toggles.md](feature-toggles.md)).
 - Разбивка суммы на несколько счетов/категорий ([transaction-split-accounts.md](transaction-split-accounts.md)).
 - Полноценный CRM контрагентов.
 - Автосоздание магазина из банка без подтверждения.
-- Отдельный `/stats/by-merchant` (фильтры stats по `merchant_id` / `tag_id` — по возможности).
+- Отдельный `/stats/by-merchant` (фильтры stats по `shop_id` / `tag_id` — по возможности).
 
 ## Follow-up
 
-- После реализации [сканера чеков](receipt-scanner.md): при импорте/prefill чека подставлять предложенный магазин (`merchant_name` / выбор из справочника), пользователь подтверждает перед сохранением.
+- После реализации [сканера чеков](receipt-scanner.md): при импорте/prefill чека подставлять предложенный магазин (`shop_name` / выбор из справочника), пользователь подтверждает перед сохранением.
 - Prefill магазина из [перехвата уведомлений](notification-intercept.md) — тот же паттерн (match справочника или имя на форме, без автосоздания).

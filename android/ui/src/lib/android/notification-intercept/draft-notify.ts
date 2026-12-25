@@ -26,16 +26,16 @@ export type NativeDraftPayload = {
 	type: 'expense' | 'income' | 'transfer';
 	amount: string;
 	occurredAt: string;
-	accountId?: string;
-	merchantId?: string;
+	walletId?: string;
+	shopId?: string;
 	merchantName?: string;
 	merchantText?: string;
 	description?: string;
 	categoryId?: string;
 	subcategoryId?: string;
 	/** Transfer pair sides (type === 'transfer'). */
-	fromAccountId?: string;
-	toAccountId?: string;
+	fromWalletId?: string;
+	toWalletId?: string;
 	fromDraftId?: string;
 	toDraftId?: string;
 };
@@ -48,7 +48,7 @@ export function toNativeDraftPayload(draft: InterceptDraft): NativeDraftPayload 
 	const type = draftTxType(draft);
 	const merchantName = (draft.merchantName || draft.parsed.merchantText || '').trim() || undefined;
 	const description =
-		type === 'income' && !draft.merchantId && merchantName
+		type === 'income' && !draft.shopId && merchantName
 			? merchantName.slice(0, 2000)
 			: undefined;
 	return {
@@ -56,9 +56,9 @@ export function toNativeDraftPayload(draft: InterceptDraft): NativeDraftPayload 
 		type,
 		amount: draft.parsed.amount,
 		occurredAt: draft.parsed.occurredAt,
-		accountId: draft.accountId,
-		merchantId: draft.merchantId,
-		merchantName: draft.merchantId ? undefined : type === 'income' ? undefined : draft.merchantName,
+		walletId: draft.walletId,
+		shopId: draft.shopId,
+		merchantName: draft.shopId ? undefined : type === 'income' ? undefined : draft.merchantName,
 		merchantText: draft.parsed.merchantText,
 		description,
 		categoryId: draft.categoryId,
@@ -73,8 +73,8 @@ export function toNativeTransferPayload(pair: InterceptTransferPair): NativeDraf
 		type: 'transfer',
 		amount: pair.from.parsed.amount,
 		occurredAt: prefill?.occurredAt ?? pair.from.parsed.occurredAt,
-		fromAccountId: pair.from.accountId,
-		toAccountId: pair.to.accountId,
+		fromWalletId: pair.from.walletId,
+		toWalletId: pair.to.walletId,
 		fromDraftId: pair.from.id,
 		toDraftId: pair.to.id
 	};
@@ -116,16 +116,16 @@ type OfflineAcceptPayload = {
 	kind?: 'transaction' | 'transfer';
 	draftId?: string;
 	draftIds?: string[];
-	account_id?: string;
-	from_account_id?: string;
-	to_account_id?: string;
+	wallet_id?: string;
+	from_wallet_id?: string;
+	to_wallet_id?: string;
 	type?: 'income' | 'expense';
 	amount: string;
 	transaction_date: string;
 	category_id?: string;
 	subcategory_id?: string;
-	merchant_id?: string;
-	merchant_name?: string;
+	shop_id?: string;
+	shop_name?: string;
 	description?: string;
 };
 
@@ -167,15 +167,15 @@ export async function applyNativeDraftNotifySync(userId?: string | null): Promis
 					: [];
 		const transactionDate = offlineAcceptTransactionDate(payload.transaction_date);
 
-		if (payload.kind === 'transfer' || (payload.from_account_id && payload.to_account_id)) {
-			if (!payload.from_account_id || !payload.to_account_id || !payload.amount) {
+		if (payload.kind === 'transfer' || (payload.from_wallet_id && payload.to_wallet_id)) {
+			if (!payload.from_wallet_id || !payload.to_wallet_id || !payload.amount) {
 				if (id && draftIds.length) deleteInterceptDrafts(draftIds, id);
 				continue;
 			}
 			try {
 				await createTransfer({
-					from_account_id: payload.from_account_id,
-					to_account_id: payload.to_account_id,
+					from_wallet_id: payload.from_wallet_id,
+					to_wallet_id: payload.to_wallet_id,
 					amount: payload.amount,
 					transaction_date: transactionDate,
 					description: payload.description
@@ -190,20 +190,20 @@ export async function applyNativeDraftNotifySync(userId?: string | null): Promis
 			continue;
 		}
 
-		if (!payload.account_id || !payload.amount) {
+		if (!payload.wallet_id || !payload.amount) {
 			if (id && draftIds.length) deleteInterceptDrafts(draftIds, id);
 			continue;
 		}
 		try {
 			await createTransaction({
-				account_id: payload.account_id,
+				wallet_id: payload.wallet_id,
 				type: payload.type === 'income' ? 'income' : 'expense',
 				amount: payload.amount,
 				transaction_date: transactionDate,
 				category_id: payload.category_id,
 				subcategory_id: payload.subcategory_id,
-				merchant_id: payload.merchant_id,
-				merchant_name: payload.merchant_name,
+				shop_id: payload.shop_id,
+				shop_name: payload.shop_name,
 				description: payload.description
 			});
 			created += 1;

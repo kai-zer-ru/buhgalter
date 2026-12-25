@@ -4,12 +4,17 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/kai-zer-ru/buhgalter/internal/api_cache"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
@@ -17,6 +22,19 @@ import (
 type Service struct {
 	Manager   *db.Manager
 	BackupDir string
+	Logger    *slog.Logger
+	Cache     *api_cache.Cache
+
+	createMu sync.Mutex
+	jobMu    sync.Mutex
+	jobs     map[string]*Job
+	activeID string
+
+	restoreMu       sync.Mutex
+	restoreJobs     map[string]*RestoreJob
+	activeRestoreID string
+	lastRestoreID   string
+	onRestoreEvent  func(RestoreJob)
 }
 
 type FileInfo struct {
@@ -25,23 +43,29 @@ type FileInfo struct {
 	CreatedAt string `json:"created_at"`
 }
 
-func (s *Service) Dir() string {
-	return s.BackupDir
-}
-
 func (s *Service) EnsureDir() error {
 	return os.MkdirAll(s.BackupDir, 0o755)
 }
 
 func (s *Service) Create() (string, error) {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+
 	if err := s.EnsureDir(); err != nil {
 		return "", err
 	}
 
-	name := fmt.Sprintf("buhgalter_%s.db", time.Now().Format("20060102_150405"))
+	name := fmt.Sprintf("buhgalter_%s.dump", time.Now().Format("20060102_150405"))
 	dest := filepath.Join(s.BackupDir, name)
-	if err := s.Manager.VacuumInto(dest); err != nil {
-		return "", err
+	args := []string{"--format=custom", "--no-owner", "--file", dest}
+	if schema := schemaFromURL(s.Manager.DatabaseURL()); schema != "" {
+		args = append(args, "--schema", schema)
+	}
+	args = append(args, s.Manager.DatabaseURL())
+	cmd := exec.Command("pg_dump", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(dest)
+		return "", fmt.Errorf("pg_dump: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 
 	if err := s.applyRetention(); err != nil {
@@ -62,7 +86,7 @@ func (s *Service) List() ([]FileInfo, error) {
 
 	var files []FileInfo
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".db") {
+		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".dump") || strings.HasSuffix(e.Name(), ".sql")) {
 			continue
 		}
 		info, err := e.Info()
@@ -112,52 +136,64 @@ func (s *Service) LatestPath() (string, error) {
 }
 
 func (s *Service) Restore(src io.Reader) error {
-	if err := s.EnsureDir(); err != nil {
-		return err
-	}
-
-	tmpPath := s.Manager.Path() + ".restore.tmp"
-	f, err := os.Create(tmpPath)
+	tmpPath, err := s.SaveRestoreUpload(src)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, src); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
+	defer func() { _ = os.Remove(tmpPath) }()
+	return s.RestoreFile(tmpPath)
+}
 
-	_ = s.Manager.Checkpoint()
+func (s *Service) SaveRestoreUpload(src io.Reader) (string, error) {
+	if err := s.EnsureDir(); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(s.BackupDir, "restore-*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return tmpPath, nil
+}
+
+func (s *Service) RestoreFile(tmpPath string) error {
 	if err := s.Manager.Close(); err != nil {
-		_ = os.Remove(tmpPath)
 		return err
 	}
 
-	dbPath := s.Manager.Path()
-	db.RemoveSQLiteSidecars(dbPath)
-	_ = os.Rename(dbPath, dbPath+".bak")
-	if err := os.Rename(tmpPath, dbPath); err != nil {
-		_ = os.Rename(dbPath+".bak", dbPath)
-		_ = s.Manager.Reopen()
-		return err
+	args := []string{"--clean", "--if-exists", "--no-owner", "--dbname", s.Manager.DatabaseURL()}
+	if schema := schemaFromURL(s.Manager.DatabaseURL()); schema != "" {
+		args = append(args, "--schema", schema)
 	}
-	db.RemoveSQLiteSidecars(dbPath)
-	if err := s.Manager.Reopen(); err != nil {
-		db.RemoveSQLiteSidecars(dbPath)
-		_ = os.Remove(dbPath)
-		if rerr := os.Rename(dbPath+".bak", dbPath); rerr != nil {
-			return err
-		}
-		db.RemoveSQLiteSidecars(dbPath)
+	args = append(args, tmpPath)
+	cmd := exec.Command("pg_restore", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = s.Manager.Reopen()
-		return err
+		return fmt.Errorf("pg_restore: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	_ = os.Remove(dbPath + ".bak")
-	return nil
+	return s.Manager.Reopen()
+}
+
+func schemaFromURL(databaseURL string) string {
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		return ""
+	}
+	opt := u.Query().Get("options")
+	const prefix = "-csearch_path="
+	if strings.HasPrefix(opt, prefix) {
+		return strings.TrimSpace(strings.TrimPrefix(opt, prefix))
+	}
+	return ""
 }
 
 func (s *Service) applyRetention() error {
@@ -198,7 +234,7 @@ func (s *Service) GetSettings() (Settings, error) {
 		backupTime = *row.BackupTime
 	}
 	return Settings{
-		BackupEnabled:   row.BackupEnabled == 1,
+		BackupEnabled:   row.BackupEnabled,
 		BackupTime:      backupTime,
 		BackupRetention: int(row.BackupRetention),
 	}, nil
@@ -208,13 +244,9 @@ func (s *Service) UpdateSettings(enabled bool, backupTime string, retention int)
 	if retention < 1 {
 		retention = 1
 	}
-	en := int64(0)
-	if enabled {
-		en = 1
-	}
 	bt := backupTime
 	return sqlcdb.New(s.Manager.DB()).UpdateBackupSettings(context.Background(), sqlcdb.UpdateBackupSettingsParams{
-		BackupEnabled:   en,
+		BackupEnabled:   enabled,
 		BackupTime:      &bt,
 		BackupRetention: int64(retention),
 	})

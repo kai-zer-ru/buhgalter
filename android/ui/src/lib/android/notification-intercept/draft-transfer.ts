@@ -13,16 +13,16 @@ function earlierIso(a: string, b: string): string {
 }
 
 /**
- * Complementary drafts from an inter-account transfer: expense + income,
- * same amount, different accounts (or different banks if accounts unknown).
+ * Complementary drafts from an inter-wallet transfer: expense + income,
+ * same amount, different wallets (or different banks if wallets unknown).
  */
 export function canPairDraftsAsTransfer(a: InterceptDraft, b: InterceptDraft): boolean {
 	if (a.id === b.id) return false;
 	if (draftTxType(a) === draftTxType(b)) return false;
 	if (a.parsed.kind === 'cancel' || b.parsed.kind === 'cancel') return false;
 	if (a.parsed.amount !== b.parsed.amount) return false;
-	if (a.accountId && b.accountId && a.accountId === b.accountId) return false;
-	if (!(a.accountId && b.accountId && a.accountId !== b.accountId)) {
+	if (a.walletId && b.walletId && a.walletId === b.walletId) return false;
+	if (!(a.walletId && b.walletId && a.walletId !== b.walletId)) {
 		if (a.parsed.bankId === b.parsed.bankId) return false;
 	}
 	return Math.abs(occurredMs(a) - occurredMs(b)) <= TRANSFER_PAIR_WINDOW_MS;
@@ -107,8 +107,8 @@ export function transferPrefillFromDrafts(
 			: amountDraft.parsed.occurredAt;
 	const draftIds = [sides.from?.id, sides.to?.id].filter((id): id is string => Boolean(id));
 	return {
-		fromAccountId: sides.from?.accountId,
-		toAccountId: sides.to?.accountId,
+		fromWalletId: sides.from?.walletId,
+		toWalletId: sides.to?.walletId,
 		amount: amountDraft.parsed.amount,
 		occurredAt,
 		draftIds

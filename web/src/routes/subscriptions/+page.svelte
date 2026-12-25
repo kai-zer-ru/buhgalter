@@ -12,10 +12,10 @@
 		deleteSubscription,
 		getTransaction,
 		getSubscriptionsSummary,
-		listAccounts,
+		listWallets,
 		listSubscriptions,
 		updateSubscription,
-		type Account,
+		type Wallet,
 		type Subscription,
 		type SubscriptionPeriod,
 		type SubscriptionSummary
@@ -45,8 +45,8 @@
 	import { formatMoneyForInput, toAPIAmount } from '$lib/money';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
-	import { defaultAccountId } from '$lib/accounts';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { defaultWalletId } from '$lib/wallets';
+	import { walletSelectOptions } from '$lib/select-options';
 	import { user } from '$lib/stores/auth';
 	import {
 		fetchUpcomingLocalDates,
@@ -57,7 +57,7 @@
 
 	let items = $state<Subscription[]>([]);
 	let summary = $state<SubscriptionSummary | null>(null);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
 	let saving = $state(false);
@@ -71,7 +71,7 @@
 	let description = $state('');
 	let icon = $state('subscription');
 	let websiteUrl = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let period = $state<SubscriptionPeriod>('month');
 	let weekday = $state('1');
 	let dayOfMonth = $state('1');
@@ -84,7 +84,7 @@
 
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const currency = $derived($user?.currency ?? 'RUB');
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 
 	onMount(() => {
 		startDate = todayDateLocal(tz).slice(0, 10);
@@ -128,12 +128,12 @@
 			const [subs, sum, accs] = await Promise.all([
 				listSubscriptions(),
 				getSubscriptionsSummary({ upcoming_days: 14 }),
-				listAccounts('active')
+				listWallets('active')
 			]);
 			items = subs;
 			summary = sum;
-			accounts = accs;
-			if (!accountId) accountId = defaultAccountId(accounts);
+			wallets = accs;
+			if (!walletId) walletId = defaultWalletId(wallets);
 			await prefillFromQueryTransaction();
 			await handleAttachQuery();
 			await handleEditQuery();
@@ -155,7 +155,7 @@
 			name = (tx.description ?? tx.category_name ?? '').trim() || $_('subscriptions.title');
 			amount = formatMoneyForInput(tx.amount_display);
 			description = tx.description ?? '';
-			accountId = tx.account_id;
+			walletId = tx.wallet_id;
 			const local = toDatetimeLocalValue(tx.transaction_date, tz);
 			startDate = (local.split('T')[0] ?? todayDateLocal(tz).slice(0, 10)) as string;
 			syncDayOfMonthFromStartDate(period, startDate);
@@ -221,7 +221,7 @@
 		description = '';
 		icon = 'subscription';
 		websiteUrl = '';
-		accountId = defaultAccountId(accounts);
+		walletId = defaultWalletId(wallets);
 		period = 'month';
 		weekday = '1';
 		dayOfMonth = '1';
@@ -245,7 +245,7 @@
 		description = item.description ?? '';
 		icon = item.icon || 'default';
 		websiteUrl = item.website_url ?? '';
-		accountId = item.account_id;
+		walletId = item.wallet_id;
 		period = item.period;
 		weekday = String(item.weekday ?? 1);
 		dayOfMonth = String(item.day_of_month ?? 1);
@@ -286,7 +286,7 @@
 				description: description.trim() || undefined,
 				icon: icon.trim() || undefined,
 				website_url: websiteUrl.trim() || undefined,
-				account_id: accountId,
+				wallet_id: walletId,
 				period,
 				weekday: period === 'week' || period === 'two_weeks' ? Number(weekday) : undefined,
 				day_of_month: usesDayOfMonth(period)
@@ -480,9 +480,9 @@
 
 		<div class="grid gap-3 md:grid-cols-3">
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={accountId}
-				options={accountOptions}
+				label={$_('transactions.field.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
 				usePortal
 			/>
 			<div>
@@ -758,7 +758,7 @@
 									<tr style:color="var(--text-muted)">
 										<th class="p-3">{$_('subscriptions.field.name')}</th>
 										<th class="p-3">{$_('recurring.period')}</th>
-										<th class="p-3">{$_('transactions.field.account')}</th>
+										<th class="p-3">{$_('transactions.field.wallet')}</th>
 										<th class="p-3">{$_('subscriptions.nextCharge')}</th>
 										<th class="p-3"></th>
 									</tr>
@@ -788,7 +788,7 @@
 												</div>
 											</td>
 											<td class="p-3">{periodLabel(item.period)}</td>
-											<td class="p-3">{item.account_name}</td>
+											<td class="p-3">{item.wallet_name}</td>
 											<td class="p-3"
 												>{formatAPIOperationDateTimeForDisplay(item.next_run_at, tz)}</td
 											>
@@ -822,7 +822,7 @@
 											{/if}
 										</p>
 										<p class="truncate text-xs" style:color="var(--text-muted)">
-											{periodLabel(item.period)} · {item.account_name}
+											{periodLabel(item.period)} · {item.wallet_name}
 										</p>
 									</div>
 									<div class="shrink-0 text-right">

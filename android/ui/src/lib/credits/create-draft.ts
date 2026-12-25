@@ -2,14 +2,14 @@ import { get, writable } from 'svelte/store';
 import {
 	ApiError,
 	createCredit,
-	listAccounts,
+	listWallets,
 	listBanks,
 	previewCreditSchedule,
-	type Account,
+	type Wallet,
 	type Bank,
 	type Credit
 } from '$lib/api/client';
-import { defaultAccountId } from '$lib/accounts';
+import { defaultWalletId } from '$lib/wallets';
 import { defaultAutoDebitTimeLocal } from '$lib/datetime-picker-standards';
 import {
 	dateOnlyLocalValue,
@@ -33,7 +33,7 @@ export type CreditCreateDraft = {
 	propertyPrice: string;
 	downPayment: string;
 	downPaymentAffectsBalance: boolean;
-	downPaymentAccountId: string;
+	downPaymentWalletId: string;
 	issueDateLocal: string;
 	termMonths: string;
 	interestRate: string;
@@ -41,7 +41,7 @@ export type CreditCreateDraft = {
 	calculatedPayment: string;
 	paymentOverride: string | null;
 	firstPaymentToday: boolean;
-	debitAccountId: string;
+	debitWalletId: string;
 	createTransactions: boolean;
 	retroactive: boolean;
 	retroactiveDebitCount: number;
@@ -54,7 +54,7 @@ export type CreditCreateDraft = {
 	lastScheduleKey: string;
 	lastBaseScheduleKey: string;
 	schedulePage: number;
-	accounts: Account[];
+	wallets: Wallet[];
 	banks: Bank[];
 	saving: boolean;
 };
@@ -71,7 +71,7 @@ export function emptyCreditCreateDraft(tz: string): CreditCreateDraft {
 		propertyPrice: '',
 		downPayment: '',
 		downPaymentAffectsBalance: false,
-		downPaymentAccountId: '',
+		downPaymentWalletId: '',
 		issueDateLocal: todayDateLocal(tz),
 		termMonths: '12',
 		interestRate: '12',
@@ -79,7 +79,7 @@ export function emptyCreditCreateDraft(tz: string): CreditCreateDraft {
 		calculatedPayment: '',
 		paymentOverride: null,
 		firstPaymentToday: false,
-		debitAccountId: '',
+		debitWalletId: '',
 		createTransactions: true,
 		retroactive: false,
 		retroactiveDebitCount: 0,
@@ -92,7 +92,7 @@ export function emptyCreditCreateDraft(tz: string): CreditCreateDraft {
 		lastScheduleKey: '',
 		lastBaseScheduleKey: '',
 		schedulePage: 1,
-		accounts: [],
+		wallets: [],
 		banks: [],
 		saving: false
 	};
@@ -282,9 +282,9 @@ export function buildCreatePayload(d: CreditCreateDraft, tz: string): Record<str
 		down_payment: d.productType === 'mortgage' ? toAPIAmount(d.downPayment || '0') : null,
 		down_payment_affects_balance:
 			d.productType === 'mortgage' ? d.downPaymentAffectsBalance : false,
-		down_payment_account_id:
+		down_payment_wallet_id:
 			d.productType === 'mortgage' && d.downPaymentAffectsBalance
-				? d.downPaymentAccountId || d.debitAccountId
+				? d.downPaymentWalletId || d.debitWalletId
 				: null,
 		issue_date: fromDatetimeLocalValue(d.issueDateLocal, tz),
 		term_months: Number(d.termMonths),
@@ -293,7 +293,7 @@ export function buildCreatePayload(d: CreditCreateDraft, tz: string): Record<str
 		paid_amount: '0',
 		monthly_payment:
 			!isManualInterval(d) && d.paymentOverride ? toAPIAmount(d.paymentOverride) : null,
-		debit_account_id: d.debitAccountId,
+		debit_wallet_id: d.debitWalletId,
 		debit_time_local: showDebitTime ? d.debitTimeLocal.trim() || defaultAutoDebitTimeLocal : null,
 		bank_id: d.bankId || null,
 		added_retroactively: d.retroactive,
@@ -314,7 +314,7 @@ export function validateBasics(d: CreditCreateDraft): string | null {
 }
 
 export function validateReadyToSave(d: CreditCreateDraft): string | null {
-	if (!d.debitAccountId) return 'credits.error.noAccount';
+	if (!d.debitWalletId) return 'credits.error.noWallet';
 	const basics = validateBasics(d);
 	if (basics) return basics;
 	if (!scheduleRowsComplete(d)) {
@@ -327,16 +327,16 @@ export async function loadCreditCreateRefs() {
 	const d = get(creditCreateDraft);
 	if (!d) return;
 	try {
-		const [accounts, banks] = await Promise.all([listAccounts(), listBanks()]);
-		const active = accounts.filter((a) => a.status === 'active');
+		const [wallets, banks] = await Promise.all([listWallets(), listBanks()]);
+		const active = wallets.filter((a) => a.status === 'active');
 		patchCreditCreate({
-			accounts: active,
+			wallets: active,
 			banks,
-			debitAccountId: defaultAccountId(active, d.debitAccountId),
-			downPaymentAccountId: defaultAccountId(active, d.downPaymentAccountId || d.debitAccountId)
+			debitWalletId: defaultWalletId(active, d.debitWalletId),
+			downPaymentWalletId: defaultWalletId(active, d.downPaymentWalletId || d.debitWalletId)
 		});
 	} catch {
-		patchCreditCreate({ accounts: [], banks: [] });
+		patchCreditCreate({ wallets: [], banks: [] });
 	}
 }
 

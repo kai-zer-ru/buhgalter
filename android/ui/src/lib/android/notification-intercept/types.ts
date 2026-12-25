@@ -18,13 +18,13 @@ export type NotificationHistoryItem = RawBankNotification & {
 export type BankBinding = {
 	packageName: string;
 	bankId: string;
-	accountId: string;
+	walletId: string;
 };
 
 export type CardBinding = {
 	bankId: string;
 	last4: string;
-	accountId: string;
+	walletId: string;
 };
 
 export type InterceptSettings = {
@@ -52,8 +52,8 @@ export type InterceptDraft = {
 	id: string;
 	createdAt: string;
 	parsed: ParsedPurchase;
-	accountId?: string;
-	merchantId?: string;
+	walletId?: string;
+	shopId?: string;
 	merchantName?: string;
 	/** Filled at draft creation so shade Accept does not need WebView. */
 	categoryId?: string;
@@ -63,10 +63,10 @@ export type InterceptDraft = {
 export type TransactionCreatePrefill = {
 	description?: string;
 	amount?: string;
-	accountId?: string;
-	merchantId?: string;
+	walletId?: string;
+	shopId?: string;
 	merchantName?: string;
-	/** Suggested from prior txs of this merchant (same type). */
+	/** Suggested from prior txs of this shop (same type). */
 	categoryId?: string;
 	subcategoryId?: string;
 	/** ISO datetime */
@@ -78,8 +78,8 @@ export type TransactionCreatePrefill = {
 };
 
 export type TransferCreatePrefill = {
-	fromAccountId?: string;
-	toAccountId?: string;
+	fromWalletId?: string;
+	toWalletId?: string;
 	amount?: string;
 	description?: string;
 	/** ISO datetime */

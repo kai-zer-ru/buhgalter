@@ -92,7 +92,7 @@ export function dropdownListStyle(
 	return openUp ? 'bottom:100%;margin-bottom:4px;top:auto;' : 'top:100%;margin-top:4px;';
 }
 
-/** Decide placement once (accounts for money-keypad inset). */
+/** Decide placement once (wallets for money-keypad inset). */
 export function dropdownPlacementFor(trigger: HTMLElement, listHeight: number): DropdownPlacement {
 	return placementForTrigger(trigger, listHeight);
 }

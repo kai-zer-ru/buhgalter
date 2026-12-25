@@ -36,8 +36,8 @@ const importEventsByJob = new Map<string, ImportRealtimeEvent>();
 type ImportRealtimeListener = (ev: ImportRealtimeEvent) => void;
 const importListeners = new Set<ImportRealtimeListener>();
 
-const REALTIME_PATH = '/api/v1/realtime';
-const HOUSEHOLD_ME_PATH = '/api/v1/households/me';
+const REALTIME_PATH = '/api/v2/realtime';
+const HOUSEHOLD_ME_PATH = '/api/v2/family/me';
 
 let socket: WebSocket | null = null;
 let wantConnected = false;
@@ -149,9 +149,9 @@ function handleMessage(raw: string): void {
 	if (data.type === 'invalidate') {
 		if (wasRecentLocalMutation()) return;
 		const hints = (data.hint_paths ?? []).map((p) => p.trim()).filter(Boolean);
-		// Another member joined/left: scope tabs and nav labels read householdMe.
+		// Another member joined/left: scope tabs and nav labels read familyMe.
 		if (hints.length === 0 || hints.some((p) => p.startsWith(HOUSEHOLD_ME_PATH))) {
-			void import('$lib/household/membership').then((m) => m.refreshHouseholdMe().catch(() => {}));
+			void import('$lib/family/membership').then((m) => m.refreshFamilyMe().catch(() => {}));
 		}
 		if (hints.length === 0) {
 			notifyRealtimeInvalidate();

@@ -1,25 +1,25 @@
 import {
 	getUIMeta,
-	type AccountBalanceSummary,
+	type WalletBalanceSummary,
 	type Category,
 	type Transaction,
 	type UIMeta
 } from '$lib/api/client';
 import { readRefCache } from '$lib/offline/ref-cache';
-import { accountsFromUIMeta } from '$lib/select-options';
-import { mergeTransactionLists, type AccountNameRef } from '$lib/offline/pending-display';
+import { walletsFromUIMeta } from '$lib/select-options';
+import { mergeTransactionLists, type WalletNameRef } from '$lib/offline/pending-display';
 
-const UI_META_PATH = '/api/v1/ui/meta';
+const UI_META_PATH = '/api/v2/ui/meta';
 
-let mergeAccounts: AccountNameRef[] = [];
+let mergeWallets: WalletNameRef[] = [];
 let mergeCategories: Category[] = [];
 
 function applyMergeMeta(meta: UIMeta): void {
-	mergeAccounts = accountsFromUIMeta(meta.accounts, meta.banks);
+	mergeWallets = walletsFromUIMeta(meta.wallets, meta.banks);
 	mergeCategories = [...meta.expense_categories, ...meta.income_categories];
 }
 
-/** Load account/category names for outbox merge — cache-only unless meta missing. */
+/** Load wallet/category names for outbox merge — cache-only unless meta missing. */
 export async function refreshMergeMeta(): Promise<void> {
 	const cached = readRefCache<UIMeta>(UI_META_PATH);
 	if (cached) {
@@ -31,19 +31,19 @@ export async function refreshMergeMeta(): Promise<void> {
 }
 
 export function mergeOutboxTransactions(transactions: Transaction[]): Transaction[] {
-	return mergeTransactionLists(transactions, mergeAccounts, mergeCategories);
+	return mergeTransactionLists(transactions, mergeWallets, mergeCategories);
 }
 
-export function mergeMetaAccounts(): AccountNameRef[] {
-	return mergeAccounts;
+export function mergeMetaWallets(): WalletNameRef[] {
+	return mergeWallets;
 }
 
 export function mergeMetaCategories(): Category[] {
 	return mergeCategories;
 }
 
-export function mergeAccountsFallback(accounts: AccountBalanceSummary[]): void {
-	if (mergeAccounts.length === 0) {
-		mergeAccounts = accounts.map((a) => ({ id: a.id, name: a.name }));
+export function mergeWalletsFallback(wallets: WalletBalanceSummary[]): void {
+	if (mergeWallets.length === 0) {
+		mergeWallets = wallets.map((a) => ({ id: a.id, name: a.name }));
 	}
 }

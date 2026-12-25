@@ -44,7 +44,7 @@ func ListDebtorsByScope(ctx context.Context, db *sql.DB, sc auth.Scope, view str
 	out := make([]Debtor, 0, len(rows))
 	for _, row := range rows {
 		d := debtorFromRow(row)
-		d.Scope = scope.AccountScope(sc, d.OwnerUserID)
+		d.Scope = scope.WalletScope(sc, d.OwnerUserID)
 		out = append(out, d)
 	}
 	return out, nil
@@ -95,7 +95,7 @@ func GetDebtorByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id string)
 		return Debtor{}, err
 	}
 	d := debtorFromRow(row)
-	d.Scope = scope.AccountScope(sc, d.OwnerUserID)
+	d.Scope = scope.WalletScope(sc, d.OwnerUserID)
 	return d, nil
 }
 

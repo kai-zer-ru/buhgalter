@@ -3,11 +3,9 @@ package auth
 import (
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 )
 
-// isAuthFailure reports whether err means the client is not authenticated
-// (as opposed to a transient DB / infrastructure failure).
 func isAuthFailure(err error) bool {
 	if err == nil {
 		return false
@@ -22,8 +20,8 @@ func isAuthFailure(err error) bool {
 
 func writeUserLoadError(w http.ResponseWriter, r *http.Request, err error) {
 	if isAuthFailure(err) {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized, "ERR_USER_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusUnauthorized, app_error.Unauthorized, "ERR_USER_NOT_FOUND")
 		return
 	}
-	apperror.WriteR(w, r, http.StatusServiceUnavailable, apperror.ServiceUnavailable)
+	app_error.WriteUnavailable(w, r, err)
 }

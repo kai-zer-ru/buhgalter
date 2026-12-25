@@ -51,12 +51,12 @@ beforeEach(() => {
 
 describe('restoreCachedUser', () => {
 	it('returns cached profile when token exists', () => {
-		writeRefCache('/api/v1/auth/me', me);
+		writeRefCache('/api/v2/auth/me', me);
 		expect(restoreCachedUser()).toEqual(me);
 	});
 
 	it('returns null without token', () => {
-		writeRefCache('/api/v1/auth/me', me);
+		writeRefCache('/api/v2/auth/me', me);
 		clearAuthToken();
 		expect(restoreCachedUser()).toBeNull();
 	});
@@ -79,7 +79,7 @@ describe('restoreCachedUser', () => {
 		// Active URL is LAN; write under remote key via temporary switch.
 		const { setActiveServerUrlForProbe } = await import('$lib/platform/server-url');
 		setActiveServerUrlForProbe('https://example.com', 'remote');
-		writeRefCache('/api/v1/auth/me', me);
+		writeRefCache('/api/v2/auth/me', me);
 		setActiveServerUrlForProbe('http://192.168.1.10:8765', 'lan');
 
 		expect(restoreCachedUser()).toEqual(me);
@@ -96,7 +96,7 @@ describe('fallbackSessionUser', () => {
 
 describe('loadUser offline bootstrap', () => {
 	it('restores cached user when server is unreachable', async () => {
-		writeRefCache('/api/v1/auth/me', me);
+		writeRefCache('/api/v2/auth/me', me);
 		vi.mocked(getMe).mockRejectedValue(new TypeError('Failed to fetch'));
 
 		const result = await loadUser();
@@ -106,7 +106,7 @@ describe('loadUser offline bootstrap', () => {
 	});
 
 	it('uses cache immediately when already in offline mode', async () => {
-		writeRefCache('/api/v1/auth/me', me);
+		writeRefCache('/api/v2/auth/me', me);
 		markServerOffline();
 
 		const result = await loadUser();

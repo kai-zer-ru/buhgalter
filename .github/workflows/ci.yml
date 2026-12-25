@@ -22,20 +22,36 @@ jobs:
           clean: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.4'
+          go-version: '1.27.5'
           cache-dependency-path: server/go.sum
       - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.1
       - run: golangci-lint run ./...
 
   test-go:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: buhgalter
+          POSTGRES_PASSWORD: buhgalter
+          POSTGRES_DB: buhgalter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U buhgalter -d buhgalter"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      BUHGALTER_TEST_DATABASE_URL: postgres://buhgalter:buhgalter@127.0.0.1:5432/buhgalter?sslmode=disable
     steps:
       - uses: actions/checkout@v7
         with:
           clean: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.4'
+          go-version: '1.27.5'
           cache-dependency-path: server/go.sum
       - run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
       - run: make sqlc-check inline-sql-check openapi-check ui-i18n-check
@@ -129,7 +145,7 @@ jobs:
           clean: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.4'
+          go-version: '1.27.5'
           cache-dependency-path: server/go.sum
       - uses: actions/setup-node@v7
         with:
@@ -161,7 +177,7 @@ jobs:
           clean: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.4'
+          go-version: '1.27.5'
           cache-dependency-path: server/go.sum
       - uses: actions/setup-node@v7
         with:
@@ -172,4 +188,12 @@ jobs:
         working-directory: web
       - run: python3 scripts/build_category_icons_json.py
       - run: make build
+      - run: docker run -d --name buhgalter-pg-e2e -e POSTGRES_USER=buhgalter -e POSTGRES_PASSWORD=buhgalter -e POSTGRES_DB=buhgalter -p 5432:5432 postgres:19
+      - run: |
+          for i in $(seq 1 30); do
+            docker exec buhgalter-pg-e2e pg_isready -U buhgalter -d buhgalter && break
+            sleep 1
+          done
       - run: make test-e2e-web
+        env:
+          BUHGALTER_DATABASE_URL: postgres://buhgalter:buhgalter@127.0.0.1:5432/buhgalter?sslmode=disable

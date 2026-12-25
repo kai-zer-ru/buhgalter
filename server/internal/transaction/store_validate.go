@@ -23,7 +23,7 @@ func validateStoreForType(txType string, storeID *string) error {
 func validateStoreOwner(ctx context.Context, db *sql.DB, userID, storeID string) error {
 	if err := store.ValidateForUser(ctx, db, userID, storeID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return ErrInvalidAccount
+			return ErrInvalidWallet
 		}
 		return err
 	}

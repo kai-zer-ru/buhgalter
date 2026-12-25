@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
-type receiptJSON struct {
+type ReceiptJSON struct {
 	DateTime    json.RawMessage `json:"dateTime"`
 	TotalSum    int64           `json:"totalSum"`
 	User        string          `json:"user"`
@@ -22,14 +22,14 @@ type receiptJSON struct {
 	} `json:"items"`
 }
 
-func mapReceipt(p fns.QRParams, rcpt receiptJSON) fns.ParsedReceipt {
+func MapReceipt(p fiscal.QRParams, rcpt ReceiptJSON) fiscal.ParsedReceipt {
 	storeName := strings.TrimSpace(rcpt.User)
 	if storeName == "" {
 		storeName = strings.TrimSpace(rcpt.RetailPlace)
 	}
-	items := make([]fns.Item, 0, len(rcpt.Items))
+	items := make([]fiscal.Item, 0, len(rcpt.Items))
 	for _, it := range rcpt.Items {
-		items = append(items, fns.Item{
+		items = append(items, fiscal.Item{
 			Name:     strings.TrimSpace(it.Name),
 			Quantity: it.Quantity,
 			Price:    it.Price,
@@ -40,7 +40,7 @@ func mapReceipt(p fns.QRParams, rcpt receiptJSON) fns.ParsedReceipt {
 	if total <= 0 {
 		total = p.TotalSumKopecks
 	}
-	return fns.ParsedReceipt{
+	return fiscal.ParsedReceipt{
 		FiscalDriveNumber:    p.FiscalDriveNumber,
 		FiscalDocumentNumber: p.FiscalDocumentNumber,
 		FiscalSign:           p.FiscalSign,
@@ -50,7 +50,7 @@ func mapReceipt(p fns.QRParams, rcpt receiptJSON) fns.ParsedReceipt {
 		UserINN:              strings.TrimSpace(rcpt.UserINN),
 		RetailPlace:          strings.TrimSpace(rcpt.RetailPlace),
 		Items:                items,
-		FNSCheckURL:          fns.CheckURL(p),
+		CheckURL:             fiscal.CheckURL(p),
 	}
 }
 

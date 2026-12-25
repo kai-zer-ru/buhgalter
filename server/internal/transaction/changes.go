@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 const (
@@ -19,7 +19,6 @@ const (
 	changesMaxLimit     = 500
 )
 
-// TransactionChange is one collapsed mutation for Android incremental sync.
 type TransactionChange struct {
 	ID          int64        `json:"id"`
 	Action      string       `json:"action"`
@@ -28,7 +27,6 @@ type TransactionChange struct {
 	Transaction *Transaction `json:"transaction,omitempty"`
 }
 
-// ChangesResult is GET /sync/transaction-changes.
 type ChangesResult struct {
 	ServerTime string              `json:"server_time"`
 	SinceID    int64               `json:"since_id"`
@@ -63,7 +61,6 @@ func clampChangesLimit(limit int) int {
 	return limit
 }
 
-// ListChanges returns operations created/updated/deleted for the user after a cursor.
 func ListChanges(ctx context.Context, db *sql.DB, userID string, afterID int64, since string, limit int) (ChangesResult, error) {
 	return ListChangesOwned(ctx, db, []string{userID}, userID, afterID, since, limit)
 }
@@ -87,7 +84,7 @@ func ListChangesOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorI
 	}
 
 	result := ChangesResult{
-		ServerTime: timeutil.FormatUTC(timeutil.NowUTC()),
+		ServerTime: time_util.FormatUTC(time_util.NowUTC()),
 		SinceID:    afterID,
 		Changes:    []TransactionChange{},
 	}
@@ -132,25 +129,24 @@ func ListChangesOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorI
 }
 
 func (h *Handler) Changes(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	q := r.URL.Query()
 	if q.Get("watermark") == "1" {
 		maxRaw, err := queries(h.Store.DB()).MaxUserChangeEventID(r.Context(), info.Scope.OwnerIDs())
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+			app_error.WriteInternal(w, r, err)
 			return
 		}
 		maxID, err := maxUserChangeEventID(maxRaw)
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+			app_error.WriteInternal(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, ChangesResult{
-			ServerTime: timeutil.FormatUTC(timeutil.NowUTC()),
+		app_error.WriteJSON(w, http.StatusOK, ChangesResult{
+			ServerTime: time_util.FormatUTC(time_util.NowUTC()),
 			SinceID:    maxID,
 			HasMore:    false,
 			Changes:    []TransactionChange{},
@@ -163,18 +159,18 @@ func (h *Handler) Changes(w http.ResponseWriter, r *http.Request) {
 	}
 	since := strings.TrimSpace(q.Get("since"))
 	if since != "" {
-		t, err := timeutil.ParseFlexibleUTC(since)
+		t, err := time_util.ParseFlexibleUTC(since)
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_PERIOD_DATE")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_PERIOD_DATE")
 			return
 		}
-		since = timeutil.FormatUTC(t)
+		since = time_util.FormatUTC(t)
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	result, err := ListChangesOwned(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), info.User.ID, afterID, since, limit)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	app_error.WriteJSON(w, http.StatusOK, result)
 }

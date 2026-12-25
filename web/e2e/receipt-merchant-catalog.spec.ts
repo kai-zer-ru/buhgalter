@@ -1,30 +1,30 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, formatUTCDateTime, waitAppReady } from './helpers/auth';
 import { enableReceiptScannerFeatures } from './helpers/receipt-scanner';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { rowMenuAction } from './helpers/ui';
 import { selectCombobox } from './helpers/transactions';
 
-test('expense form has one merchant field and screens have no receipt-store filter', async ({
+test('expense form has one shop field and screens have no receipt-store filter', async ({
 	page
 }) => {
 	const tag = Date.now();
-	const merchant = `E2E Каталог ${tag}`;
+	const shop = `E2E Каталог ${tag}`;
 	const other = `E2E Другой ${tag}`;
-	const account = await createCashAccount(page, `E2E Catalog ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Catalog ${tag}`);
 	const spentAt = formatUTCDateTime(new Date(Date.now() - 3_600_000));
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '12.50',
-		merchant_name: merchant,
+		shop_name: shop,
 		transaction_date: spentAt
 	});
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '40.00',
-		merchant_name: other,
+		shop_name: other,
 		transaction_date: spentAt
 	});
 
@@ -39,37 +39,37 @@ test('expense form has one merchant field and screens have no receipt-store filt
 	await expect(dialog.locator('#tx-category')).toBeVisible();
 	const details = dialog.locator('details');
 	await details.locator('summary', { hasText: 'Время, комментарий, магазин, теги' }).click();
-	await expect(details.locator('#tx-merchant')).toHaveCount(1);
-	await expect(dialog.locator('#tx-merchant')).toHaveCount(1);
+	await expect(details.locator('#tx-shop')).toHaveCount(1);
+	await expect(dialog.locator('#tx-shop')).toHaveCount(1);
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);
 
-	await page.goto(`/accounts/${account.id}`);
+	await page.goto(`/wallets/${wallet.id}`);
 	await waitAppReady(page);
 	await expect(page.getByText('Точка из чека')).toHaveCount(0);
 
 	await page.goto('/stats');
 	await waitAppReady(page);
 	await expect(page.getByText('Точка из чека')).toHaveCount(0);
-	await expect(page.locator('#stats-merchant')).toBeVisible();
+	await expect(page.locator('#stats-shop')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'По магазинам' })).toHaveCount(1);
 	await expect(page.getByRole('heading', { name: 'По магазинам' })).toBeVisible();
 	const byStore = page.locator('.card', {
 		has: page.getByRole('heading', { name: 'По магазинам' })
 	});
-	await expect(byStore.getByRole('cell', { name: merchant })).toBeVisible();
+	await expect(byStore.getByRole('cell', { name: shop })).toBeVisible();
 	await expect(byStore.getByRole('cell', { name: other })).toBeVisible();
 
-	await page.locator('#stats-merchant').click();
-	const merchantList = page.locator('#stats-merchant-list');
-	await page.locator('#stats-merchant-search').fill(merchant);
-	const merchantOption = merchantList.getByRole('button', { name: merchant, exact: true });
+	await page.locator('#stats-shop').click();
+	const merchantList = page.locator('#stats-shop-list');
+	await page.locator('#stats-shop-search').fill(shop);
+	const merchantOption = merchantList.getByRole('button', { name: shop, exact: true });
 	await expect(merchantOption).toBeVisible();
 	await expect(merchantList.getByRole('button')).toHaveCount(1);
 	await merchantOption.evaluate((el) => (el as HTMLButtonElement).click());
 
 	await expect(byStore.locator('tbody tr')).toHaveCount(1);
-	await expect(byStore.getByRole('cell', { name: merchant })).toBeVisible();
+	await expect(byStore.getByRole('cell', { name: shop })).toBeVisible();
 	await expect(byStore.getByRole('cell', { name: other })).toHaveCount(0);
 	const expenseCard = page
 		.locator('.card')
@@ -86,19 +86,19 @@ test('expense form has one merchant field and screens have no receipt-store filt
 
 test('repeat after editing a receipt expense does not send that store id', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Repeat ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Repeat ${tag}`);
 	const cats = await apiJSON<{ id: string; is_system?: boolean }[]>(
 		page,
 		'GET',
-		'/api/v1/categories?type=expense&scope=personal'
+		'/api/v2/categories?type=expense&scope=personal'
 	);
 	const cat = cats.find((row) => !row.is_system) ?? cats[0];
 	expect(cat).toBeTruthy();
 
 	await enableReceiptScannerFeatures(page);
 	const fiscalDoc = String(tag).slice(-6);
-	await apiJSON(page, 'POST', '/api/v1/receipts/import', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/receipts/import', {
+		wallet_id: wallet.id,
 		fiscal_drive_number: '7288940700999001',
 		fiscal_document_number: fiscalDoc,
 		fiscal_sign: String(tag),
@@ -110,12 +110,12 @@ test('repeat after editing a receipt expense does not send that store id', async
 			total_sum: 15000,
 			store_name: `E2E Точка ${tag}`,
 			items: [{ name: `E2E Позиция ${tag}`, quantity: 1, price: 15000, sum: 15000 }],
-			fns_check_url: 'https://proverkacheka.nalog.ru/?fn=7288940700999001'
+			check_url: 'https://proverkacheka.nalog.ru/?fn=7288940700999001'
 		},
 		items: [{ index: 0, category_id: cat.id, include: true }]
 	});
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '9.00',
 		category_id: cat.id,
@@ -124,7 +124,7 @@ test('repeat after editing a receipt expense does not send that store id', async
 	});
 
 	const posts: Array<Record<string, unknown>> = [];
-	await page.route('**/api/v1/transactions', async (route) => {
+	await page.route('**/api/v2/transactions', async (route) => {
 		if (route.request().method() === 'POST') {
 			posts.push(route.request().postDataJSON() as Record<string, unknown>);
 		}
@@ -133,7 +133,7 @@ test('repeat after editing a receipt expense does not send that store id', async
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
 	const receiptRow = page.getByRole('row', { name: new RegExp(`E2E Точка ${tag}`) });
 	await expect(receiptRow).toBeVisible();

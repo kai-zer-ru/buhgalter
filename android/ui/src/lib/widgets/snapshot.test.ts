@@ -17,7 +17,7 @@ beforeEach(() => {
 const dash = (partial: Partial<Dashboard> = {}): Dashboard => ({
 	total_balance: 10050,
 	total_forecast: 9050,
-	accounts: [],
+	wallets: [],
 	recent_transactions: [],
 	debts_summary: {
 		i_owe: 0,
@@ -38,7 +38,7 @@ describe('buildUpcomingItems', () => {
 				status: 'active',
 				next_payment_date: '2026-08-10',
 				next_payment_amount: 50000,
-				debit_account_name: 'Main',
+				debit_wallet_name: 'Main',
 				monthly_payment_display: '500.00'
 			} as Credit
 		];
@@ -61,7 +61,7 @@ describe('buildUpcomingItems', () => {
 				transaction_date: '2026-08-05',
 				amount: 30000,
 				amount_display: '300.00',
-				account_name: 'Main'
+				wallet_name: 'Main'
 			} as Transaction
 		];
 		const items = buildUpcomingItems(credits, debts, future, 'RUB', 5);
@@ -81,7 +81,7 @@ describe('buildUpcomingItems', () => {
 				next_run_at: '2026-08-03T12:00:00Z',
 				amount: 1500,
 				amount_display: '15.00',
-				account_name: 'Card'
+				wallet_name: 'Card'
 			} as Subscription
 		];
 		const recurring = [
@@ -92,7 +92,7 @@ describe('buildUpcomingItems', () => {
 				next_run_at: '2026-08-02T09:00:00Z',
 				amount: 100000,
 				amount_display: '1000.00',
-				account_name: 'Main',
+				wallet_name: 'Main',
 				category_name: 'Income'
 			} as RecurringOperation
 		];
@@ -104,7 +104,7 @@ describe('buildUpcomingItems', () => {
 });
 
 describe('buildWidgetSnapshot', () => {
-	it('formats funds by account type', () => {
+	it('formats funds by wallet type', () => {
 		const snap = buildWidgetSnapshot({
 			dashboard: dash({
 				total_balance: 100050,
@@ -118,7 +118,7 @@ describe('buildWidgetSnapshot', () => {
 					total_forecast_display: '10014.00',
 					total_limit_display: '0'
 				},
-				accounts: [
+				wallets: [
 					{
 						id: 'c1',
 						name: 'Cash',
@@ -188,7 +188,7 @@ describe('buildWidgetSnapshot', () => {
 			dashboard: dash({
 				total_balance: 200,
 				total_forecast: 200,
-				accounts: [
+				wallets: [
 					{
 						id: 'c1',
 						name: 'Cash RUB',

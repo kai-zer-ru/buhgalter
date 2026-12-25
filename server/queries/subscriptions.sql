@@ -7,9 +7,9 @@ SELECT
     s.icon,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.subcategory_id,
     sub.name AS subcategory_name,
     sub.icon AS subcategory_icon,
@@ -25,9 +25,9 @@ SELECT
     s.created_at,
     s.updated_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
+JOIN wallets a ON a.id = s.wallet_id
 LEFT JOIN subcategories sub ON sub.id = s.subcategory_id
-WHERE s.user_id IN (sqlc.slice('owner_ids'))
+WHERE s.user_id = ANY(sqlc.arg('owner_ids')::text[])
 ORDER BY s.next_run_at ASC, s.created_at DESC;
 
 -- name: GetSubscriptionByID :one
@@ -39,9 +39,9 @@ SELECT
     s.icon,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.subcategory_id,
     sub.name AS subcategory_name,
     sub.icon AS subcategory_icon,
@@ -57,30 +57,30 @@ SELECT
     s.created_at,
     s.updated_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
+JOIN wallets a ON a.id = s.wallet_id
 LEFT JOIN subcategories sub ON sub.id = s.subcategory_id
-WHERE s.id = sqlc.arg('id') AND s.user_id IN (sqlc.slice('owner_ids'));
+WHERE s.id = sqlc.arg('id') AND s.user_id = ANY(sqlc.arg('owner_ids')::text[]);
 
 -- name: InsertSubscription :exec
 INSERT INTO subscriptions (
     id, user_id, name, description, icon, website_url,
-    amount, account_id, subcategory_id,
+    amount, wallet_id, subcategory_id,
     period, weekday, day_of_month,
     start_date, time_local, next_run_at, upcoming_run_ats, last_run_at, active,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20);
 
 -- name: UpdateSubscription :execrows
 UPDATE subscriptions
-SET name = ?, description = ?, icon = ?, website_url = ?,
-    amount = ?, account_id = ?, subcategory_id = ?,
-    period = ?, weekday = ?, day_of_month = ?,
-    start_date = ?, time_local = ?, next_run_at = ?, upcoming_run_ats = ?, active = ?, updated_at = ?
-WHERE id = ? AND user_id = ?;
+SET name = $1, description = $2, icon = $3, website_url = $4,
+    amount = $5, wallet_id = $6, subcategory_id = $7,
+    period = $8, weekday = $9, day_of_month = $10,
+    start_date = $11, time_local = $12, next_run_at = $13, upcoming_run_ats = $14, active = $15, updated_at = $16
+WHERE id = $17 AND user_id = $18;
 
 -- name: DeleteSubscription :execrows
 DELETE FROM subscriptions
-WHERE id = ? AND user_id = ?;
+WHERE id = $1 AND user_id = $2;
 
 -- name: ListDueSubscriptions :many
 SELECT
@@ -91,7 +91,7 @@ SELECT
     icon,
     website_url,
     amount,
-    account_id,
+    wallet_id,
     subcategory_id,
     period,
     weekday,
@@ -105,13 +105,13 @@ SELECT
     created_at,
     updated_at
 FROM subscriptions
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC;
 
 -- name: ListActiveSubscriptionsForForecast :many
 SELECT
     amount,
-    account_id,
+    wallet_id,
     period,
     weekday,
     day_of_month,
@@ -120,7 +120,7 @@ SELECT
     next_run_at,
     upcoming_run_ats
 FROM subscriptions
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC;
 
 -- name: ListSubscriptionsForUpcomingBackfill :many
@@ -139,23 +139,23 @@ WHERE upcoming_run_ats = '[]' OR upcoming_run_ats = '' OR upcoming_run_ats IS NU
 
 -- name: MarkSubscriptionRan :execrows
 UPDATE subscriptions
-SET next_run_at = ?, upcoming_run_ats = ?, last_run_at = ?, subcategory_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ?;
+SET next_run_at = $1, upcoming_run_ats = $2, last_run_at = $3, subcategory_id = $4, updated_at = $5
+WHERE id = $6 AND user_id = $7;
 
 -- name: SetSubscriptionUpcoming :execrows
 UPDATE subscriptions
-SET next_run_at = ?, upcoming_run_ats = ?, updated_at = ?
-WHERE id = ?;
+SET next_run_at = $1, upcoming_run_ats = $2, updated_at = $3
+WHERE id = $4;
 
 -- name: SetSubscriptionSubcategory :execrows
 UPDATE subscriptions
-SET subcategory_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ?;
+SET subcategory_id = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4;
 
 -- name: CountSubscriptionsBySubcategory :one
 SELECT COUNT(*)
 FROM subscriptions
-WHERE user_id = ? AND subcategory_id = ?;
+WHERE user_id = $1 AND subcategory_id = $2;
 
 -- name: ListActiveSubscriptionsForNotify :many
 SELECT
@@ -164,20 +164,20 @@ SELECT
     s.description,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.next_run_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
-WHERE s.user_id = ? AND s.active = 1;
+JOIN wallets a ON a.id = s.wallet_id
+WHERE s.user_id = $1 AND s.active = TRUE;
 
 -- name: ListCandidateExpenseTransactions :many
 SELECT
     t.id,
     t.user_id,
-    t.account_id,
-    a.name AS account_name,
+    t.wallet_id,
+    a.name AS wallet_name,
     t.type,
     t.kind,
     t.amount,
@@ -191,13 +191,13 @@ SELECT
     t.created_at,
     t.updated_at
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id
+JOIN wallets a ON a.id = t.wallet_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.user_id = ?
+WHERE t.user_id = $1
   AND t.type = 'expense'
   AND t.subscription_id IS NULL
-  AND (sqlc.narg(account_id) IS NULL OR t.account_id = sqlc.narg(account_id))
+  AND (sqlc.narg(wallet_id) IS NULL OR t.wallet_id = sqlc.narg(wallet_id))
   AND (sqlc.narg(amount_min) IS NULL OR t.amount >= sqlc.narg(amount_min))
   AND (sqlc.narg(amount_max) IS NULL OR t.amount <= sqlc.narg(amount_max))
   AND (sqlc.narg(date_from) IS NULL OR t.transaction_date >= sqlc.narg(date_from))
@@ -206,11 +206,11 @@ ORDER BY t.transaction_date DESC, t.created_at DESC;
 
 -- name: AttachTransactionToSubscription :execrows
 UPDATE transactions
-SET category_id = ?, subcategory_id = ?, subscription_id = ?, description = ?, updated_at = ?
-WHERE id = ? AND user_id = ? AND type = 'expense' AND subscription_id IS NULL;
+SET category_id = $1, subcategory_id = $2, subscription_id = $3, description = $4, updated_at = $5
+WHERE id = $6 AND user_id = $7 AND type = 'expense' AND subscription_id IS NULL;
 
 -- name: GetSubcategoryByCategoryAndName :one
 SELECT s.id, s.category_id, s.name, s.icon, s.sort_order, s.created_at
 FROM subcategories s
 JOIN categories c ON c.id = s.category_id
-WHERE s.category_id = ? AND s.name = ? AND c.user_id = ?;
+WHERE s.category_id = $1 AND s.name = $2 AND c.user_id = $3;

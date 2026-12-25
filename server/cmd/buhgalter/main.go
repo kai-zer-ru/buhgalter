@@ -3,46 +3,51 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	_ "github.com/kai-zer-ru/buhgalter/internal/accountbalance"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/backup"
-	"github.com/kai-zer-ru/buhgalter/internal/balancehooks"
-	"github.com/kai-zer-ru/buhgalter/internal/balancetopup"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_hooks"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_topup"
 	"github.com/kai-zer-ru/buhgalter/internal/bank"
-	"github.com/kai-zer-ru/buhgalter/internal/budgetnotify"
+	"github.com/kai-zer-ru/buhgalter/internal/budget_notify"
 	"github.com/kai-zer-ru/buhgalter/internal/config"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
+	"github.com/kai-zer-ru/buhgalter/internal/deposit"
 	"github.com/kai-zer-ru/buhgalter/internal/discovery"
-	"github.com/kai-zer-ru/buhgalter/internal/httpserver"
-	"github.com/kai-zer-ru/buhgalter/internal/importexport"
+	"github.com/kai-zer-ru/buhgalter/internal/http_server"
+	"github.com/kai-zer-ru/buhgalter/internal/import_export"
+	"github.com/kai-zer-ru/buhgalter/internal/legacy"
 	"github.com/kai-zer-ru/buhgalter/internal/locale"
 	"github.com/kai-zer-ru/buhgalter/internal/notify"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt"
 	appsched "github.com/kai-zer-ru/buhgalter/internal/scheduler"
 	"github.com/kai-zer-ru/buhgalter/internal/setup"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
+	_ "github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 var (
-	version       = "1.11.5"
+	version       = "2.0.0"
 	installMethod = "dev"
 	buildCommit   = "unknown"
 	buildTime     = ""
 )
 
 func main() {
-	cfg := config.Load(version, installMethod, buildCommit, buildTime)
-
+	cfg, err := config.Load(version, installMethod, buildCommit, buildTime)
+	if err != nil {
+		log.Fatalf("config load error: %v", err)
+	}
 	if err := locale.Load(cfg.LocalesDir); err != nil {
 		log.Fatalf("locales (%s): %v", cfg.LocalesDir, err)
 	}
@@ -51,22 +56,34 @@ func main() {
 		log.Fatalf("data dir: %v", err)
 	}
 
-	logger, logCloser, err := httpserver.InitLogger(cfg.LogDir, cfg.LogMode)
+	logger, logCloser, err := http_server.InitLogger(cfg.LogDir, cfg.LogMode)
 	if err != nil {
 		log.Fatalf("logger: %v", err)
 	}
-	defer logCloser.Close()
+	defer func() {
+		if err := logCloser.Close(); err != nil {
+			log.Printf("logger close: %v", err)
+		}
+	}()
 	// Package-level slog.* calls in handlers must reach app.log too.
 	slog.SetDefault(logger)
 	if len(cfg.AllowedHosts) > 0 {
 		logger.Info("direct access hosts", "hosts", cfg.AllowedHosts, "env_file", cfg.EnvFilePath)
 	}
 
-	manager, err := db.NewManager(cfg.DBPath)
+	if strings.TrimSpace(cfg.DatabaseURL) == "" {
+		log.Fatalf("database: BUHGALTER_DATABASE_URL is required")
+	}
+
+	manager, err := db.NewManager(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
-	defer manager.Close()
+	defer func() {
+		if err := manager.Close(); err != nil {
+			logger.Error("database close", "err", err)
+		}
+	}()
 
 	if err := syncAppVersion(manager.DB(), cfg.Version); err != nil {
 		log.Fatalf("sync app version: %v", err)
@@ -76,24 +93,35 @@ func main() {
 		log.Fatalf("setup marker: %v", err)
 	}
 
+	if empty, err := db.UserDataEmpty(context.Background(), manager.DB()); err != nil {
+		log.Fatalf("inspect user data: %v", err)
+	} else if empty {
+		oldDB := legacy.FindOldDB(cfg.DataDir, http_server.BackupDir(cfg.DataDir), cfg.DBPath)
+		if len(oldDB) > 0 {
+			names := make([]string, 0, len(oldDB))
+			for _, f := range oldDB {
+				names = append(names, f.Filename)
+			}
+			logger.Info("first start: postgres has no user records; v1 sqlite file found, setup/restore offers import",
+				"files", strings.Join(names, ","))
+		} else {
+			logger.Info("first start: postgres has no user records")
+		}
+	}
+
 	if err := bank.SeedIfEmpty(context.Background(), manager.DB()); err != nil {
 		log.Fatalf("bank seed: %v", err)
 	}
-	if affected, err := importexport.RecoverInterruptedJobs(context.Background(), manager.DB()); err != nil {
+	if affected, err := import_export.RecoverInterruptedJobs(context.Background(), manager.DB()); err != nil {
 		log.Fatalf("recover import jobs: %v", err)
 	} else if affected > 0 {
 		logger.Info("recovered interrupted import jobs", "count", affected)
 	}
-	if affected, err := receipt.RecoverInterruptedScanJobs(context.Background(), manager.DB()); err != nil {
-		log.Fatalf("recover receipt scan jobs: %v", err)
-	} else if affected > 0 {
-		logger.Info("recovered interrupted receipt scan jobs", "count", affected)
-	}
-
 	auditLogger := audit.New(cfg.LogDir + "/audit")
 	backupSvc := &backup.Service{
 		Manager:   manager,
-		BackupDir: httpserver.BackupDir(cfg.DataDir),
+		BackupDir: http_server.BackupDir(cfg.DataDir),
+		Logger:    logger,
 	}
 	backupScheduler := backup.NewScheduler(backupSvc, logger)
 	backupScheduler.Start()
@@ -116,20 +144,22 @@ func main() {
 		Logger: logger,
 	}, logger)
 	creditSched.Budget = &appsched.BudgetRunner{DB: manager.DB()}
+	deposit.SetCalendarDir(filepath.Join(cfg.DataDir, "calendar"))
+	creditSched.Deposit = &appsched.DepositRunner{DB: manager.DB(), Logger: logger, Calendar: deposit.DefaultCalendar()}
 	creditSched.Start()
 	defer creditSched.Stop()
 
 	notifyWorker := notify.NewWorker(manager.DB(), logger)
-	notify.BudgetThresholdChecker = budgetnotify.CheckThresholdsForUser
-	balancehooks.AfterRefresh = balancetopup.CheckAfterRefresh
-	balancehooks.NotifyAll = balancetopup.CheckAllForUser
-	account.AfterAutoTopupConfigured = func(ctx context.Context, db *sql.DB, userID, accountID string) {
-		balancetopup.CheckAfterRefresh(ctx, db, userID, time.Time{}, accountID)
+	notify.BudgetThresholdChecker = budget_notify.CheckThresholdsForUser
+	balance_hooks.AfterRefresh = balance_topup.CheckAfterRefresh
+	balance_hooks.NotifyAll = balance_topup.CheckAllForUser
+	wallet.AfterAutoTopupConfigured = func(ctx context.Context, db *sql.DB, userID, walletID string) {
+		balance_topup.CheckAfterRefresh(ctx, db, userID, time.Time{}, walletID)
 	}
 	notifyWorker.Start()
 	defer notifyWorker.Stop()
 
-	srv := httpserver.New(cfg, manager, logger, auditLogger, backupSvc)
+	srv := http_server.New(cfg, manager, logger, auditLogger, backupSvc)
 
 	var mdnsAdvertiser *discovery.Advertiser
 	if cfg.MDNSEnabled {
@@ -151,14 +181,14 @@ func main() {
 	httpServer := &http.Server{
 		Addr:         cfg.Addr,
 		Handler:      srv.Handler(),
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		ReadTimeout:  http_server.ReadTimeout,
+		WriteTimeout: http_server.WriteTimeout,
+		IdleTimeout:  http_server.IdleTimeout,
 	}
 
 	go func() {
 		logger.Info("server starting", "addr", cfg.Addr, "version", cfg.Version)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}
 	}()

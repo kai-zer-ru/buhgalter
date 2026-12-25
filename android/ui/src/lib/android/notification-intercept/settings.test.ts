@@ -5,7 +5,7 @@ import {
 	loadInterceptSettings,
 	saveInterceptSettings,
 	normalizeLast4,
-	setAccountBankBinding
+	setWalletBankBinding
 } from './settings';
 
 describe('intercept settings', () => {
@@ -26,10 +26,10 @@ describe('intercept settings', () => {
 				{
 					bankId: 'tinkoff',
 					packageName: 'com.idamob.tinkoff.android',
-					accountId: 'acc-1'
+					walletId: 'acc-1'
 				}
 			],
-			cardBindings: [{ bankId: 'tinkoff', last4: '4321', accountId: 'acc-2' }]
+			cardBindings: [{ bankId: 'tinkoff', last4: '4321', walletId: 'acc-2' }]
 		});
 		saveInterceptSettings('u1', {
 			...loadInterceptSettings('u1'),
@@ -94,45 +94,45 @@ describe('intercept settings', () => {
 		expect(loadInterceptSettings('u2').enabled).toBe(false);
 	});
 
-	it('allows the same bank on several accounts', () => {
+	it('allows the same bank on several wallets', () => {
 		const pkg = 'com.idamob.tinkoff.android';
-		let bindings = setAccountBankBinding([], 'acc-1', { bankId: 'tinkoff', packageName: pkg });
-		bindings = setAccountBankBinding(bindings, 'acc-2', { bankId: 'tinkoff', packageName: pkg });
-		bindings = setAccountBankBinding(bindings, 'acc-3', { bankId: 'tinkoff', packageName: pkg });
+		let bindings = setWalletBankBinding([], 'acc-1', { bankId: 'tinkoff', packageName: pkg });
+		bindings = setWalletBankBinding(bindings, 'acc-2', { bankId: 'tinkoff', packageName: pkg });
+		bindings = setWalletBankBinding(bindings, 'acc-3', { bankId: 'tinkoff', packageName: pkg });
 		expect(bindings).toEqual([
-			{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-1' },
-			{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-2' },
-			{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-3' }
+			{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-1' },
+			{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-2' },
+			{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-3' }
 		]);
 	});
 
-	it('replaces bank for one account without clearing siblings', () => {
+	it('replaces bank for one wallet without clearing siblings', () => {
 		const tinkoffPkg = 'com.idamob.tinkoff.android';
 		const sberPkg = 'ru.sberbankmobile';
 		let bindings = [
-			{ bankId: 'tinkoff', packageName: tinkoffPkg, accountId: 'acc-1' },
-			{ bankId: 'tinkoff', packageName: tinkoffPkg, accountId: 'acc-2' }
+			{ bankId: 'tinkoff', packageName: tinkoffPkg, walletId: 'acc-1' },
+			{ bankId: 'tinkoff', packageName: tinkoffPkg, walletId: 'acc-2' }
 		];
-		bindings = setAccountBankBinding(bindings, 'acc-2', {
+		bindings = setWalletBankBinding(bindings, 'acc-2', {
 			bankId: 'sberbank',
 			packageName: sberPkg
 		});
 		expect(bindings).toEqual([
-			{ bankId: 'tinkoff', packageName: tinkoffPkg, accountId: 'acc-1' },
-			{ bankId: 'sberbank', packageName: sberPkg, accountId: 'acc-2' }
+			{ bankId: 'tinkoff', packageName: tinkoffPkg, walletId: 'acc-1' },
+			{ bankId: 'sberbank', packageName: sberPkg, walletId: 'acc-2' }
 		]);
 	});
 
-	it('clears binding for one account', () => {
+	it('clears binding for one wallet', () => {
 		const pkg = 'com.idamob.tinkoff.android';
-		const bindings = setAccountBankBinding(
+		const bindings = setWalletBankBinding(
 			[
-				{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-1' },
-				{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-2' }
+				{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-1' },
+				{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-2' }
 			],
 			'acc-1',
 			null
 		);
-		expect(bindings).toEqual([{ bankId: 'tinkoff', packageName: pkg, accountId: 'acc-2' }]);
+		expect(bindings).toEqual([{ bankId: 'tinkoff', packageName: pkg, walletId: 'acc-2' }]);
 	});
 });

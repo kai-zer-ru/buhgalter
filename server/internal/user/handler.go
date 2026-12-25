@@ -11,14 +11,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/household"
+	"github.com/kai-zer-ru/buhgalter/internal/family"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/notificationintercept"
+	"github.com/kai-zer-ru/buhgalter/internal/notification_intercept"
 	"github.com/kai-zer-ru/buhgalter/internal/notify"
 )
 
@@ -42,7 +42,7 @@ type passwordRequest struct {
 	OldPassword        string `json:"old_password"`
 }
 
-type tokenListItem struct {
+type TokenListItem struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	TokenPrefix string  `json:"token_prefix"`
@@ -57,7 +57,7 @@ type createTokenRequest struct {
 	ExpiresAt    *string `json:"expires_at"`
 }
 
-type createTokenResponse struct {
+type CreateTokenResponse struct {
 	ID           string  `json:"id"`
 	Name         string  `json:"name"`
 	Token        string  `json:"token"`
@@ -83,12 +83,11 @@ type notificationResetRequest struct {
 }
 
 func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
+	app_error.WriteJSON(w, http.StatusOK, map[string]string{
 		"display_name": info.User.DisplayName,
 		"language":     info.User.Language,
 		"currency":     info.User.Currency,
@@ -98,34 +97,32 @@ func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req settingsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	if req.Language != "" && req.Language != "ru" && req.Language != "en" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LANGUAGE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LANGUAGE")
 		return
 	}
 	req.Currency = money.Normalize(req.Currency)
 	if req.Currency != "" && !money.Valid(req.Currency) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY")
 		return
 	}
 	if req.Theme != "" && req.Theme != "light" && req.Theme != "dark" && req.Theme != "system" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_THEME")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_THEME")
 		return
 	}
 	if req.Timezone != "" {
 		if _, err := time.LoadLocation(req.Timezone); err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_TIMEZONE")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_TIMEZONE")
 			return
 		}
 	}
@@ -152,17 +149,17 @@ func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := auth.UpdateUserProfile(r.Context(), h.Store.DB(), info.User.ID, displayName, language, currency, timezone, theme); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if info.Scope.IsOwner() && info.Scope.PrincipalID != "" {
-		if err := household.SyncPrincipalLocale(r.Context(), h.Store.DB(), info.Scope.PrincipalID, language, timezone, currency); err != nil {
-			apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		if err := family.SyncPrincipalLocale(r.Context(), h.Store.DB(), info.Scope.PrincipalID, language, timezone, currency); err != nil {
+			app_error.WriteInternal(w, r, err)
 			return
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
+	app_error.WriteJSON(w, http.StatusOK, map[string]string{
 		"display_name": displayName,
 		"language":     language,
 		"currency":     currency,
@@ -172,20 +169,19 @@ func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteData(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	if err := ResetUserData(r.Context(), h.Store.DB(), info.User.ID); err != nil {
 		if db.IsBusy(err) {
 			slog.Warn("delete user data: database busy", "user_id", info.User.ID, "err", err)
-			apperror.WriteR(w, r, http.StatusServiceUnavailable, apperror.ServiceUnavailable)
+			app_error.WriteUnavailable(w, r, err)
 			return
 		}
 		slog.Warn("delete user data failed", "user_id", info.User.ID, "err", err)
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -195,90 +191,83 @@ func (h *Handler) DeleteData(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	view, err := notify.GetSettings(r.Context(), h.Store.DB(), info.User.ID)
 	if err != nil {
 		if db.IsBusy(err) {
 			slog.Warn("get notifications: database busy", "user_id", info.User.ID, "err", err)
-			apperror.WriteR(w, r, http.StatusServiceUnavailable, apperror.ServiceUnavailable)
+			app_error.WriteUnavailable(w, r, err)
 			return
 		}
 		slog.Warn("get notifications failed", "user_id", info.User.ID, "err", err)
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	app_error.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) PutNotifications(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req notify.UpdateSettingsInput
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	box, err := h.secretBoxForUpdate(r.Context(), req)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	view, err := notify.UpdateSettings(r.Context(), h.Store.DB(), info.User.ID, req, box)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	app_error.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) SendNotificationTest(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req notificationTestRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	channel := strings.TrimSpace(req.Channel)
 	if channel != notify.ChannelTelegram && channel != notify.ChannelMax {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CHANNEL")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CHANNEL")
 		return
 	}
 	box, err := h.mustSecretBox(r.Context())
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	if err := notify.SendTest(r.Context(), h.Store.DB(), info.User.ID, channel, box); err != nil {
 		if errors.Is(err, notify.ErrInvalidConfig) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_NOTIFICATION_CHANNEL")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_NOTIFICATION_CHANNEL")
 			return
 		}
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+	app_error.WriteJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
 
 func (h *Handler) PreviewNotificationTemplate(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req notificationPreviewRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	result, err := notify.PreviewTemplate(r.Context(), h.Store.DB(), info.User.ID, notify.PreviewInput{
@@ -288,16 +277,15 @@ func (h *Handler) PreviewNotificationTemplate(w http.ResponseWriter, r *http.Req
 		KeyboardMax:      req.KeyboardMax,
 	})
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	app_error.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) ResetNotificationTemplates(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req notificationResetRequest
@@ -305,41 +293,39 @@ func (h *Handler) ResetNotificationTemplates(w http.ResponseWriter, r *http.Requ
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
 	if err := notify.ResetTemplates(r.Context(), h.Store.DB(), info.User.ID, req.TriggerType); err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	view, err := notify.GetSettings(r.Context(), h.Store.DB(), info.User.ID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	app_error.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req passwordRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	if err := auth.ValidatePassword(req.NewPassword, info.User.Login); err != nil {
-		msgKey := apperror.PasswordTooWeak
+		msgKey := app_error.PasswordTooWeak
 		fallback := "пароль должен содержать минимум одну букву и одну цифру и не совпадать с логином"
-		if err == auth.ErrPasswordTooShort {
-			msgKey = apperror.PasswordTooShort
+		if errors.Is(err, auth.ErrPasswordTooShort) {
+			msgKey = app_error.PasswordTooShort
 			fallback = "новый пароль должен быть не короче 8 символов"
 		}
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, msgKey, fallback)
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, msgKey, fallback)
 		return
 	}
 	if req.NewPassword != req.NewPasswordConfirm {
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.PasswordsMismatch, "пароли не совпадают")
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.PasswordsMismatch, "пароли не совпадают")
 		return
 	}
 
@@ -350,29 +336,29 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	_, hash, err := auth.LoadUserByLogin(r.Context(), h.Store.DB(), info.User.Login)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	okPass, err := auth.VerifyPassword(hash, currentPassword)
 	if err != nil || !okPass {
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.InvalidCurrentPassword, "неверный текущий пароль")
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.InvalidCurrentPassword, "неверный текущий пароль")
 		return
 	}
 
 	samePassword, err := auth.VerifyPassword(hash, req.NewPassword)
 	if err == nil && samePassword {
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.PasswordUnchanged, "новый пароль должен отличаться от текущего")
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.PasswordUnchanged, "новый пароль должен отличаться от текущего")
 		return
 	}
 
 	newHash, err := auth.HashPassword(req.NewPassword)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	if err := auth.SetUserPassword(r.Context(), h.Store.DB(), info.User.ID, newHash); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -388,21 +374,20 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListTokens(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	rows, err := sqlcdb.New(h.Store.DB()).ListAPITokensByUser(r.Context(), info.User.ID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
-	items := make([]tokenListItem, 0, len(rows))
+	items := make([]TokenListItem, 0, len(rows))
 	for _, row := range rows {
-		item := tokenListItem{
+		item := TokenListItem{
 			ID:          row.ID,
 			Name:        row.Name,
 			TokenPrefix: row.TokenPrefix,
@@ -416,36 +401,34 @@ func (h *Handler) ListTokens(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, items)
+	app_error.WriteJSON(w, http.StatusOK, items)
 }
 
 func (h *Handler) CreateToken(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req createTokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_TOKEN_NAME_REQUIRED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_TOKEN_NAME_REQUIRED")
 		return
 	}
 
-	_, expiresPtr, perpetual, err := resolveTokenExpiry(req.NeverExpires, req.ExpiresAt, time.Now())
+	_, expiresPtr, perpetual, err := ResolveTokenExpiry(req.NeverExpires, req.ExpiresAt, time.Now())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_TOKEN_EXPIRES")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_TOKEN_EXPIRES")
 		return
 	}
 
-	raw, hash, prefix, err := generateAPIToken()
+	raw, hash, prefix, err := GenerateAPIToken()
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -458,7 +441,7 @@ func (h *Handler) CreateToken(w http.ResponseWriter, r *http.Request) {
 		TokenPrefix: prefix,
 		ExpiresAt:   expiresPtr,
 	}); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -470,7 +453,7 @@ func (h *Handler) CreateToken(w http.ResponseWriter, r *http.Request) {
 		"token_prefix": prefix,
 	})
 
-	writeJSON(w, http.StatusCreated, createTokenResponse{
+	app_error.WriteJSON(w, http.StatusCreated, CreateTokenResponse{
 		ID:           id,
 		Name:         name,
 		Token:        raw,
@@ -482,9 +465,8 @@ func (h *Handler) CreateToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteToken(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
@@ -492,12 +474,12 @@ func (h *Handler) DeleteToken(w http.ResponseWriter, r *http.Request) {
 	q := sqlcdb.New(h.Store.DB())
 	meta, err := q.GetAPITokenMeta(r.Context(), sqlcdb.GetAPITokenMetaParams{ID: id, UserID: info.User.ID})
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 
 	if err := q.DeleteAPIToken(r.Context(), sqlcdb.DeleteAPITokenParams{ID: id, UserID: info.User.ID}); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -522,58 +504,55 @@ func (h *Handler) secretBoxForUpdate(ctx context.Context, req notify.UpdateSetti
 }
 
 func (h *Handler) GetNotificationInterceptBindings(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
-	view, err := notificationintercept.GetSettings(r.Context(), h.Store.DB(), info.User.ID)
+	view, err := notification_intercept.GetSettings(r.Context(), h.Store.DB(), info.User.ID)
 	if err != nil {
 		if db.IsBusy(err) {
 			slog.Warn("get notification intercept bindings: database busy", "user_id", info.User.ID, "err", err)
-			apperror.WriteR(w, r, http.StatusServiceUnavailable, apperror.ServiceUnavailable)
+			app_error.WriteUnavailable(w, r, err)
 			return
 		}
 		slog.Warn("get notification intercept bindings failed", "user_id", info.User.ID, "err", err)
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	app_error.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) PutNotificationInterceptBindings(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
-	var req notificationintercept.UpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	var req notification_intercept.UpdateInput
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
-	view, err := notificationintercept.ReplaceSettingsOwned(r.Context(), h.Store.DB(), info.User.ID, info.Scope.OwnerIDs(), req)
+	view, err := notification_intercept.ReplaceSettingsOwned(r.Context(), h.Store.DB(), info.User.ID, info.Scope.OwnerIDs(), req)
 	if err != nil {
 		msg := err.Error()
 		switch msg {
 		case "ERR_NOTIFICATION_INTERCEPT_BINDING_INVALID",
 			"ERR_NOTIFICATION_INTERCEPT_BANK_UNKNOWN",
-			"ERR_NOTIFICATION_INTERCEPT_ACCOUNT_TYPE",
-			"ERR_ACCOUNT_NOT_FOUND",
-			"ERR_ACCOUNT_ARCHIVED":
-			apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, msg)
+			"ERR_NOTIFICATION_INTERCEPT_WALLET_TYPE",
+			"ERR_WALLET_NOT_FOUND",
+			"ERR_WALLET_ARCHIVED":
+			app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, msg)
 			return
 		}
 		if db.IsBusy(err) {
 			slog.Warn("put notification intercept bindings: database busy", "user_id", info.User.ID, "err", err)
-			apperror.WriteR(w, r, http.StatusServiceUnavailable, apperror.ServiceUnavailable)
+			app_error.WriteUnavailable(w, r, err)
 			return
 		}
 		slog.Warn("put notification intercept bindings failed", "user_id", info.User.ID, "err", err)
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	app_error.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) mustSecretBox(ctx context.Context) (*notify.SecretBox, error) {
@@ -582,10 +561,4 @@ func (h *Handler) mustSecretBox(ctx context.Context) (*notify.SecretBox, error) 
 		return nil, err
 	}
 	return notify.NewSecretBox(secret)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

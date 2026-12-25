@@ -97,10 +97,10 @@
 ## Для разработчиков
 
 - OpenAPI / версия сборки **1.10.0**.
-- Миграции: `057_receipt_api_token`, `058_receipt_scan_jobs`, `059_stores_and_receipts`, `060_receipt_fiscal_previews`, `061_receipt_import_item_categories`, `062_merchant_aliases_ensure` (`IF NOT EXISTS`; на базе после `056` ничего не меняет).
+- Миграции: `057_receipt_api_token`, `058_receipt_scan_jobs`, `059_stores_and_receipts`, `060_receipt_fiscal_previews`, `061_receipt_import_item_categories`, `062_shop_aliases_ensure` (`IF NOT EXISTS`; на базе после `056` ничего не меняет).
 - Чеки: `POST /receipts/parse`, `/receipts/import`, `/receipts/attach`, `/receipts/detach`, `GET /receipts/{id}`, `GET /stores`, `PUT /admin/settings/receipt-api-token`. Флаг `receipt_scanner` выключен → 404 `FEATURE_DISABLED`; нет токена → 503 `ERR_RECEIPT_API_NOT_CONFIGURED`. Ошибки: `ERR_RECEIPT_QR`, `ERR_RECEIPT_DUPLICATE`, `ERR_RECEIPT_SUM_MISMATCH`, `ERR_RECEIPT_ITEMS`, `ERR_FNS_UNAVAILABLE`.
 - Успешный preview кешируется в `receipt_fiscal_previews` (user + fn + i + fp).
-- `GET /stats/by-store` считает по `merchant_id`; поля ответа `store_id` / `store_name` — id и имя магазина.
+- `GET /stats/by-store` считает по `shop_id`; поля ответа `store_id` / `store_name` — id и имя магазина.
 - `PUT /transactions/{id}/time` — только час и минута для операции с платежом по кредиту; полный `PUT /transactions/{id}` по-прежнему `ERR_CREDIT_CANNOT_EDIT_PAYMENT`.
 - Сервер: `slog.SetDefault` на файловый логгер в `cmd/buhgalter`.
 - Документация: [receipt-scanner.md](receipt-scanner.md), [receipt-scanner-proverkacheka.md](receipt-scanner-proverkacheka.md), [android-client-receipts.md](android-client-receipts.md), [data-model.md](data-model.md), [feature-toggles.md](feature-toggles.md), [transactions-display.md](transactions-display.md), [android-client-ui.md](android-client-ui.md), [README.md](../README.md).

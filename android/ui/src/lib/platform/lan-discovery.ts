@@ -30,7 +30,7 @@ export type DiscoverLanServersOptions = {
 	probe?: (origin: string, timeoutMs: number) => Promise<DiscoveredServer | null>;
 };
 
-/** True when JSON looks like Buhgalter GET /api/v1/health. */
+/** True when JSON looks like Buhgalter GET /api/v2/health. */
 export function isBuhgalterHealthPayload(body: unknown): body is HealthPayload {
 	if (!body || typeof body !== 'object') return false;
 	const record = body as Record<string, unknown>;
@@ -95,7 +95,7 @@ export async function probeLanOrigin(
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const res = await fetch(`${origin}/api/v1/health`, {
+		const res = await fetch(`${origin}/api/v2/health`, {
 			method: 'GET',
 			headers: { Accept: 'application/json' },
 			credentials: 'omit',

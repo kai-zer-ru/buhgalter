@@ -29,7 +29,7 @@ export function normalizePtrPathname(pathname: string): string {
 }
 
 /**
- * Routes from surfaces.md §PTR: `/`, `/transactions`, `/accounts`, `/accounts/[id]`,
+ * Routes from surfaces.md §PTR: `/`, `/transactions`, `/wallets`, `/wallets/[id]`,
  * `/budget`, `/credits`, `/debts`. Excludes create/nested action paths.
  */
 export function isPullToRefreshRoute(pathname: string): boolean {
@@ -37,14 +37,14 @@ export function isPullToRefreshRoute(pathname: string): boolean {
 	switch (path) {
 		case '/':
 		case '/transactions':
-		case '/accounts':
+		case '/wallets':
 		case '/budget':
 		case '/credits':
 		case '/debts':
 			return true;
 	}
-	const accountId = path.match(/^\/accounts\/([^/]+)$/);
-	if (accountId && accountId[1] !== 'new') return true;
+	const walletId = path.match(/^\/wallets\/([^/]+)$/);
+	if (walletId && walletId[1] !== 'new') return true;
 	return false;
 }
 
@@ -56,30 +56,30 @@ export function apiPathsForPtrRoute(pathname: string): string[] {
 	const path = normalizePtrPathname(pathname);
 	if (path === '/') {
 		return [
-			'/api/v1/dashboard',
-			'/api/v1/transactions',
-			'/api/v1/budgets/summary',
-			'/api/v1/transaction-templates'
+			'/api/v2/dashboard',
+			'/api/v2/transactions',
+			'/api/v2/budgets/summary',
+			'/api/v2/transaction-templates'
 		];
 	}
 	if (path === '/transactions') {
-		return ['/api/v1/transactions', '/api/v1/ui/meta'];
+		return ['/api/v2/transactions', '/api/v2/ui/meta'];
 	}
-	if (path === '/accounts') {
-		return ['/api/v1/accounts', '/api/v1/banks', '/api/v1/dashboard'];
+	if (path === '/wallets') {
+		return ['/api/v2/wallets', '/api/v2/banks', '/api/v2/dashboard'];
 	}
-	const accountId = path.match(/^\/accounts\/([^/]+)$/);
-	if (accountId && accountId[1] !== 'new') {
-		return [`/api/v1/accounts/${accountId[1]}`, '/api/v1/transactions', '/api/v1/dashboard'];
+	const walletId = path.match(/^\/wallets\/([^/]+)$/);
+	if (walletId && walletId[1] !== 'new') {
+		return [`/api/v2/wallets/${walletId[1]}`, '/api/v2/transactions', '/api/v2/dashboard'];
 	}
 	if (path === '/budget') {
-		return ['/api/v1/budgets', '/api/v1/ui/meta'];
+		return ['/api/v2/budgets', '/api/v2/ui/meta'];
 	}
 	if (path === '/credits') {
-		return ['/api/v1/credits', '/api/v1/banks'];
+		return ['/api/v2/credits', '/api/v2/banks'];
 	}
 	if (path === '/debts') {
-		return ['/api/v1/debts', '/api/v1/debts/summary'];
+		return ['/api/v2/debts', '/api/v2/debts/summary'];
 	}
 	return [];
 }

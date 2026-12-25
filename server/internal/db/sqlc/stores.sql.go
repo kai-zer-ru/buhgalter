@@ -7,13 +7,14 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const getStoreByID = `-- name: GetStoreByID :one
 SELECT id, user_id, name, name_normalized, created_at
 FROM stores
-WHERE id = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id = $1 AND user_id = ANY($2::text[])
 `
 
 type GetStoreByIDParams struct {
@@ -22,18 +23,7 @@ type GetStoreByIDParams struct {
 }
 
 func (q *Queries) GetStoreByID(ctx context.Context, arg GetStoreByIDParams) (Store, error) {
-	query := getStoreByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getStoreByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i Store
 	err := row.Scan(
 		&i.ID,
@@ -48,7 +38,7 @@ func (q *Queries) GetStoreByID(ctx context.Context, arg GetStoreByIDParams) (Sto
 const getStoreByNormalizedName = `-- name: GetStoreByNormalizedName :one
 SELECT id, user_id, name, name_normalized, created_at
 FROM stores
-WHERE user_id = ? AND name_normalized = ?
+WHERE user_id = $1 AND name_normalized = $2
 `
 
 type GetStoreByNormalizedNameParams struct {
@@ -70,7 +60,7 @@ func (q *Queries) GetStoreByNormalizedName(ctx context.Context, arg GetStoreByNo
 }
 
 const getStoreUserID = `-- name: GetStoreUserID :one
-SELECT user_id FROM stores WHERE id = ?
+SELECT user_id FROM stores WHERE id = $1
 `
 
 func (q *Queries) GetStoreUserID(ctx context.Context, id string) (string, error) {
@@ -82,7 +72,7 @@ func (q *Queries) GetStoreUserID(ctx context.Context, id string) (string, error)
 
 const insertStore = `-- name: InsertStore :exec
 INSERT INTO stores (id, user_id, name, name_normalized, created_at)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertStoreParams struct {
@@ -107,8 +97,8 @@ func (q *Queries) InsertStore(ctx context.Context, arg InsertStoreParams) error 
 const listStoresByUser = `-- name: ListStoresByUser :many
 SELECT id, user_id, name, created_at
 FROM stores
-WHERE user_id IN (/*SLICE:owner_ids*/?)
-ORDER BY name COLLATE NOCASE ASC
+WHERE user_id = ANY($1::text[])
+ORDER BY lower(name) ASC
 `
 
 type ListStoresByUserRow struct {
@@ -119,17 +109,7 @@ type ListStoresByUserRow struct {
 }
 
 func (q *Queries) ListStoresByUser(ctx context.Context, ownerIds []string) ([]ListStoresByUserRow, error) {
-	query := listStoresByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listStoresByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}

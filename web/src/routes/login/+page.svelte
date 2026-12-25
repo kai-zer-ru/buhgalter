@@ -9,7 +9,7 @@
 	import { formatAuthUserApiError } from '$lib/auth/api-errors';
 	import { LOGIN_NEXT_PARAM, parsePostLoginPath } from '$lib/auth/post-login-redirect';
 	import { user, markSessionHint } from '$lib/stores/auth';
-	import { loadFeatureFlags } from '$lib/features';
+	import { loadFeatures } from '$lib/features';
 	import { syncThemeFromUser } from '$lib/stores/theme';
 	import { setLocale } from '$lib/i18n';
 	import { setRefCacheUserId } from '$lib/ref-cache';
@@ -37,7 +37,7 @@
 			user.set(res.user);
 			setRefCacheUserId(res.user.id);
 			markSessionHint();
-			await loadFeatureFlags();
+			await loadFeatures();
 			setLocale(res.user.language);
 			syncThemeFromUser(res.user.theme);
 			const next = parsePostLoginPath($page.url.searchParams.get(LOGIN_NEXT_PARAM), '/');

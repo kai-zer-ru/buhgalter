@@ -1,31 +1,31 @@
 -- name: GetAPITokenByHash :one
-SELECT id, user_id, expires_at FROM api_tokens WHERE token_hash = ?;
+SELECT id, user_id, expires_at FROM api_tokens WHERE token_hash = $1;
 
 -- name: GetAPITokenExpiresAt :one
-SELECT expires_at FROM api_tokens WHERE token_hash = ?;
+SELECT expires_at FROM api_tokens WHERE token_hash = $1;
 
 -- name: TouchAPITokenByID :exec
-UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?;
+UPDATE api_tokens SET last_used_at = utc_now_text() WHERE id = $1;
 
 -- name: TouchAPITokenByHash :exec
-UPDATE api_tokens SET last_used_at = datetime('now') WHERE token_hash = ?;
+UPDATE api_tokens SET last_used_at = utc_now_text() WHERE token_hash = $1;
 
 -- name: ListAPITokensByUser :many
 SELECT id, name, token_prefix, expires_at, last_used_at, created_at
-FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC;
+FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC;
 
 -- name: InsertAPIToken :exec
 INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, expires_at)
-VALUES (?, ?, ?, ?, ?, ?);
+VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: GetAPITokenCreatedAt :one
-SELECT created_at FROM api_tokens WHERE id = ?;
+SELECT created_at FROM api_tokens WHERE id = $1;
 
 -- name: GetAPITokenMeta :one
-SELECT name, token_prefix FROM api_tokens WHERE id = ? AND user_id = ?;
+SELECT name, token_prefix FROM api_tokens WHERE id = $1 AND user_id = $2;
 
 -- name: DeleteAPIToken :exec
-DELETE FROM api_tokens WHERE id = ? AND user_id = ?;
+DELETE FROM api_tokens WHERE id = $1 AND user_id = $2;
 
 -- name: DeleteAPITokensByUserID :exec
-DELETE FROM api_tokens WHERE user_id = ?;
+DELETE FROM api_tokens WHERE user_id = $1;

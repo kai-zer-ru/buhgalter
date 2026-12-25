@@ -10,19 +10,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
 const defaultEndpoint = "https://proverkacheka.com/api/v1/check/get"
 
-// Client calls proverkacheka.com check/get with an instance token.
 type Client struct {
 	Token      string
 	Endpoint   string
 	HTTPClient *http.Client
 }
 
-// NewClient returns a client bound to the given API token.
 func NewClient(token string) *Client {
 	return &Client{Token: strings.TrimSpace(token)}
 }
@@ -41,15 +39,14 @@ func (c *Client) endpoint() string {
 	return defaultEndpoint
 }
 
-// FetchReceipt loads receipt details for a 54-FZ QR string.
-func (c *Client) FetchReceipt(ctx context.Context, qr string) (fns.ParsedReceipt, error) {
+func (c *Client) FetchReceipt(ctx context.Context, qr string) (fiscal.ParsedReceipt, error) {
 	token := strings.TrimSpace(c.Token)
 	if token == "" {
-		return fns.ParsedReceipt{}, fns.ErrFetchFailed
+		return fiscal.ParsedReceipt{}, fiscal.ErrFetchFailed
 	}
-	params, err := fns.ParseQR(qr)
+	params, err := fiscal.ParseQR(qr)
 	if err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 
 	body, _ := json.Marshal(map[string]string{
@@ -58,23 +55,23 @@ func (c *Client) FetchReceipt(ctx context.Context, qr string) (fns.ParsedReceipt
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(), bytes.NewReader(body))
 	if err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "buhgalter/1.10")
 
 	resp, err := c.http().Do(req)
 	if err != nil {
-		return fns.ParsedReceipt{}, fmt.Errorf("%w: %v", fns.ErrUnavailable, err)
+		return fiscal.ParsedReceipt{}, fmt.Errorf("%w: %v", fiscal.ErrUnavailable, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fns.ParsedReceipt{}, fmt.Errorf("%w: status %d", fns.ErrFetchFailed, resp.StatusCode)
+		return fiscal.ParsedReceipt{}, fmt.Errorf("%w: status %d", fiscal.ErrFetchFailed, resp.StatusCode)
 	}
 
 	var wrapped struct {
@@ -84,26 +81,26 @@ func (c *Client) FetchReceipt(ctx context.Context, qr string) (fns.ParsedReceipt
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(data, &wrapped); err != nil {
-		return fns.ParsedReceipt{}, fmt.Errorf("%w: %v", fns.ErrFetchFailed, err)
+		return fiscal.ParsedReceipt{}, fmt.Errorf("%w: %v", fiscal.ErrFetchFailed, err)
 	}
 	if wrapped.Code != 1 {
 		if wrapped.Code == 0 {
-			return fns.ParsedReceipt{}, fns.ErrNotFound
+			return fiscal.ParsedReceipt{}, fiscal.ErrNotFound
 		}
-		return fns.ParsedReceipt{}, fmt.Errorf("%w: provider code %d", fns.ErrFetchFailed, wrapped.Code)
+		return fiscal.ParsedReceipt{}, fmt.Errorf("%w: provider code %d", fiscal.ErrFetchFailed, wrapped.Code)
 	}
 	if len(wrapped.Data.JSON) == 0 {
-		return fns.ParsedReceipt{}, fmt.Errorf("%w: empty json", fns.ErrFetchFailed)
+		return fiscal.ParsedReceipt{}, fmt.Errorf("%w: empty json", fiscal.ErrFetchFailed)
 	}
 	return parseProviderJSON(params, wrapped.Data.JSON)
 }
 
-func parseProviderJSON(p fns.QRParams, raw json.RawMessage) (fns.ParsedReceipt, error) {
-	var direct receiptJSON
+func parseProviderJSON(p fiscal.QRParams, raw json.RawMessage) (fiscal.ParsedReceipt, error) {
+	var direct ReceiptJSON
 	if err := json.Unmarshal(raw, &direct); err == nil && (direct.TotalSum > 0 || len(direct.Items) > 0) {
-		return mapReceipt(p, direct), nil
+		return MapReceipt(p, direct), nil
 	}
-	// Provider returns FNS-shaped ticket JSON under data.json.
+	// Provider returns ticket JSON under data.json.
 	var ticket struct {
 		Ticket struct {
 			Document struct {
@@ -112,7 +109,7 @@ func parseProviderJSON(p fns.QRParams, raw json.RawMessage) (fns.ParsedReceipt, 
 		} `json:"ticket"`
 	}
 	if err := json.Unmarshal(raw, &ticket); err == nil && len(ticket.Ticket.Document.Receipt) > 0 {
-		return fns.ParseReceiptResponse(p, ticket.Ticket.Document.Receipt)
+		return fiscal.ParseReceiptResponse(p, ticket.Ticket.Document.Receipt)
 	}
-	return fns.ParseReceiptResponse(p, raw)
+	return fiscal.ParseReceiptResponse(p, raw)
 }

@@ -15,9 +15,9 @@ export type OwnFundsTotal = {
 	total_forecast: number;
 };
 
-/** Own funds (cash/bank) grouped by account currency. Credit cards are excluded. */
+/** Own funds (cash/bank) grouped by wallet currency. Credit cards and deposits are excluded. */
 export function ownFundsTotalsByCurrency(
-	accounts:
+	wallets:
 		| {
 				type: string;
 				currency?: string;
@@ -29,8 +29,8 @@ export function ownFundsTotalsByCurrency(
 	profileCurrency: string
 ): OwnFundsTotal[] {
 	const by = new Map<string, OwnFundsTotal>();
-	for (const acc of accounts ?? []) {
-		if (acc.type === 'credit_card') continue;
+	for (const acc of wallets ?? []) {
+		if (acc.type === 'credit_card' || acc.type === 'deposit') continue;
 		const code = acc.currency || profileCurrency;
 		const row = by.get(code) ?? { currency: code, total_balance: 0, total_forecast: 0 };
 		row.total_balance += acc.balance;
@@ -110,17 +110,17 @@ export function resolveStoredStatsCurrency(
 	return stored || fallback;
 }
 
-/** Active account currencies plus API `available_currencies`, profile first. */
+/** Active wallet currencies plus API `available_currencies`, profile first. */
 export function mergeAvailableCurrencies(
 	fromApi: string[] | null | undefined,
-	accounts: { currency?: string }[] | null | undefined,
+	wallets: { currency?: string }[] | null | undefined,
 	profileCurrency: string
 ): string[] {
 	const codes = new Set<string>();
 	for (const code of fromApi ?? []) {
 		if (code) codes.add(code);
 	}
-	for (const acc of accounts ?? []) {
+	for (const acc of wallets ?? []) {
 		codes.add(acc.currency || profileCurrency);
 	}
 	if (codes.size === 0 && profileCurrency) codes.add(profileCurrency);
@@ -130,9 +130,9 @@ export function mergeAvailableCurrencies(
 	).map((row) => row.currency);
 }
 
-export function hasOtherAccountCurrencies(
-	accounts: { currency?: string }[] | null | undefined,
+export function hasOtherWalletCurrencies(
+	wallets: { currency?: string }[] | null | undefined,
 	profileCurrency: string
 ): boolean {
-	return (accounts ?? []).some((acc) => acc.currency && acc.currency !== profileCurrency);
+	return (wallets ?? []).some((acc) => acc.currency && acc.currency !== profileCurrency);
 }

@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
-import { createCashAccount, createExpense } from './helpers/setup-data';
+import { createCashWallet, createExpense } from './helpers/setup-data';
 
 test('realtime: second tab sees expense without manual reload', async ({ page, context }) => {
 	const unique = Date.now();
-	const account = await createCashAccount(page, `E2E Realtime ${unique}`);
+	const wallet = await createCashWallet(page, `E2E Realtime ${unique}`);
 
-	const path = `/accounts/${account.id}`;
+	const path = `/wallets/${wallet.id}`;
 	await page.goto(path);
 	await waitAppReady(page);
 	await Promise.race([
@@ -22,10 +22,10 @@ test('realtime: second tab sees expense without manual reload', async ({ page, c
 		tab2.waitForFunction(() => true, undefined, { timeout: 1_500 }).catch(() => undefined)
 	]);
 
-	await expect(tab2.getByRole('heading', { name: account.name })).toBeVisible({ timeout: 10_000 });
+	await expect(tab2.getByRole('heading', { name: wallet.name })).toBeVisible({ timeout: 10_000 });
 	await expect(tab2.getByText(/1[\s\u00a0]?000[.,]00/).first()).toBeVisible({ timeout: 10_000 });
 
-	await createExpense(page, account.id, '25.00', `E2E realtime tx ${unique}`);
+	await createExpense(page, wallet.id, '25.00', `E2E realtime tx ${unique}`);
 
 	await expect(tab2.getByText(/975[.,]00/).first()).toBeVisible({ timeout: 20_000 });
 });

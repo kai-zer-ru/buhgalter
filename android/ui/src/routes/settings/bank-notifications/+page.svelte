@@ -2,11 +2,11 @@
 	import GroupHeading from '$lib/components/GroupHeading.svelte';
 	import { onMount } from 'svelte';
 	import { _ } from 'svelte-i18n';
-	import { listAccounts, listBanks, type Account, type Bank } from '$lib/api/client';
+	import { listWallets, listBanks, type Wallet, type Bank } from '$lib/api/client';
 	import Select from '$lib/components/Select.svelte';
 	import RowActionsMenu from '$lib/components/RowActionsMenu.svelte';
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions } from '$lib/select-options';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
 	import {
@@ -24,17 +24,17 @@
 		requestPostNotificationsPermission,
 		requestSmsPermission,
 		saveInterceptSettings,
-		setAccountBankBinding,
+		setWalletBankBinding,
 		syncInterceptNativeFromSettings,
 		type CardBinding,
 		type InterceptSettings,
 		normalizeLast4
 	} from '$lib/android/notification-intercept';
 	import { isNativeApp } from '$lib/platform/native';
-	import { sortAccountsForSelect } from '$lib/accounts';
+	import { sortWalletsForSelect } from '$lib/wallets';
 
 	let settings = $state<InterceptSettings>(getCurrentInterceptSettings());
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let banks = $state<Bank[]>([]);
 	let accessEnabled = $state(false);
 	let listenerConnected = $state(false);
@@ -46,11 +46,11 @@
 	let loading = $state(true);
 	let newCardBankId = $state('tinkoff');
 	let newCardLast4 = $state('');
-	let newCardAccountId = $state('');
+	let newCardWalletId = $state('');
 
-	/** Accounts that can receive bank push (not cash). */
-	const bindableAccounts = $derived(
-		sortAccountsForSelect(accounts.filter((a) => a.type === 'bank' || a.type === 'credit_card'))
+	/** Wallets that can receive bank push (not cash). */
+	const bindableWallets = $derived(
+		sortWalletsForSelect(wallets.filter((a) => a.type === 'bank' || a.type === 'credit_card'))
 	);
 
 	const bankOptions = $derived([
@@ -72,10 +72,10 @@
 		loading = true;
 		settings = getCurrentInterceptSettings();
 		try {
-			accounts = await listAccounts('active');
+			wallets = await listWallets('active');
 			banks = await listBanks();
 		} catch {
-			accounts = [];
+			wallets = [];
 			banks = [];
 		}
 		accessEnabled = await isNotificationAccessEnabled();
@@ -86,11 +86,11 @@
 		if (listener?.smsPermission != null) {
 			smsPermission = Boolean(listener.smsPermission);
 		}
-		if (!newCardAccountId && bindableAccounts.length) {
-			newCardAccountId = bindableAccounts[0].id;
-			const bound = bankIdForAccount(bindableAccounts[0].id);
+		if (!newCardWalletId && bindableWallets.length) {
+			newCardWalletId = bindableWallets[0].id;
+			const bound = bankIdForWallet(bindableWallets[0].id);
 			if (bound) newCardBankId = bound;
-			else if (bindableAccounts[0].bank_id) newCardBankId = bindableAccounts[0].bank_id;
+			else if (bindableWallets[0].bank_id) newCardBankId = bindableWallets[0].bank_id;
 		}
 		loading = false;
 	}
@@ -202,12 +202,12 @@
 		}
 	}
 
-	function bankIdForAccount(accountId: string): string {
-		return settings.bankBindings.find((b) => b.accountId === accountId)?.bankId ?? '';
+	function bankIdForWallet(walletId: string): string {
+		return settings.bankBindings.find((b) => b.walletId === walletId)?.bankId ?? '';
 	}
 
-	/** Account → bank; same bank may be bound to several accounts. */
-	function setAccountBank(accountId: string, bankId: string) {
+	/** Wallet → bank; same bank may be bound to several wallets. */
+	function setWalletBank(walletId: string, bankId: string) {
 		let opts: { bankId: string; packageName: string } | null = null;
 		if (bankId) {
 			const packageName = packageForBankId(bankId);
@@ -219,19 +219,19 @@
 		}
 		persist({
 			...settings,
-			bankBindings: setAccountBankBinding(settings.bankBindings, accountId, opts)
+			bankBindings: setWalletBankBinding(settings.bankBindings, walletId, opts)
 		});
 		toast($_('common.saved'));
 	}
 
-	function onNewCardAccount(accountId: string) {
-		newCardAccountId = accountId;
-		const bound = bankIdForAccount(accountId);
+	function onNewCardWallet(walletId: string) {
+		newCardWalletId = walletId;
+		const bound = bankIdForWallet(walletId);
 		if (bound) {
 			newCardBankId = bound;
 			return;
 		}
-		const acc = accounts.find((a) => a.id === accountId);
+		const acc = wallets.find((a) => a.id === walletId);
 		if (acc?.bank_id && KNOWN_BANK_APPS.some((b) => b.bankId === acc.bank_id)) {
 			newCardBankId = acc.bank_id;
 		}
@@ -243,8 +243,8 @@
 			toast($_('bankNotifications.card.last4Invalid'));
 			return;
 		}
-		if (!newCardAccountId) {
-			toast($_('bankNotifications.card.accountRequired'));
+		if (!newCardWalletId) {
+			toast($_('bankNotifications.card.walletRequired'));
 			return;
 		}
 		if (!newCardBankId) {
@@ -257,7 +257,7 @@
 		const card: CardBinding = {
 			bankId: newCardBankId,
 			last4,
-			accountId: newCardAccountId
+			walletId: newCardWalletId
 		};
 		persist({ ...settings, cardBindings: [...without, card] });
 		newCardLast4 = '';
@@ -444,19 +444,19 @@
 
 		<section class="space-y-3">
 			<GroupHeading title={$_('bankNotifications.banks.title')} />
-			{#if bindableAccounts.length === 0}
+			{#if bindableWallets.length === 0}
 				<p class="card text-sm" style:color="var(--text-muted)">
-					{$_('bankNotifications.accounts.empty')}
+					{$_('bankNotifications.wallets.empty')}
 				</p>
 			{:else}
 				<div class="card list-divided p-0 sm:p-0">
-					{#each bindableAccounts as acc (acc.id)}
+					{#each bindableWallets as acc (acc.id)}
 						<label class="block space-y-1.5 px-4 py-3">
 							<span class="field-label">{acc.name}</span>
 							<Select
-								value={bankIdForAccount(acc.id)}
+								value={bankIdForWallet(acc.id)}
 								options={bankOptions}
-								onchange={(v) => setAccountBank(acc.id, v)}
+								onchange={(v) => setWalletBank(acc.id, v)}
 							/>
 						</label>
 					{/each}
@@ -473,7 +473,7 @@
 							<span class="card-glyph" aria-hidden="true">*{card.last4}</span>
 							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">
-									{accounts.find((a) => a.id === card.accountId)?.name ?? card.accountId}
+									{wallets.find((a) => a.id === card.walletId)?.name ?? card.walletId}
 								</p>
 								<p class="truncate text-xs" style:color="var(--text-muted)">
 									{bankName(card.bankId)}
@@ -497,11 +497,11 @@
 				<h3 class="font-semibold">{$_('bankNotifications.card.add')}</h3>
 				<div class="grid gap-3 sm:grid-cols-3">
 					<label class="block space-y-1.5">
-						<span class="field-label">{$_('bankNotifications.card.account')}</span>
+						<span class="field-label">{$_('bankNotifications.card.wallet')}</span>
 						<Select
-							value={newCardAccountId}
-							options={accountSelectOptions(bindableAccounts)}
-							onchange={onNewCardAccount}
+							value={newCardWalletId}
+							options={walletSelectOptions(bindableWallets)}
+							onchange={onNewCardWallet}
 						/>
 					</label>
 					<label class="block space-y-1.5">

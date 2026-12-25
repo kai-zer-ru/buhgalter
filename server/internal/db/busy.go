@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// IsBusy reports SQLite lock contention (SQLITE_BUSY / "database is locked").
 func IsBusy(err error) bool {
 	if err == nil {
 		return false
@@ -15,7 +14,6 @@ func IsBusy(err error) bool {
 	return strings.Contains(msg, "sqlite_busy") || strings.Contains(msg, "database is locked")
 }
 
-// WithBusyRetry runs fn, retrying on transient SQLite busy errors.
 func WithBusyRetry(ctx context.Context, attempts int, fn func() error) error {
 	if attempts < 1 {
 		attempts = 1

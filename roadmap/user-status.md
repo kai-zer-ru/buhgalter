@@ -81,7 +81,7 @@
 
 ## API
 
-- `PUT /api/v1/admin/users/{id}/status` — смена статуса (тело: `{ "status": "active" | "banned" }`).
+- `PUT /api/v2/admin/users/{id}/status` — смена статуса (тело: `{ "status": "active" | "banned" }`).
 - Поле `status` в `User`, `AdminUser`, ответе регистрации.
 
 См. [OpenAPI](../docs/api/openapi.yaml).

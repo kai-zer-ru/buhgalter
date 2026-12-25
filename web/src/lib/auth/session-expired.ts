@@ -14,12 +14,12 @@ export function isPublicAppRoute(pathname: string): boolean {
 }
 
 const API_401_EXEMPT = [
-	'/api/v1/auth/login',
-	'/api/v1/auth/register',
-	'/api/v1/auth/logout',
-	'/api/v1/setup',
-	'/api/v1/setup/status',
-	'/api/v1/version/check'
+	'/api/v2/auth/login',
+	'/api/v2/auth/register',
+	'/api/v2/auth/logout',
+	'/api/v2/setup',
+	'/api/v2/setup/status',
+	'/api/v2/version/check'
 ];
 
 export function shouldRedirectApi401(apiPath: string): boolean {

@@ -8,8 +8,7 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
 )
 
-// NotifyUserDataChanged invalidates server GET cache and publishes to live clients
-// when wired from httpserver (scheduler, future activation, etc.).
+// Wired from http_server.
 var (
 	notifyMu sync.RWMutex
 	notifyFn func(userID string)
@@ -18,14 +17,12 @@ var (
 	publishFn func(userID string, ev Event)
 )
 
-// SetUserDataChangedHandler registers the callback used by NotifyUserDataChanged.
 func SetUserDataChangedHandler(fn func(userID string)) {
 	notifyMu.Lock()
 	notifyFn = fn
 	notifyMu.Unlock()
 }
 
-// NotifyUserDataChanged drops the user's GET cache and pushes an invalidate event.
 func NotifyUserDataChanged(userID string) {
 	if userID == "" {
 		return
@@ -49,14 +46,12 @@ func NotifyOwnerDataChanged(ctx context.Context, db sqlcdb.DBTX, ownerID string)
 	}
 }
 
-// SetPublisher registers the hub Publish function for typed events (import.*).
 func SetPublisher(fn func(userID string, ev Event)) {
 	publishMu.Lock()
 	publishFn = fn
 	publishMu.Unlock()
 }
 
-// Publish sends a realtime event to the user's live clients.
 func Publish(userID string, ev Event) {
 	if userID == "" {
 		return

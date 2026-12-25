@@ -1,5 +1,5 @@
 import type {
-	AccountBalanceSummary,
+	WalletBalanceSummary,
 	BudgetSummaryItem,
 	Credit,
 	Dashboard,
@@ -8,7 +8,7 @@ import type {
 	Subscription,
 	Transaction
 } from '$lib/api/client';
-import { hasOtherAccountCurrencies } from '$lib/currency';
+import { hasOtherWalletCurrencies } from '$lib/currency';
 import { formatBalance } from '$lib/finance';
 import { fromCents } from '$lib/money';
 
@@ -24,7 +24,7 @@ export type WidgetUpcomingItem = {
 	route: string;
 };
 
-export type WidgetAccountItem = {
+export type WidgetWalletItem = {
 	id: string;
 	name: string;
 	balance_display: string;
@@ -55,7 +55,7 @@ export type WidgetSnapshot = {
 	other_currencies_display: string | null;
 	budget: WidgetBudgetItem | null;
 	upcoming: WidgetUpcomingItem[];
-	accounts: WidgetAccountItem[];
+	wallets: WidgetWalletItem[];
 };
 
 export type BuildWidgetSnapshotInput = {
@@ -122,7 +122,7 @@ export function buildUpcomingItems(
 			kind: 'credit',
 			id: c.id,
 			title: c.name?.trim() || 'Credit',
-			subtitle: c.debit_account_name || '',
+			subtitle: c.debit_wallet_name || '',
 			date: c.next_payment_date,
 			amount_display:
 				c.next_payment_amount != null
@@ -150,7 +150,7 @@ export function buildUpcomingItems(
 			kind: 'future',
 			id: tx.id,
 			title: tx.description?.trim() || tx.category_name || 'Payment',
-			subtitle: tx.account_name || '',
+			subtitle: tx.wallet_name || '',
 			date: tx.transaction_date,
 			amount_display: formatWidgetCents(tx.amount, currency),
 			route: '/transactions'
@@ -163,7 +163,7 @@ export function buildUpcomingItems(
 			kind: 'subscription',
 			id: s.id,
 			title: s.name?.trim() || 'Subscription',
-			subtitle: s.account_name || '',
+			subtitle: s.wallet_name || '',
 			date: s.next_run_at,
 			amount_display: formatWidgetCents(s.amount, currency),
 			route: '/subscriptions'
@@ -176,7 +176,7 @@ export function buildUpcomingItems(
 			kind: 'recurring',
 			id: r.id,
 			title: r.description?.trim() || r.category_name || 'Recurring',
-			subtitle: r.account_name || '',
+			subtitle: r.wallet_name || '',
 			date: r.next_run_at,
 			amount_display: formatWidgetCents(r.amount, currency),
 			route: '/recurring-operations'
@@ -191,12 +191,12 @@ export function buildUpcomingItems(
 }
 
 function sumBalanceByType(
-	accounts: readonly AccountBalanceSummary[],
-	type: AccountBalanceSummary['type'],
+	wallets: readonly WalletBalanceSummary[],
+	type: WalletBalanceSummary['type'],
 	profileCurrency: string
 ): number {
 	let sum = 0;
-	for (const a of accounts) {
+	for (const a of wallets) {
 		if (a.type !== type) continue;
 		const code = a.currency || profileCurrency;
 		if (code !== profileCurrency) continue;
@@ -207,11 +207,11 @@ function sumBalanceByType(
 
 export function buildWidgetSnapshot(input: BuildWidgetSnapshotInput): WidgetSnapshot {
 	const { dashboard, currency } = input;
-	const accounts = dashboard.accounts;
+	const wallets = dashboard.wallets;
 	const cards = dashboard.credit_cards_summary;
-	const cashCents = sumBalanceByType(accounts, 'cash', currency);
-	const bankCents = sumBalanceByType(accounts, 'bank', currency);
-	const creditCents = cards?.total_balance ?? sumBalanceByType(accounts, 'credit_card', currency);
+	const cashCents = sumBalanceByType(wallets, 'cash', currency);
+	const bankCents = sumBalanceByType(wallets, 'bank', currency);
+	const creditCents = cards?.total_balance ?? sumBalanceByType(wallets, 'credit_card', currency);
 	const cashDisplay = formatWidgetCents(cashCents, currency);
 	const bankDisplay = formatWidgetCents(bankCents, currency);
 	const creditDisplay = formatWidgetCents(creditCents, currency);
@@ -226,7 +226,7 @@ export function buildWidgetSnapshot(input: BuildWidgetSnapshotInput): WidgetSnap
 		cash_display: cashDisplay,
 		bank_display: bankDisplay,
 		credit_funds_display: creditDisplay,
-		other_currencies_display: hasOtherAccountCurrencies(accounts, currency)
+		other_currencies_display: hasOtherWalletCurrencies(wallets, currency)
 			? (input.otherCurrenciesLabel ?? '')
 			: null,
 		budget: pickBudget(input.budgetItems, currency),
@@ -239,7 +239,7 @@ export function buildWidgetSnapshot(input: BuildWidgetSnapshotInput): WidgetSnap
 			input.subscriptions ?? [],
 			input.recurring ?? []
 		),
-		accounts: accounts.map((a) => ({
+		wallets: wallets.map((a) => ({
 			id: a.id,
 			name: a.name,
 			balance_display: a.balance_display,

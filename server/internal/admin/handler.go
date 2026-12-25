@@ -2,10 +2,8 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -13,16 +11,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/config"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/household"
+	"github.com/kai-zer-ru/buhgalter/internal/family"
 	"github.com/kai-zer-ru/buhgalter/internal/notify"
 	"github.com/kai-zer-ru/buhgalter/internal/receipt"
-	"github.com/kai-zer-ru/buhgalter/internal/settingscache"
+	"github.com/kai-zer-ru/buhgalter/internal/settings_cache"
 )
 
 type Handler struct {
@@ -91,7 +89,7 @@ type diagnosticsResponse struct {
 func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	row, err := sqlcdb.New(h.Store.DB()).GetAdminSettings(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -102,38 +100,36 @@ func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	resp.SecretKeySet = strings.TrimSpace(row.NotificationSecretKey) != ""
 	tokenSet, err := receipt.APIConfigured(r.Context(), h.Store.DB())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	resp.ReceiptAPITokenSet = tokenSet
-	writeJSON(w, http.StatusOK, resp)
+	app_error.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req settingsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	externalURL := strings.TrimSpace(req.ExternalURL)
 	if externalURL != "" && !strings.HasPrefix(externalURL, "http://") && !strings.HasPrefix(externalURL, "https://") {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_EXTERNAL_URL")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_EXTERNAL_URL")
 		return
 	}
 
 	q := sqlcdb.New(h.Store.DB())
 	if err := q.UpdateAdminSettings(r.Context(), optionalExternalURL(externalURL)); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	settingscache.Invalidate()
+	settings_cache.Invalidate()
 
 	ip := auth.ClientIP(r)
 	_ = h.Audit.Log("admin.settings.update", info.User.ID, info.User.Login, ip, map[string]any{
@@ -141,36 +137,34 @@ func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	})
 
 	secretKey, _ := q.GetNotificationSecretKey(r.Context())
-	writeJSON(w, http.StatusOK, settingsResponse{
+	app_error.WriteJSON(w, http.StatusOK, settingsResponse{
 		ExternalURL:  externalURL,
 		SecretKeySet: strings.TrimSpace(secretKey) != "",
 	})
 }
 
 func (h *Handler) PutNotificationSecretKey(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req notificationSecretKeyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	secret := strings.TrimSpace(req.NotificationSecretKey)
 	if secret == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SECRET_KEY_EMPTY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SECRET_KEY_EMPTY")
 		return
 	}
 	if _, err := notify.NewSecretBox(secret); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SECRET_KEY_INVALID")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SECRET_KEY_INVALID")
 		return
 	}
 
 	if err := sqlcdb.New(h.Store.DB()).UpdateNotificationSecretKey(r.Context(), secret); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -181,39 +175,37 @@ func (h *Handler) PutNotificationSecretKey(w http.ResponseWriter, r *http.Reques
 
 	row, err := sqlcdb.New(h.Store.DB()).GetAdminSettings(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	resp := settingsResponse{SecretKeySet: strings.TrimSpace(row.NotificationSecretKey) != ""}
 	if row.ExternalUrl != nil {
 		resp.ExternalURL = *row.ExternalUrl
 	}
-	writeJSON(w, http.StatusOK, resp)
+	app_error.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) PutReceiptAPIToken(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req receiptAPITokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	token := strings.TrimSpace(req.ReceiptAPIToken)
 	if token == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_API_TOKEN_EMPTY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_API_TOKEN_EMPTY")
 		return
 	}
 	if err := receipt.StoreAPIToken(r.Context(), h.Store.DB(), token); err != nil {
 		if strings.Contains(err.Error(), "notification secret") {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SECRET_KEY_EMPTY")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SECRET_KEY_EMPTY")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -224,10 +216,10 @@ func (h *Handler) PutReceiptAPIToken(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.buildSettingsResponse(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	app_error.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) buildSettingsResponse(ctx context.Context) (settingsResponse, error) {
@@ -250,7 +242,7 @@ func (h *Handler) buildSettingsResponse(ctx context.Context) (settingsResponse, 
 func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := sqlcdb.New(h.Store.DB()).ListUsers(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -260,24 +252,22 @@ func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 			ID:          row.ID,
 			Login:       row.Login,
 			DisplayName: row.DisplayName,
-			IsAdmin:     row.IsAdmin == 1,
+			IsAdmin:     row.IsAdmin,
 			Status:      row.Status,
 			CreatedAt:   row.CreatedAt,
 		})
 	}
-	writeJSON(w, http.StatusOK, users)
+	app_error.WriteJSON(w, http.StatusOK, users)
 }
 
 func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req createUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
@@ -287,41 +277,41 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		displayName = login
 	}
 	if len(login) < 3 || len(login) > 32 {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_LENGTH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_LENGTH")
 		return
 	}
 	if err := auth.ValidatePassword(req.Password, login); err != nil {
-		msgKey := apperror.PasswordTooWeak
+		msgKey := app_error.PasswordTooWeak
 		fallback := "пароль должен содержать минимум одну букву и одну цифру и не совпадать с логином"
-		if err == auth.ErrPasswordTooShort {
-			msgKey = apperror.PasswordTooShort
+		if errors.Is(err, auth.ErrPasswordTooShort) {
+			msgKey = app_error.PasswordTooShort
 			fallback = "пароль должен быть не короче 8 символов"
 		}
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, msgKey, fallback)
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, msgKey, fallback)
 		return
 	}
 	if req.Password != req.PasswordConfirm {
-		apperror.WriteL(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.PasswordsMismatch, "пароли не совпадают")
+		app_error.WriteL(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.PasswordsMismatch, "пароли не совпадают")
 		return
 	}
 
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	userID, err := auth.CreateUser(r.Context(), h.Store.DB(), login, hash, displayName, req.IsAdmin, auth.UserStatusActive)
 	if err != nil {
 		if errors.Is(err, auth.ErrReservedLogin) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LOGIN_RESERVED")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LOGIN_RESERVED")
 			return
 		}
 		if strings.Contains(err.Error(), "UNIQUE") {
-			apperror.WriteR(w, r, http.StatusConflict, apperror.ValidationError, "CONFLICT_LOGIN_TAKEN")
+			app_error.WriteR(w, r, http.StatusConflict, app_error.ValidationError, "CONFLICT_LOGIN_TAKEN")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -337,7 +327,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		"target_login": login,
 	})
 
-	writeJSON(w, http.StatusCreated, userItem{
+	app_error.WriteJSON(w, http.StatusCreated, userItem{
 		ID:          userID,
 		Login:       login,
 		DisplayName: displayName,
@@ -348,35 +338,34 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	targetID := chi.URLParam(r, "id")
 	if targetID == info.User.ID {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CANNOT_DELETE_SELF")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CANNOT_DELETE_SELF")
 		return
 	}
 
 	q := sqlcdb.New(h.Store.DB())
 	login, err := q.GetUserLogin(r.Context(), targetID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 
-	if err := household.PrepareAdminDelete(r.Context(), h.Store.DB(), targetID); errors.Is(err, household.ErrOwnerDeleteBlocked) {
-		apperror.WriteR(w, r, http.StatusConflict, "ERR_HOUSEHOLD_OWNER_DELETE")
+	if err := family.PrepareAdminDelete(r.Context(), h.Store.DB(), targetID); errors.Is(err, family.ErrOwnerDeleteBlocked) {
+		app_error.WriteR(w, r, http.StatusConflict, "ERR_FAMILY_OWNER_DELETE")
 		return
 	} else if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	if err := q.DeleteUser(r.Context(), targetID); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -390,19 +379,19 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetDiagnostics(w http.ResponseWriter, r *http.Request) {
 	diag, err := sqlcdb.New(h.Store.DB()).GetDiagnosticsSettings(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	usersCount, err := sqlcdb.New(h.Store.DB()).CountUsers(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	dbMigrationVersion, err := h.loadMigrationVersion(r.Context())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -432,7 +421,7 @@ func (h *Handler) GetDiagnostics(w http.ResponseWriter, r *http.Request) {
 		resp.PreviousAppVersion = &v
 	}
 
-	writeJSON(w, http.StatusOK, resp)
+	app_error.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) loadMigrationVersion(ctx context.Context) (int64, error) {
@@ -440,7 +429,7 @@ func (h *Handler) loadMigrationVersion(ctx context.Context) (int64, error) {
 	err := h.Store.DB().QueryRowContext(ctx, `
 		SELECT COALESCE(MAX(version_id), 0)
 		FROM goose_db_version
-		WHERE is_applied = 1`,
+		WHERE is_applied = TRUE`,
 	).Scan(&version)
 	return version, err
 }
@@ -461,23 +450,17 @@ func (h *Handler) uptimeSeconds() int64 {
 }
 
 func (h *Handler) dbSizeBytes() int64 {
-	total := int64(0)
-	for _, path := range []string{
-		h.Config.DBPath,
-		h.Config.DBPath + "-wal",
-		h.Config.DBPath + "-shm",
-	} {
-		if stat, err := os.Stat(path); err == nil {
-			total += stat.Size()
-		}
+	var size int64
+	if err := h.Store.DB().QueryRow(`SELECT pg_database_size(current_database())`).Scan(&size); err != nil {
+		return 0
 	}
-	return total
+	return size
 }
 
 func (h *Handler) publicEnv() map[string]string {
 	return map[string]string{
 		"BUHGALTER_ADDR":          h.Config.Addr,
-		"BUHGALTER_DB_PATH":       filepath.Clean(h.Config.DBPath),
+		"BUHGALTER_DATABASE_URL":  "set",
 		"BUHGALTER_DATA_DIR":      filepath.Clean(h.Config.DataDir),
 		"BUHGALTER_LOG_DIR":       filepath.Clean(h.Config.LogDir),
 		"BUHGALTER_CORS_ORIGINS":  strings.Join(h.Config.CORSOrigins, ","),
@@ -485,12 +468,6 @@ func (h *Handler) publicEnv() map[string]string {
 		"BUHGALTER_ALLOWED_HOSTS": strings.Join(h.Config.AllowedHosts, ","),
 		"BUHGALTER_STATIC_EMBED":  strconv.FormatBool(h.Config.StaticEmbed),
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 func optionalExternalURL(s string) *string {

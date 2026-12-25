@@ -4,7 +4,7 @@ Parity с web по [receipt-scanner.md](receipt-scanner.md). **Только onli
 
 ## Включение
 
-Как на сервере: feature `receipt_scanner` + токен proverkacheka в админке. Клиент смотрит `GET /api/v1/features`: `receipt_scanner` и при наличии поля — `receipt_api_token_set`.
+Как на сервере: feature `receipt_scanner` + токен proverkacheka в админке. Клиент смотрит `GET /api/v2/features`: `receipt_scanner` и при наличии поля — `receipt_api_token_set`.
 
 UI скрыт, если модуль выключен (`isReceiptScannerEnabled` в `android/ui/src/lib/receipt/receipt-module.ts`).
 
@@ -12,7 +12,7 @@ UI скрыт, если модуль выключен (`isReceiptScannerEnabled`
 
 | Путь | Назначение |
 |------|------------|
-| `/receipts/import?from=&account=` | Import: один расход на весь чек |
+| `/receipts/import?from=&wallet=` | Import: один расход на весь чек |
 | `/receipts/attach?attach_tx=&from=` | Прикрепить чек к существующему расходу |
 | `/receipts/[id]?transaction_id=` | Просмотр чека, открепление |
 
@@ -22,7 +22,7 @@ Gate: `featureRequiredForPath` — префикс `/receipts` → `receipt_scann
 
 ## Точки входа
 
-- **«Чек»** (`receipt.title`) в блоке быстрых кнопок на главной, `/transactions`, `/accounts/[id]` — переход на import (при включённом модуле).
+- **«Чек»** (`receipt.title`) в блоке быстрых кнопок на главной, `/transactions`, `/wallets/[id]` — переход на import (при включённом модуле).
 - Меню операции: **«Прикрепить чек»**, **«Данные чека»**, **«Удалить чек»** — [TransactionList.svelte](../android/ui/src/lib/components/TransactionList.svelte).
 
 ## UX (import / attach)

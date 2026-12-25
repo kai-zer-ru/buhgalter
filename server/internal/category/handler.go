@@ -1,13 +1,11 @@
 package category
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
@@ -48,32 +46,29 @@ type reorderSubcategoriesRequest struct {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	catType := r.URL.Query().Get("type")
 	cats, err := ListByScope(r.Context(), h.Store.DB(), info.Scope, r.URL.Query().Get("scope"), catType)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if cats == nil {
 		cats = []Category{}
 	}
-	writeJSON(w, http.StatusOK, cats)
+	app_error.WriteJSON(w, http.StatusOK, cats)
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req createCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	ownerID, err := scope.PrincipalForCreate(info.Scope, req.Scope)
@@ -84,262 +79,248 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if writeCategoryError(w, r, err) {
 		return
 	}
-	cat.Scope = scope.AccountScope(info.Scope, ownerID)
-	_ = h.Audit.Log("category.create", info.User.ID, info.User.Login, clientIP(r), map[string]any{"category_id": cat.ID})
-	writeJSON(w, http.StatusCreated, cat)
+	cat.Scope = scope.WalletScope(info.Scope, ownerID)
+	_ = h.Audit.Log("category.create", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"category_id": cat.ID})
+	app_error.WriteJSON(w, http.StatusCreated, cat)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req updateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	cat, err := UpdateByScope(r.Context(), h.Store.DB(), info.Scope, id, req.Name, req.Icon, req.SortOrder)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if errors.Is(err, ErrSystemCategory) {
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.Forbidden, "ERR_CATEGORY_SYSTEM_READONLY")
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.Forbidden, "ERR_CATEGORY_SYSTEM_READONLY")
 		return
 	}
 	if writeCategoryError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("category.update", info.User.ID, info.User.Login, clientIP(r), map[string]any{"category_id": id})
-	writeJSON(w, http.StatusOK, cat)
+	_ = h.Audit.Log("category.update", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"category_id": id})
+	app_error.WriteJSON(w, http.StatusOK, cat)
 }
 
 func (h *Handler) Reorder(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req reorderCategoriesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	if err := ReorderByScope(r.Context(), h.Store.DB(), info.Scope, req.Type, req.IDs); err != nil {
 		if errors.Is(err, ErrInvalidReorder) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CATEGORY_REORDER")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CATEGORY_REORDER")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	cats, err := ListByScope(r.Context(), h.Store.DB(), info.Scope, "", req.Type)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if cats == nil {
 		cats = []Category{}
 	}
-	_ = h.Audit.Log("category.reorder", info.User.ID, info.User.Login, clientIP(r), map[string]any{"type": req.Type})
-	writeJSON(w, http.StatusOK, cats)
+	_ = h.Audit.Log("category.reorder", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"type": req.Type})
+	app_error.WriteJSON(w, http.StatusOK, cats)
 }
 
 func (h *Handler) SetPrimary(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	cat, err := SetPrimaryByScope(r.Context(), h.Store.DB(), info.Scope, id)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	_ = h.Audit.Log("category.set_primary", info.User.ID, info.User.Login, clientIP(r), map[string]any{"category_id": id})
-	writeJSON(w, http.StatusOK, cat)
+	_ = h.Audit.Log("category.set_primary", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"category_id": id})
+	app_error.WriteJSON(w, http.StatusOK, cat)
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	err := DeleteByScope(r.Context(), h.Store.DB(), info.Scope, id)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if errors.Is(err, ErrSystemCategory) {
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.Forbidden, "ERR_CATEGORY_SYSTEM_DELETE")
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.Forbidden, "ERR_CATEGORY_SYSTEM_DELETE")
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	_ = h.Audit.Log("category.delete", info.User.ID, info.User.Login, clientIP(r), map[string]any{"category_id": id})
+	_ = h.Audit.Log("category.delete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"category_id": id})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) ListSubcategories(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	categoryID := chi.URLParam(r, "id")
 	parent, err := GetByScope(r.Context(), h.Store.DB(), info.Scope, categoryID)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	subs, err := ListSubcategories(r.Context(), h.Store.DB(), parent.OwnerUserID, categoryID)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if subs == nil {
 		subs = []Subcategory{}
 	}
-	writeJSON(w, http.StatusOK, subs)
+	app_error.WriteJSON(w, http.StatusOK, subs)
 }
 
 func (h *Handler) CreateSubcategory(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	categoryID := chi.URLParam(r, "id")
 	var req subcategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	parent, err := GetByScope(r.Context(), h.Store.DB(), info.Scope, categoryID)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	sub, err := CreateSubcategory(r.Context(), h.Store.DB(), parent.OwnerUserID, categoryID, req.Name, req.Icon)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if writeSubcategoryError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("subcategory.create", info.User.ID, info.User.Login, clientIP(r), map[string]any{
+	_ = h.Audit.Log("subcategory.create", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{
 		"category_id": categoryID, "subcategory_id": sub.ID,
 	})
-	writeJSON(w, http.StatusCreated, sub)
+	app_error.WriteJSON(w, http.StatusCreated, sub)
 }
 
 func (h *Handler) ReorderSubcategories(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	categoryID := chi.URLParam(r, "id")
 	var req reorderSubcategoriesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	parent, err := GetByScope(r.Context(), h.Store.DB(), info.Scope, categoryID)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	subs, err := ReorderSubcategories(r.Context(), h.Store.DB(), parent.OwnerUserID, categoryID, req.IDs)
 	if errors.Is(err, ErrNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if errors.Is(err, ErrInvalidReorder) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SUBCATEGORY_REORDER")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SUBCATEGORY_REORDER")
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if subs == nil {
 		subs = []Subcategory{}
 	}
-	_ = h.Audit.Log("subcategory.reorder", info.User.ID, info.User.Login, clientIP(r), map[string]any{"category_id": categoryID})
-	writeJSON(w, http.StatusOK, subs)
+	_ = h.Audit.Log("subcategory.reorder", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"category_id": categoryID})
+	app_error.WriteJSON(w, http.StatusOK, subs)
 }
 
 func (h *Handler) UpdateSubcategory(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req subcategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	sub, err := UpdateSubcategoryOwned(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), id, req.Name, req.Icon)
 	if errors.Is(err, ErrSubNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if writeSubcategoryError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("subcategory.update", info.User.ID, info.User.Login, clientIP(r), map[string]any{"subcategory_id": id})
-	writeJSON(w, http.StatusOK, sub)
+	_ = h.Audit.Log("subcategory.update", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"subcategory_id": id})
+	app_error.WriteJSON(w, http.StatusOK, sub)
 }
 
 func (h *Handler) DeleteSubcategory(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	err := DeleteSubcategoryOwned(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), id)
 	if errors.Is(err, ErrSubNotFound) {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	_ = h.Audit.Log("subcategory.delete", info.User.ID, info.User.Login, clientIP(r), map[string]any{"subcategory_id": id})
+	_ = h.Audit.Log("subcategory.delete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"subcategory_id": id})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -348,12 +329,12 @@ func writeScopeCreateError(w http.ResponseWriter, r *http.Request, err error) bo
 		return false
 	}
 	switch {
-	case errors.Is(err, scope.ErrNoHousehold):
-		apperror.WriteR(w, r, http.StatusConflict, "ERR_HOUSEHOLD_NOT_MEMBER")
+	case errors.Is(err, scope.ErrNoFamily):
+		app_error.WriteR(w, r, http.StatusConflict, "ERR_FAMILY_NOT_MEMBER")
 	case errors.Is(err, scope.ErrInvalidScope):
-		apperror.WriteR(w, r, http.StatusBadRequest, "ERR_SCOPE_MISMATCH")
+		app_error.WriteR(w, r, http.StatusBadRequest, "ERR_SCOPE_MISMATCH")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
 }
@@ -364,13 +345,13 @@ func writeCategoryError(w http.ResponseWriter, r *http.Request, err error) bool 
 	}
 	switch {
 	case errors.Is(err, ErrInvalidName):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CATEGORY_NAME_LENGTH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CATEGORY_NAME_LENGTH")
 	case errors.Is(err, ErrNameTaken):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "CONFLICT_CATEGORY_NAME")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "CONFLICT_CATEGORY_NAME")
 	case errors.Is(err, ErrSystemCategory):
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.Forbidden, "ERR_CATEGORY_SYSTEM_READONLY")
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.Forbidden, "ERR_CATEGORY_SYSTEM_READONLY")
 	default:
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CATEGORY_INVALID")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CATEGORY_INVALID")
 	}
 	return true
 }
@@ -381,27 +362,13 @@ func writeSubcategoryError(w http.ResponseWriter, r *http.Request, err error) bo
 	}
 	switch {
 	case errors.Is(err, ErrInvalidName):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SUBCATEGORY_NAME_LENGTH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SUBCATEGORY_NAME_LENGTH")
 	case errors.Is(err, ErrSubNameTaken):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "CONFLICT_SUBCATEGORY_NAME")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "CONFLICT_SUBCATEGORY_NAME")
 	case errors.Is(err, ErrSystemCategory):
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.Forbidden, "ERR_SUBCATEGORY_SYSTEM")
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.Forbidden, "ERR_SUBCATEGORY_SYSTEM")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
-}
-
-func clientIP(r *http.Request) string {
-	ip := r.RemoteAddr
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		ip = strings.Split(fwd, ",")[0]
-	}
-	return strings.TrimSpace(ip)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

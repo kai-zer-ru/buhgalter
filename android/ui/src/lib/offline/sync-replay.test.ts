@@ -6,8 +6,8 @@ import {
 	enqueueDebtCreate,
 	enqueueDebtDelete,
 	enqueueDebtSettle,
-	enqueueAccountCreate,
-	enqueueAccountArchive,
+	enqueueWalletCreate,
+	enqueueWalletArchive,
 	enqueueBudgetCreate,
 	enqueueBudgetDelete,
 	enqueueCreditMetaUpdate,
@@ -30,7 +30,7 @@ vi.mock('$lib/api/cache', () => ({
 vi.mock('$lib/api/client', () => ({
 	createCategory: vi.fn().mockResolvedValue({ id: 'srv-c1' }),
 	createDebt: vi.fn().mockResolvedValue({ id: 'srv-d1' }),
-	createAccount: vi.fn().mockResolvedValue({ id: 'srv-a1' }),
+	createWallet: vi.fn().mockResolvedValue({ id: 'srv-a1' }),
 	createBudget: vi.fn().mockResolvedValue({ id: 'srv-b1' }),
 	createRecurringOperation: vi.fn().mockResolvedValue({ id: 'srv-r1' }),
 	createSubscription: vi.fn().mockResolvedValue({ id: 'srv-s1' }),
@@ -46,7 +46,7 @@ vi.mock('$lib/api/client', () => ({
 	updateTransaction: vi.fn(),
 	updateTransfer: vi.fn(),
 	updateCategory: vi.fn(),
-	updateAccount: vi.fn().mockResolvedValue({ id: 'srv-a1' }),
+	updateWallet: vi.fn().mockResolvedValue({ id: 'srv-a1' }),
 	updateBudget: vi.fn().mockResolvedValue({ id: 'srv-b1' }),
 	updateRecurringOperation: vi.fn().mockResolvedValue({ id: 'srv-r1' }),
 	updateSubscription: vi.fn().mockResolvedValue({ id: 'srv-s1' }),
@@ -57,8 +57,8 @@ vi.mock('$lib/api/client', () => ({
 	deleteCreditPayment: vi.fn(),
 	updateCreditSchedule: vi.fn(),
 	settleDebt: vi.fn().mockResolvedValue({ id: 'srv-d1', is_settled: true }),
-	archiveAccount: vi.fn().mockResolvedValue({ id: 'srv-a1', status: 'archived' }),
-	unarchiveAccount: vi.fn().mockResolvedValue({ id: 'srv-a1', status: 'active' }),
+	archiveWallet: vi.fn().mockResolvedValue({ id: 'srv-a1', status: 'archived' }),
+	unarchiveWallet: vi.fn().mockResolvedValue({ id: 'srv-a1', status: 'active' }),
 	ApiError: class ApiError extends Error {
 		constructor(
 			public code: string,
@@ -140,20 +140,20 @@ describe('syncOutbox replay — category and debt', () => {
 		expect(getOutboxEntries()).toHaveLength(0);
 	});
 
-	it('replays account create and archive', async () => {
+	it('replays wallet create and archive', async () => {
 		const id = makeLocalKey();
-		enqueueAccountCreate(id, {
+		enqueueWalletCreate(id, {
 			name: 'Cash',
 			type: 'cash',
 			initial_balance: '10.00'
 		});
 		await syncOutbox();
-		expect(client.createAccount).toHaveBeenCalled();
+		expect(client.createWallet).toHaveBeenCalled();
 		expect(getOutboxEntries()).toHaveLength(0);
 
-		enqueueAccountArchive('acc-1', 'acc-2');
+		enqueueWalletArchive('acc-1', 'acc-2');
 		await syncOutbox();
-		expect(client.archiveAccount).toHaveBeenCalledWith('acc-1', 'acc-2');
+		expect(client.archiveWallet).toHaveBeenCalledWith('acc-1', 'acc-2');
 		expect(getOutboxEntries()).toHaveLength(0);
 	});
 
@@ -194,7 +194,7 @@ describe('syncOutbox replay — credit, settle, recurring', () => {
 			amount: undefined,
 			settled_at: '2026-07-10 12:00:00',
 			affects_balance: false,
-			account_id: undefined
+			wallet_id: undefined
 		});
 		expect(getOutboxEntries()).toHaveLength(0);
 	});
@@ -219,7 +219,7 @@ describe('syncOutbox replay — credit, settle, recurring', () => {
 		expect(client.addCreditPayment).toHaveBeenCalledWith('c1', {
 			amount: '1000.00',
 			payment_date: '2026-07-10',
-			account_id: undefined
+			wallet_id: undefined
 		});
 		expect(getOutboxEntries()).toHaveLength(0);
 	});
@@ -229,7 +229,7 @@ describe('syncOutbox replay — credit, settle, recurring', () => {
 		enqueueRecurringCreate(id, {
 			type: 'expense',
 			amount: '500.00',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			category_id: 'cat1',
 			period: 'month',
 			start_date: '2026-07-01'
@@ -248,7 +248,7 @@ describe('syncOutbox replay — credit, settle, recurring', () => {
 		enqueueSubscriptionCreate(id, {
 			name: 'Netflix',
 			amount: '999.00',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			period: 'month',
 			start_date: '2026-07-01'
 		});

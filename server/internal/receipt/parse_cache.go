@@ -9,48 +9,42 @@ import (
 	"time"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
-// ParseForUser resolves receipt preview: DB cache first, then external API.
-func ParseForUser(ctx context.Context, db *sql.DB, userID, qr string, fetcher Fetcher) (fns.ParsedReceipt, error) {
-	params, err := fns.ParseQR(qr)
+// DB cache first, then external API.
+func ParseForUser(ctx context.Context, db *sql.DB, userID, qr string, fetcher Fetcher) (fiscal.ParsedReceipt, error) {
+	params, err := fiscal.ParseQR(qr)
 	if err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 	if out, ok, err := previewFromFiscalCache(ctx, db, userID, params); err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	} else if ok {
 		return finishParsedReceipt(ctx, db, userID, out), nil
 	}
 	if out, ok, err := previewFromReceiptImport(ctx, db, userID, params); err != nil {
-		return fns.ParsedReceipt{}, err
-	} else if ok {
-		_ = saveFiscalPreview(ctx, db, userID, params, out)
-		return finishParsedReceipt(ctx, db, userID, out), nil
-	}
-	if out, ok, err := previewFromScanJob(ctx, db, userID, params); err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	} else if ok {
 		_ = saveFiscalPreview(ctx, db, userID, params, out)
 		return finishParsedReceipt(ctx, db, userID, out), nil
 	}
 	out, err := fetcher.FetchReceipt(ctx, qr)
 	if err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 	if err := saveFiscalPreview(ctx, db, userID, params, out); err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
 	}
 	return finishParsedReceipt(ctx, db, userID, out), nil
 }
 
-func finishParsedReceipt(ctx context.Context, db *sql.DB, userID string, out fns.ParsedReceipt) fns.ParsedReceipt {
+func finishParsedReceipt(ctx context.Context, db *sql.DB, userID string, out fiscal.ParsedReceipt) fiscal.ParsedReceipt {
 	applyLedgerFlags(ctx, db, userID, &out)
 	return out
 }
 
-func previewFromFiscalCache(ctx context.Context, db *sql.DB, userID string, params fns.QRParams) (fns.ParsedReceipt, bool, error) {
+func previewFromFiscalCache(ctx context.Context, db *sql.DB, userID string, params fiscal.QRParams) (fiscal.ParsedReceipt, bool, error) {
 	raw, err := queries(db).GetReceiptFiscalPreview(ctx, sqlcdb.GetReceiptFiscalPreviewParams{
 		UserID:               userID,
 		FiscalDriveNumber:    params.FiscalDriveNumber,
@@ -58,19 +52,19 @@ func previewFromFiscalCache(ctx context.Context, db *sql.DB, userID string, para
 		FiscalSign:           params.FiscalSign,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return fns.ParsedReceipt{}, false, nil
+		return fiscal.ParsedReceipt{}, false, nil
 	}
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
 	out, err := parsedReceiptFromJSON(raw)
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
 	return out, true, nil
 }
 
-func saveFiscalPreview(ctx context.Context, db *sql.DB, userID string, params fns.QRParams, receipt fns.ParsedReceipt) error {
+func saveFiscalPreview(ctx context.Context, db *sql.DB, userID string, params fiscal.QRParams, receipt fiscal.ParsedReceipt) error {
 	if !isValidPreviewReceipt(receipt, params) {
 		return nil
 	}
@@ -89,7 +83,7 @@ func saveFiscalPreview(ctx context.Context, db *sql.DB, userID string, params fn
 	})
 }
 
-func isValidPreviewReceipt(receipt fns.ParsedReceipt, params fns.QRParams) bool {
+func isValidPreviewReceipt(receipt fiscal.ParsedReceipt, params fiscal.QRParams) bool {
 	if receipt.TotalSum <= 0 && len(receipt.Items) == 0 {
 		return false
 	}
@@ -104,15 +98,25 @@ func isValidPreviewReceipt(receipt fns.ParsedReceipt, params fns.QRParams) bool 
 	return true
 }
 
-func parsedReceiptFromJSON(raw string) (fns.ParsedReceipt, error) {
-	var out fns.ParsedReceipt
+func parsedReceiptFromJSON(raw string) (fiscal.ParsedReceipt, error) {
+	var out fiscal.ParsedReceipt
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return fns.ParsedReceipt{}, err
+		return fiscal.ParsedReceipt{}, err
+	}
+	if strings.TrimSpace(out.CheckURL) == "" {
+		out.CheckURL = fiscal.CheckURL(fiscal.QRParams{
+			DateTime:             out.DateTime,
+			TotalSumKopecks:      out.TotalSum,
+			FiscalDriveNumber:    out.FiscalDriveNumber,
+			FiscalDocumentNumber: out.FiscalDocumentNumber,
+			FiscalSign:           out.FiscalSign,
+			OperationType:        "1",
+		})
 	}
 	return out, nil
 }
 
-func previewFromReceiptImport(ctx context.Context, db *sql.DB, userID string, params fns.QRParams) (fns.ParsedReceipt, bool, error) {
+func previewFromReceiptImport(ctx context.Context, db *sql.DB, userID string, params fiscal.QRParams) (fiscal.ParsedReceipt, bool, error) {
 	q := queries(db)
 	importID, err := q.GetReceiptImportByFiscalKey(ctx, sqlcdb.GetReceiptImportByFiscalKeyParams{
 		UserID:               userID,
@@ -121,48 +125,22 @@ func previewFromReceiptImport(ctx context.Context, db *sql.DB, userID string, pa
 		FiscalSign:           params.FiscalSign,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return fns.ParsedReceipt{}, false, nil
+		return fiscal.ParsedReceipt{}, false, nil
 	}
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
 	row, err := q.GetReceiptImportByID(ctx, sqlcdb.GetReceiptImportByIDParams{ID: importID, OwnerIds: []string{userID}})
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
-	payload, err := fns.PayloadFromJSON(row.PayloadJson)
+	payload, err := fiscal.PayloadFromJSON(row.PayloadJson)
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
-	out, err := fns.ParsedFromPayload(payload, row.FnsCheckUrl)
+	out, err := fiscal.ParsedFromPayload(payload, row.CheckUrl)
 	if err != nil {
-		return fns.ParsedReceipt{}, false, err
-	}
-	return out, true, nil
-}
-
-func previewFromScanJob(ctx context.Context, db *sql.DB, userID string, params fns.QRParams) (fns.ParsedReceipt, bool, error) {
-	fn := params.FiscalDriveNumber
-	doc := params.FiscalDocumentNumber
-	fp := params.FiscalSign
-	raw, err := queries(db).GetDoneScanJobResultByFiscalKey(ctx, sqlcdb.GetDoneScanJobResultByFiscalKeyParams{
-		UserID:               userID,
-		FiscalDriveNumber:    &fn,
-		FiscalDocumentNumber: &doc,
-		FiscalSign:           &fp,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return fns.ParsedReceipt{}, false, nil
-	}
-	if err != nil {
-		return fns.ParsedReceipt{}, false, err
-	}
-	if raw == nil || strings.TrimSpace(*raw) == "" {
-		return fns.ParsedReceipt{}, false, nil
-	}
-	out, err := parsedReceiptFromJSON(*raw)
-	if err != nil {
-		return fns.ParsedReceipt{}, false, err
+		return fiscal.ParsedReceipt{}, false, err
 	}
 	return out, true, nil
 }

@@ -23,7 +23,7 @@
 	import {
 		mergeOutboxTransactions,
 		refreshMergeMeta,
-		mergeAccountsFallback
+		mergeWalletsFallback
 	} from '$lib/offline/merge';
 	import { applyOutboxToDashboard } from '$lib/offline/local-state';
 	import { outboxTick } from '$lib/offline/store';
@@ -43,12 +43,12 @@
 	import { assignIfChanged } from '$lib/state-utils';
 	import { getOutboxEntries } from '$lib/offline/store';
 	import { featureFlags, isFeatureEnabled } from '$lib/features';
-	import AccountIcon from '$lib/components/AccountIcon.svelte';
+	import WalletIcon from '$lib/components/WalletIcon.svelte';
 	import EmptyStateCard from '$lib/components/EmptyStateCard.svelte';
 	import NewTransactionButtons from '$lib/components/NewTransactionButtons.svelte';
 	import TransactionList from '$lib/components/TransactionList.svelte';
 	import {
-		accountNewPath,
+		walletNewPath,
 		transactionEditPath,
 		transactionNewPath,
 		receiptAttachPath,
@@ -65,14 +65,14 @@
 	import { saveTransactionAsTemplate } from '$lib/save-transaction-template';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
-	import { resolveAutoTopupSourceName } from '$lib/accounts/auto-topup';
+	import { resolveAutoTopupSourceName } from '$lib/wallets/auto-topup';
 	import {
-		groupAccountsForDisplay,
-		groupAccountsByOwnership,
-		accountGroupKind,
-		accountOwnershipLabelKey
-	} from '$lib/accounts/group-by-type';
-	import { householdMe, householdMeLoaded, inHousehold } from '$lib/household/membership';
+		groupWalletsForDisplay,
+		groupWalletsByOwnership,
+		walletGroupKind,
+		walletOwnershipLabelKey
+	} from '$lib/wallets/group-by-type';
+	import { familyMe, familyMeLoaded, inFamily } from '$lib/family/membership';
 	import FamilyBadge from '$lib/components/FamilyBadge.svelte';
 	import CatalogScopeTabs from '$lib/components/CatalogScopeTabs.svelte';
 	import {
@@ -80,10 +80,10 @@
 		dashboardRefPath,
 		readStoredCatalogScope,
 		writeStoredCatalogScope
-	} from '$lib/household/catalog-scope';
+	} from '$lib/family/catalog-scope';
 	import { ownFundsTotalsByCurrency, sortRowsByProfileCurrency } from '$lib/currency';
 	import { aggregateForecastLabelFlags, forecastWithLabelKey } from '$lib/forecast-label';
-	import AccountGroupPanel from '$lib/components/AccountGroupPanel.svelte';
+	import WalletGroupPanel from '$lib/components/WalletGroupPanel.svelte';
 	import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
 	import PageLoadGate from '$lib/components/PageLoadGate.svelte';
 	import { pullFromServer } from '$lib/offline/sync';
@@ -106,8 +106,8 @@
 
 	const PAST_TX_PATH = HOME_PAST_TRANSACTIONS_PATH;
 	const PLANNED_TX_PATH = HOME_PLANNED_TRANSACTIONS_PATH;
-	const BUDGET_PATH = '/api/v1/budgets/summary';
-	const TEMPLATES_PATH = '/api/v1/transaction-templates';
+	const BUDGET_PATH = '/api/v2/budgets/summary';
+	const TEMPLATES_PATH = '/api/v2/transaction-templates';
 	const HOME_TEMPLATE_LIMIT = 12;
 
 	const initialCatalogScope = readStoredCatalogScope();
@@ -171,6 +171,10 @@
 		dash != null &&
 			(dash.credit_cards_summary != null || (dash.credit_cards_by_currency?.length ?? 0) > 0)
 	);
+	const hasDeposits = $derived(dash != null && dash.deposits_summary != null);
+	const depositGoals = $derived(
+		(dash?.wallets ?? []).filter((w) => w.type === 'deposit' && w.deposit?.target_amount)
+	);
 	const hasDebts = $derived(
 		dash != null &&
 			(dash.debts_summary.i_owe > 0 ||
@@ -178,17 +182,17 @@
 				(dash.debts_summary.by_currency ?? []).some((row) => row.i_owe > 0 || row.owed_to_me > 0))
 	);
 	const currency = $derived($user?.currency ?? 'RUB');
-	const totalsByCurrency = $derived(ownFundsTotalsByCurrency(dash?.accounts, currency));
+	const totalsByCurrency = $derived(ownFundsTotalsByCurrency(dash?.wallets, currency));
 	const creditCardsByCurrency = $derived(
 		sortRowsByProfileCurrency(dash?.credit_cards_by_currency ?? [], currency)
 	);
 	const debtsByCurrency = $derived(
 		sortRowsByProfileCurrency(dash?.debts_summary.by_currency ?? [], currency)
 	);
-	const accountGroups = $derived(dash ? groupAccountsForDisplay(dash.accounts) : []);
-	const accountSections = $derived(groupAccountsByOwnership(accountGroups));
+	const walletGroups = $derived(dash ? groupWalletsForDisplay(dash.wallets) : []);
+	const walletSections = $derived(groupWalletsByOwnership(walletGroups));
 	const showOwnershipHeadings = $derived(
-		accountGroups.some((group) => group.ownership === 'household')
+		walletGroups.some((group) => group.ownership === 'family')
 	);
 	const recentSection = $derived(
 		homeRecentSection({
@@ -201,10 +205,10 @@
 		})
 	);
 	const ownForecastFlags = $derived(
-		dash ? aggregateForecastLabelFlags(dash.accounts.filter((a) => a.type !== 'credit_card')) : {}
+		dash ? aggregateForecastLabelFlags(dash.wallets.filter((a) => a.type !== 'credit_card')) : {}
 	);
 	const creditForecastFlags = $derived(
-		dash ? aggregateForecastLabelFlags(dash.accounts.filter((a) => a.type === 'credit_card')) : {}
+		dash ? aggregateForecastLabelFlags(dash.wallets.filter((a) => a.type === 'credit_card')) : {}
 	);
 	const categoryBudgets = $derived(
 		[...budgetItems].filter((b) => b.scope !== 'all_expense').sort((a, b) => b.percent - a.percent)
@@ -290,7 +294,7 @@
 			if (gen !== undefined && gen !== catalogLoadGen) return;
 			if (scope !== catalogScope) return;
 			dashBase = opts.background ? assignIfChanged(dashBase, next) : next;
-			if (dashBase) mergeAccountsFallback(dashBase.accounts);
+			if (dashBase) mergeWalletsFallback(dashBase.wallets);
 			loadError = null;
 		} catch (err) {
 			if (gen !== undefined && gen !== catalogLoadGen) return;
@@ -313,9 +317,9 @@
 		return params;
 	}
 
-	function preferredHouseholdAccountId(): string | undefined {
-		if (catalogScope !== 'household') return undefined;
-		return dash?.accounts.find((acc) => acc.scope === 'household')?.id;
+	function preferredFamilyWalletId(): string | undefined {
+		if (catalogScope !== 'family') return undefined;
+		return dash?.wallets.find((acc) => acc.scope === 'family')?.id;
 	}
 
 	async function loadPastTx(opts: { background?: boolean; gen?: number } = {}) {
@@ -416,7 +420,7 @@
 
 	function openNewTransaction(type: 'expense' | 'income') {
 		void goto(
-			resolve(transactionNewPath({ type, from: '/', accountId: preferredHouseholdAccountId() }))
+			resolve(transactionNewPath({ type, from: '/', walletId: preferredFamilyWalletId() }))
 		);
 	}
 
@@ -504,9 +508,9 @@
 		}
 	}
 
-	function selectCatalogScope(next: CatalogScope | 'personal' | 'household') {
+	function selectCatalogScope(next: CatalogScope | 'personal' | 'family') {
 		const scope: CatalogScope =
-			next === 'personal' || next === 'household' || next === 'all' ? next : 'all';
+			next === 'personal' || next === 'family' || next === 'all' ? next : 'all';
 		catalogScope = scope;
 		writeStoredCatalogScope(scope);
 		const cached = readRefCache<Dashboard>(dashboardRefPath(scope));
@@ -520,7 +524,7 @@
 
 	// Left / kicked from the group: tabs are hidden, so fall back to «Все».
 	$effect(() => {
-		if ($householdMeLoaded && !inHousehold($householdMe) && catalogScope !== 'all') {
+		if ($familyMeLoaded && !inFamily($familyMe) && catalogScope !== 'all') {
 			untrack(() => selectCatalogScope('all'));
 		}
 	});
@@ -532,7 +536,7 @@
 
 <PullToRefresh
 	onRefresh={async () => {
-		// Same as drawer «Синхронизировать»: outbox, forced warm (incl. household membership).
+		// Same as drawer «Синхронизировать»: outbox, forced warm (incl. family membership).
 		await pullFromServer();
 		await loadAll({ background: true });
 	}}
@@ -557,12 +561,12 @@
 				<CatalogScopeTabs value={catalogScope} onchange={selectCatalogScope} />
 			</div>
 			<div class="flex shrink-0 items-center gap-1">
-				{#if dash?.accounts.length === 0}
+				{#if dash?.wallets.length === 0}
 					<a
-						href={resolve(accountNewPath('/'))}
+						href={resolve(walletNewPath('/'))}
 						class="btn-primary hidden sm:inline-flex min-h-11 items-center"
 					>
-						{$_('accounts.new')}
+						{$_('wallets.new')}
 					</a>
 				{/if}
 				<NewTransactionButtons
@@ -571,7 +575,7 @@
 					onreceipt={receiptScannerActive ? openReceiptImport : undefined}
 					ontransfer={() =>
 						void goto(
-							resolve(transferNewPath({ from: '/', accountId: preferredHouseholdAccountId() }))
+							resolve(transferNewPath({ from: '/', walletId: preferredFamilyWalletId() }))
 						)}
 				/>
 			</div>
@@ -711,7 +715,7 @@
 			inline
 		>
 			{#if dash}
-				{#if hasCreditCards}
+				{#if hasCreditCards || hasDeposits}
 					<div class="space-y-4">
 						<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 							{@render totalsBlock()}
@@ -729,7 +733,7 @@
 													/>
 												</p>
 												<p class="mt-1 text-sm tabular-nums" style:color="var(--text-muted)">
-													{$_('accounts.field.creditLimit')}:
+													{$_('wallets.field.creditLimit')}:
 													<MoneyDisplay
 														value={row.total_limit_display}
 														currency={row.currency}
@@ -748,7 +752,7 @@
 										/>
 									</p>
 									<p class="mt-1 text-sm tabular-nums" style:color="var(--text-muted)">
-										{$_('accounts.field.creditLimit')}:
+										{$_('wallets.field.creditLimit')}:
 										<MoneyDisplay
 											value={dash.credit_cards_summary.total_limit_display}
 											{currency}
@@ -768,6 +772,18 @@
 								{/if}
 							</div>
 						</div>
+						{#if hasDeposits && dash.deposits_summary}
+							<div class="card">
+								<p class="text-sm" style:color="var(--text-muted)">{$_('dashboard.deposit')}</p>
+								<p class="mt-1 text-3xl font-semibold tabular-nums">
+									<MoneyDisplay
+										value={dash.deposits_summary.total_balance_display}
+										{currency}
+										class=""
+									/>
+								</p>
+							</div>
+						{/if}
 						<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 							<a href={resolve('/debts')} class="card block self-start transition hover:opacity-90">
 								<p class="text-sm" style:color="var(--text-muted)">{$_('debts.title')}</p>
@@ -884,33 +900,60 @@
 						{@render budgetWidget()}
 					{/if}
 
-					{#if dash.accounts.length === 0}
-						<EmptyStateCard message={$_('dashboard.accountsEmpty')} />
+					{#if isFeatureEnabled('savings_goals', $featureFlags) && depositGoals.length > 0}
+						<CollapsibleSection label={$_('dashboard.depositGoals')}>
+							<div class="card space-y-3">
+								{#each depositGoals as goal (goal.id)}
+									<a href={resolve(`/wallets/${goal.id}`)} class="block">
+										<div class="flex items-baseline justify-between gap-2">
+											<span class="truncate text-sm font-medium">{goal.name}</span>
+											<span class="shrink-0 text-xs" style:color="var(--text-muted)">
+												{Math.round(goal.deposit?.progress_percent ?? 0)}%
+											</span>
+										</div>
+										<div
+											class="mt-1.5 h-1.5 overflow-hidden rounded-full"
+											style:background-color="color-mix(in srgb, var(--border) 80%, transparent)"
+										>
+											<div
+												class="h-full"
+												style:background-color="var(--primary)"
+												style="width: {Math.min(goal.deposit?.progress_percent ?? 0, 100)}%"
+											></div>
+										</div>
+									</a>
+								{/each}
+							</div>
+						</CollapsibleSection>
+					{/if}
+
+					{#if dash.wallets.length === 0}
+						<EmptyStateCard message={$_('dashboard.walletsEmpty')} />
 					{:else}
-						{#each accountSections as section (section.ownership)}
+						{#each walletSections as section (section.ownership)}
 							<div class="space-y-6">
 								{#if showOwnershipHeadings}
 									<p
 										class="mb-1 text-xs font-medium uppercase tracking-wide"
 										style:color="var(--text-muted)"
 									>
-										{$_(accountOwnershipLabelKey(section.ownership, $householdMe.household?.kind))}
+										{$_(walletOwnershipLabelKey(section.ownership, $familyMe.family?.kind))}
 									</p>
 								{/if}
 								{#each section.groups as group (`${group.kind}`)}
-									{@const kind = accountGroupKind(group.accounts)}
-									<AccountGroupPanel {kind} count={group.accounts.length}>
+									{@const kind = walletGroupKind(group.wallets)}
+									<WalletGroupPanel {kind} count={group.wallets.length}>
 										<div class="grid gap-4 sm:grid-cols-2">
-											{#each group.accounts as acc (acc.id)}
+											{#each group.wallets as acc (acc.id)}
 												<a
-													href={resolve(`/accounts/${acc.id}`)}
+													href={resolve(`/wallets/${acc.id}`)}
 													class="card flex items-center gap-4 transition hover:opacity-90"
 												>
-													<AccountIcon type={acc.type} bankIcon={acc.bank_icon} size={48} />
+													<WalletIcon type={acc.type} bankIcon={acc.bank_icon} size={48} />
 													<div class="min-w-0 flex-1">
 														<p class="truncate font-medium">
 															{acc.name}
-															{#if acc.scope === 'household'}
+															{#if acc.scope === 'family'}
 																<FamilyBadge compact />
 															{/if}
 														</p>
@@ -926,7 +969,7 @@
 																class="mt-0.5 text-sm tabular-nums"
 																style:color="var(--text-muted)"
 															>
-																{$_('accounts.field.creditLimit')}:
+																{$_('wallets.field.creditLimit')}:
 																<MoneyDisplay
 																	value={acc.credit_limit_display}
 																	currency={acc.currency}
@@ -937,11 +980,11 @@
 														{#if acc.type === 'bank' && isFeatureEnabled('balance_maintenance', $featureFlags)}
 															{@const autoTopupSource = resolveAutoTopupSourceName(
 																acc,
-																dash.accounts
+																dash.wallets
 															)}
 															{#if autoTopupSource}
 																<p class="mt-1 text-sm" style:color="var(--text-muted)">
-																	{$_('accounts.autoTopup.status', {
+																	{$_('wallets.autoTopup.status', {
 																		values: { source: autoTopupSource }
 																	})}
 																</p>
@@ -961,7 +1004,7 @@
 												</a>
 											{/each}
 										</div>
-									</AccountGroupPanel>
+									</WalletGroupPanel>
 								{/each}
 							</div>
 						{/each}

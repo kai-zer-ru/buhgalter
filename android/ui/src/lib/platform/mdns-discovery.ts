@@ -26,7 +26,7 @@ export type DiscoverMdnsOptions = {
 	port?: number;
 };
 
-/** Browse mDNS for Buhgalter servers and validate via /api/v1/health. */
+/** Browse mDNS for Buhgalter servers and validate via /api/v2/health. */
 export async function discoverMdnsServers(
 	opts: DiscoverMdnsOptions = {}
 ): Promise<DiscoveredServer[]> {

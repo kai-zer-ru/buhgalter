@@ -11,8 +11,8 @@ public class AccountWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int id : appWidgetIds) {
-            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_account);
-            WidgetViews.bindAccount(context, views, id);
+            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_wallet);
+            WidgetViews.bindWallet(context, views, id);
             appWidgetManager.updateAppWidget(id, views);
         }
         // Bind from cached snapshot only — do not runOnce here (updateAll ↔ onUpdate loop).

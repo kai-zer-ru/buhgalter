@@ -1,6 +1,6 @@
 import {
 	getTransactionTemplate,
-	listAccounts,
+	listWallets,
 	listCategories,
 	listMerchants,
 	listTags,
@@ -18,7 +18,7 @@ export async function loadTemplateRepeatFrom(
 	templateId: string
 ): Promise<{ tx: Transaction; warnings: TemplatePrefillWarnings } | null> {
 	let tpl =
-		readRefCache<TransactionTemplate[]>('/api/v1/transaction-templates')?.find(
+		readRefCache<TransactionTemplate[]>('/api/v2/transaction-templates')?.find(
 			(t) => t.id === templateId
 		) ?? null;
 	if (!tpl) {
@@ -28,17 +28,17 @@ export async function loadTemplateRepeatFrom(
 			return null;
 		}
 	}
-	const [accounts, expenseCats, incomeCats, merchants, tags] = await Promise.all([
-		listAccounts('active').catch(() => []),
+	const [wallets, expenseCats, incomeCats, shops, tags] = await Promise.all([
+		listWallets('active').catch(() => []),
 		listCategories('expense').catch(() => []),
 		listCategories('income').catch(() => []),
 		listMerchants().catch(() => []),
 		listTags().catch(() => [])
 	]);
 	return templateToRepeatFrom(tpl, {
-		activeAccountIds: new Set(accounts.map((a) => a.id)),
+		activeWalletIds: new Set(wallets.map((a) => a.id)),
 		categoryIds: new Set([...expenseCats, ...incomeCats].map((c) => c.id)),
-		merchantIds: new Set(merchants.map((m) => m.id)),
+		shopIds: new Set(shops.map((m) => m.id)),
 		tagIds: new Set(tags.map((t) => t.id))
 	});
 }

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
 
 test('opening a searchable select does not scroll the page', async ({ page }) => {
-	await apiJSON(page, 'POST', '/api/v1/merchants', {
+	await apiJSON(page, 'POST', '/api/v2/shops', {
 		name: `E2E Scroll ${Date.now()}`,
 		icon: 'default'
 	});
@@ -12,8 +12,8 @@ test('opening a searchable select does not scroll the page', async ({ page }) =>
 	await waitAppReady(page);
 
 	const before = await page.evaluate(() => window.scrollY);
-	await page.locator('#stats-merchant').click();
-	await expect(page.locator('#stats-merchant-list')).toBeVisible();
-	await expect(page.locator('#stats-merchant-search')).toBeFocused();
+	await page.locator('#stats-shop').click();
+	await expect(page.locator('#stats-shop-list')).toBeVisible();
+	await expect(page.locator('#stats-shop-search')).toBeFocused();
 	expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });

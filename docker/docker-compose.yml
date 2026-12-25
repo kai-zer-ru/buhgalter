@@ -1,4 +1,19 @@
 services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: buhgalter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-buhgalter}
+      POSTGRES_DB: buhgalter
+    volumes:
+      - ${BUHGALTER_HOST_PGDATA:-./pgdata}:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buhgalter -d buhgalter"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   buhgalter:
     # Production: pull from GHCR (see docs/install/docker.md)
     image: ghcr.io/kai-zer-ru/buhgalter:${BUHGALTER_IMAGE_TAG:-latest}
@@ -10,6 +25,10 @@ services:
       - .env
     environment:
       BUHGALTER_ENV_FILE: /app/.env
+      BUHGALTER_DATABASE_URL: postgres://buhgalter:${POSTGRES_PASSWORD:-buhgalter}@postgres:5432/buhgalter?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8765:8765"
     volumes:

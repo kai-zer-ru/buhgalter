@@ -27,7 +27,7 @@ describe('forecastWithLabelKey', () => {
 });
 
 describe('aggregateForecastLabelFlags', () => {
-	it('ORs flags across accounts', () => {
+	it('ORs flags across wallets', () => {
 		expect(
 			aggregateForecastLabelFlags([
 				{ has_planned_this_month: true },

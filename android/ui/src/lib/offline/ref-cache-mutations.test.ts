@@ -74,7 +74,7 @@ describe('ref-cache-mutations categories', () => {
 
 	it('updates category in list and ui/meta caches', () => {
 		writeRefCache(categoriesRefPath('expense'), [expenseCat('c1', 'Еда')]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [expenseCat('c1', 'Еда')],
 			income_categories: []
 		});
@@ -83,14 +83,14 @@ describe('ref-cache-mutations categories', () => {
 
 		expect(readRefCache<Category[]>(categoriesRefPath('expense'))?.[0]?.name).toBe('Продукты');
 		expect(
-			readRefCache<{ expense_categories: Category[] }>('/api/v1/ui/meta')?.expense_categories[0]
+			readRefCache<{ expense_categories: Category[] }>('/api/v2/ui/meta')?.expense_categories[0]
 				?.name
 		).toBe('Продукты');
 	});
 
 	it('removes category from list and ui/meta caches', () => {
 		writeRefCache(categoriesRefPath('expense'), [expenseCat('c1', 'Еда')]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [expenseCat('c1', 'Еда')],
 			income_categories: []
 		});
@@ -99,7 +99,7 @@ describe('ref-cache-mutations categories', () => {
 
 		expect(readRefCache<Category[]>(categoriesRefPath('expense'))).toEqual([]);
 		expect(
-			readRefCache<{ expense_categories: Category[] }>('/api/v1/ui/meta')?.expense_categories
+			readRefCache<{ expense_categories: Category[] }>('/api/v2/ui/meta')?.expense_categories
 		).toEqual([]);
 	});
 });
@@ -110,30 +110,30 @@ describe('ref-cache-mutations debts', () => {
 	});
 
 	it('prepends active debt and recomputes summary', () => {
-		writeRefCache('/api/v1/debts?settled=false', [activeDebt('d-old')]);
-		writeRefCache('/api/v1/debts/summary', { total_lent: 1 });
+		writeRefCache('/api/v2/debts?settled=false', [activeDebt('d-old')]);
+		writeRefCache('/api/v2/debts/summary', { total_lent: 1 });
 
 		onDebtCreated(activeDebt('d-new'));
 
-		const list = readRefCache<Debt[]>('/api/v1/debts?settled=false');
+		const list = readRefCache<Debt[]>('/api/v2/debts?settled=false');
 		expect(list?.map((d) => d.id)).toEqual(['d-new', 'd-old']);
-		expect(readRefCache('/api/v1/debts/summary')).toMatchObject({
+		expect(readRefCache('/api/v2/debts/summary')).toMatchObject({
 			owed_to_me: 200_000,
 			active_count: 2
 		});
-		expect(readRefCache('/api/v1/debtors/d1')).toMatchObject({ id: 'd1', name: 'Иван' });
+		expect(readRefCache('/api/v2/debtors/d1')).toMatchObject({ id: 'd1', name: 'Иван' });
 	});
 
 	it('adds new debtor to debtors list and ui/meta when debt is created', () => {
-		writeRefCache('/api/v1/debtors', [
+		writeRefCache('/api/v2/debtors', [
 			{ id: 'old', name: 'Петр', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			debtors: [{ id: 'old', name: 'Петр', created_at: '2026-01-01T00:00:00Z' }],
 			expense_categories: [],
 			income_categories: []
 		});
-		writeRefCache('/api/v1/debts?settled=false', []);
+		writeRefCache('/api/v2/debts?settled=false', []);
 
 		onDebtCreated({
 			...activeDebt('d-new'),
@@ -142,42 +142,42 @@ describe('ref-cache-mutations debts', () => {
 		});
 
 		expect(
-			readRefCache<{ id: string; name: string }[]>('/api/v1/debtors')?.map((d) => d.id)
+			readRefCache<{ id: string; name: string }[]>('/api/v2/debtors')?.map((d) => d.id)
 		).toEqual(['debtor-new', 'old']);
 		expect(
-			readRefCache<{ debtors: { id: string }[] }>('/api/v1/ui/meta')?.debtors.map((d) => d.id)
+			readRefCache<{ debtors: { id: string }[] }>('/api/v2/ui/meta')?.debtors.map((d) => d.id)
 		).toEqual(['debtor-new', 'old']);
 	});
 
 	it('does not duplicate debtor when debt reuses existing id', () => {
-		writeRefCache('/api/v1/debtors', [
+		writeRefCache('/api/v2/debtors', [
 			{ id: 'debtor-1', name: 'Иван', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/debts?settled=false', []);
+		writeRefCache('/api/v2/debts?settled=false', []);
 
 		onDebtCreated({ ...activeDebt('d-new'), debtor_id: 'debtor-1', debtor_name: 'Иван' });
 
-		expect(readRefCache('/api/v1/debtors')).toHaveLength(1);
+		expect(readRefCache('/api/v2/debtors')).toHaveLength(1);
 	});
 
 	it('moves debt to settled list on update', () => {
-		writeRefCache('/api/v1/debts?settled=false', [activeDebt('d1')]);
-		writeRefCache('/api/v1/debts?settled=true', []);
+		writeRefCache('/api/v2/debts?settled=false', [activeDebt('d1')]);
+		writeRefCache('/api/v2/debts?settled=true', []);
 
 		onDebtUpdated({ ...activeDebt('d1'), is_settled: true, settled_at: '2026-07-10T00:00:00Z' });
 
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')).toEqual([]);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=true')?.[0]?.is_settled).toBe(true);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')).toEqual([]);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=true')?.[0]?.is_settled).toBe(true);
 	});
 
 	it('removes debt from both lists', () => {
-		writeRefCache('/api/v1/debts?settled=false', [activeDebt('d1')]);
-		writeRefCache('/api/v1/debts?settled=true', []);
+		writeRefCache('/api/v2/debts?settled=false', [activeDebt('d1')]);
+		writeRefCache('/api/v2/debts?settled=true', []);
 
 		onDebtDeleted('d1');
 
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')).toEqual([]);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=true')).toEqual([]);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')).toEqual([]);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=true')).toEqual([]);
 	});
 });
 
@@ -186,15 +186,15 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 		resetRefCacheForTests();
 	});
 
-	it('adds merchant and tags to lists and ui/meta', () => {
-		writeRefCache('/api/v1/merchants', [
+	it('adds shop and tags to lists and ui/meta', () => {
+		writeRefCache('/api/v2/shops', [
 			{ id: 'old-m', name: 'Старый', icon: 'default', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/tags', [
+		writeRefCache('/api/v2/tags', [
 			{ id: 'old-t', name: 'old', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/ui/meta', {
-			merchants: [
+		writeRefCache('/api/v2/ui/meta', {
+			shops: [
 				{ id: 'old-m', name: 'Старый', icon: 'default', created_at: '2026-01-01T00:00:00Z' }
 			],
 			tags: [{ id: 'old-t', name: 'old', created_at: '2026-01-01T00:00:00Z' }],
@@ -204,15 +204,15 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 
 		ensureMerchantsTagsFromTransaction({
 			id: 'tx1',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			type: 'expense',
 			kind: 'manual',
 			amount: 100,
 			amount_display: '1.00',
 			description: null,
-			merchant_id: 'm-new',
-			merchant_name: 'Пятёрочка',
-			merchant_icon: 'shopping',
+			shop_id: 'm-new',
+			shop_name: 'Пятёрочка',
+			shop_icon: 'shopping',
 			tags: [{ id: 't-new', name: 'еда' }],
 			category_id: null,
 			subcategory_id: null,
@@ -221,30 +221,30 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 			updated_at: '2026-07-08T10:00:00Z'
 		});
 
-		expect(readRefCache<{ id: string }[]>('/api/v1/merchants')?.map((m) => m.id)).toEqual([
+		expect(readRefCache<{ id: string }[]>('/api/v2/shops')?.map((m) => m.id)).toEqual([
 			'm-new',
 			'old-m'
 		]);
 		expect(
-			readRefCache<{ id: string; icon: string }[]>('/api/v1/merchants')?.find(
+			readRefCache<{ id: string; icon: string }[]>('/api/v2/shops')?.find(
 				(m) => m.id === 'm-new'
 			)?.icon
 		).toBe('shopping');
-		expect(readRefCache<{ id: string }[]>('/api/v1/tags')?.map((t) => t.id)).toEqual([
+		expect(readRefCache<{ id: string }[]>('/api/v2/tags')?.map((t) => t.id)).toEqual([
 			't-new',
 			'old-t'
 		]);
 		expect(
-			readRefCache<{ merchants: { id: string }[] }>('/api/v1/ui/meta')?.merchants.map((m) => m.id)
+			readRefCache<{ shops: { id: string }[] }>('/api/v2/ui/meta')?.shops.map((m) => m.id)
 		).toEqual(['m-new', 'old-m']);
 	});
 
-	it('creates local merchant from merchantName when id is missing', () => {
-		writeRefCache('/api/v1/merchants', []);
+	it('creates local shop from merchantName when id is missing', () => {
+		writeRefCache('/api/v2/shops', []);
 		ensureMerchantsTagsFromTransaction(
 			{
 				id: 'tx1',
-				account_id: 'a1',
+				wallet_id: 'a1',
 				type: 'expense',
 				kind: 'manual',
 				amount: 100,
@@ -259,15 +259,15 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 			{ merchantName: 'Новый', tagNames: ['отпуск'] }
 		);
 
-		const merchants = readRefCache<{ id: string; name: string }[]>('/api/v1/merchants');
-		expect(merchants).toHaveLength(1);
-		expect(merchants?.[0]?.name).toBe('Новый');
-		expect(merchants?.[0]?.id.startsWith('local:')).toBe(true);
-		expect(readRefCache<{ name: string }[]>('/api/v1/tags')?.[0]?.name).toBe('отпуск');
+		const shops = readRefCache<{ id: string; name: string }[]>('/api/v2/shops');
+		expect(shops).toHaveLength(1);
+		expect(shops?.[0]?.name).toBe('Новый');
+		expect(shops?.[0]?.id.startsWith('local:')).toBe(true);
+		expect(readRefCache<{ name: string }[]>('/api/v2/tags')?.[0]?.name).toBe('отпуск');
 	});
 
-	it('does not create a local merchant when the name matches an alias', () => {
-		writeRefCache('/api/v1/merchants', [
+	it('does not create a local shop when the name matches an alias', () => {
+		writeRefCache('/api/v2/shops', [
 			{
 				id: 'm1',
 				name: 'Пятёрочка',
@@ -279,7 +279,7 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 		ensureMerchantsTagsFromTransaction(
 			{
 				id: 'tx2',
-				account_id: 'a1',
+				wallet_id: 'a1',
 				type: 'expense',
 				kind: 'manual',
 				amount: 100,
@@ -293,8 +293,8 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 			},
 			{ merchantName: 'pyaterochka' }
 		);
-		const merchants = readRefCache<{ id: string }[]>('/api/v1/merchants');
-		expect(merchants?.map((m) => m.id)).toEqual(['m1']);
+		const shops = readRefCache<{ id: string }[]>('/api/v2/shops');
+		expect(shops?.map((m) => m.id)).toEqual(['m1']);
 	});
 });
 
@@ -306,7 +306,7 @@ describe('subcategory ref-cache mutations', () => {
 	it('onSubcategoryCreated prepends to category subcategory list and bumps count', () => {
 		const cat = expenseCat('c1', 'Развлечения');
 		cat.subcategory_count = 0;
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [cat],
 			income_categories: []
 		});
@@ -367,7 +367,7 @@ describe('subcategory ref-cache mutations', () => {
 				created_at: '2026-09-01T00:00:00Z'
 			}
 		]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [cat],
 			income_categories: []
 		});
@@ -395,15 +395,15 @@ describe('patchRefCacheList', () => {
 	});
 
 	it('returns false when cache is empty', () => {
-		expect(patchRefCacheList('/api/v1/missing', (list) => list)).toBe(false);
+		expect(patchRefCacheList('/api/v2/missing', (list) => list)).toBe(false);
 	});
 
 	it('publishRefCachePath bumps refCacheTick', () => {
 		let tick = 0;
 		const unsub = refCacheTick.subscribe((n) => (tick = n));
-		publishRefCachePath('/api/v1/test', { ok: true });
+		publishRefCachePath('/api/v2/test', { ok: true });
 		expect(tick).toBe(1);
-		expect(readRefCache('/api/v1/test')).toEqual({ ok: true });
+		expect(readRefCache('/api/v2/test')).toEqual({ ok: true });
 		unsub();
 	});
 });
@@ -419,27 +419,27 @@ describe('onMerchantDeleted', () => {
 		resetRefCacheForTests();
 	});
 
-	it('overwrites the merchants snapshot with the screen list and drops the id from meta and the stable catalog', () => {
+	it('overwrites the shops snapshot with the screen list and drops the id from meta and the stable catalog', () => {
 		const keep = cachedMerchant('keep', 'Keep');
 		const drop = cachedMerchant('drop', 'Drop');
 		const extra = cachedMerchant('extra', 'Extra');
-		writeRefCache('/api/v1/merchants', [keep, drop, extra]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/shops', [keep, drop, extra]);
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [],
 			income_categories: [],
-			merchants: [keep, drop, extra],
+			shops: [keep, drop, extra],
 			tags: [{ id: 't1' }]
 		});
-		const accounts = [
+		const wallets = [
 			{ id: 'a1', name: 'Наличные', type: 'cash' as const, status: 'active' as const }
 		];
 		const debtors = [{ id: 'd1', name: 'Иван' }];
 		const transactionTemplates = [{ id: 'tpl1', name: 'Кофе' }];
 		persistStableOfflineCatalog({
-			accounts,
+			wallets,
 			expense_categories: [{ id: 'c1' }],
 			income_categories: [{ id: 'c2' }],
-			merchants: [keep, drop, extra],
+			shops: [keep, drop, extra],
 			tags: [{ id: 't1' }],
 			banks: [{ id: 'b1' }],
 			debtors,
@@ -448,69 +448,69 @@ describe('onMerchantDeleted', () => {
 
 		onMerchantDeleted('drop', [keep]);
 
-		expect(readRefCache<CachedMerchant[]>('/api/v1/merchants')).toEqual([keep]);
+		expect(readRefCache<CachedMerchant[]>('/api/v2/shops')).toEqual([keep]);
 		expect(
-			readRefCache<{ merchants: CachedMerchant[]; tags: { id: string }[] }>(
-				'/api/v1/ui/meta'
-			)?.merchants.map((row) => row.id)
+			readRefCache<{ shops: CachedMerchant[]; tags: { id: string }[] }>(
+				'/api/v2/ui/meta'
+			)?.shops.map((row) => row.id)
 		).toEqual(['keep', 'extra']);
-		expect(readRefCache<{ tags: { id: string }[] }>('/api/v1/ui/meta')?.tags).toEqual([
+		expect(readRefCache<{ tags: { id: string }[] }>('/api/v2/ui/meta')?.tags).toEqual([
 			{ id: 't1' }
 		]);
 		const stable = readStableOfflineCatalog();
-		expect(stable?.merchants).toEqual([keep, extra]);
+		expect(stable?.shops).toEqual([keep, extra]);
 		expect(stable?.expense_categories).toEqual([{ id: 'c1' }]);
 		expect(stable?.income_categories).toEqual([{ id: 'c2' }]);
 		expect(stable?.tags).toEqual([{ id: 't1' }]);
 		expect(stable?.banks).toEqual([{ id: 'b1' }]);
-		expect(stable?.accounts).toEqual(accounts);
+		expect(stable?.wallets).toEqual(wallets);
 		expect(stable?.debtors).toEqual(debtors);
 		expect(stable?.transaction_templates).toEqual(transactionTemplates);
 	});
 
 	it('stores an empty screen list and removes the last id from meta and the stable catalog', () => {
 		const only = cachedMerchant('only', 'Only');
-		writeRefCache('/api/v1/merchants', [only]);
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/shops', [only]);
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [],
 			income_categories: [],
-			merchants: [only]
+			shops: [only]
 		});
 		persistStableOfflineCatalog({
 			expense_categories: [],
 			income_categories: [],
-			merchants: [only]
+			shops: [only]
 		});
 
 		onMerchantDeleted('only', []);
 
-		expect(readRefCache<CachedMerchant[]>('/api/v1/merchants')).toEqual([]);
-		expect(readRefCache<{ merchants: CachedMerchant[] }>('/api/v1/ui/meta')?.merchants).toEqual([]);
-		expect(readStableOfflineCatalog()?.merchants).toEqual([]);
+		expect(readRefCache<CachedMerchant[]>('/api/v2/shops')).toEqual([]);
+		expect(readRefCache<{ shops: CachedMerchant[] }>('/api/v2/ui/meta')?.shops).toEqual([]);
+		expect(readStableOfflineCatalog()?.shops).toEqual([]);
 	});
 
-	it('does not resurrect the deleted merchant when catalogs are reconciled on unlock', () => {
+	it('does not resurrect the deleted shop when catalogs are reconciled on unlock', () => {
 		const keep = cachedMerchant('keep', 'Keep');
 		const drop = cachedMerchant('drop', 'Drop');
 		const meta = {
 			expense_categories: [{ id: 'c1' }],
 			income_categories: [] as unknown[],
-			merchants: [keep, drop],
+			shops: [keep, drop],
 			tags: [] as unknown[],
 			banks: [] as unknown[]
 		};
-		writeRefCache('/api/v1/ui/meta', meta);
-		writeRefCache('/api/v1/merchants', [keep, drop]);
+		writeRefCache('/api/v2/ui/meta', meta);
+		writeRefCache('/api/v2/shops', [keep, drop]);
 		persistStableOfflineCatalog(meta);
 
 		onMerchantDeleted('drop', [keep]);
 		reconcileOfflineCatalogsOnUnlock();
 
-		expect(readRefCache<CachedMerchant[]>('/api/v1/merchants')).toEqual([keep]);
-		expect(readRefCache<{ merchants: CachedMerchant[] }>('/api/v1/ui/meta')?.merchants).toEqual([
+		expect(readRefCache<CachedMerchant[]>('/api/v2/shops')).toEqual([keep]);
+		expect(readRefCache<{ shops: CachedMerchant[] }>('/api/v2/ui/meta')?.shops).toEqual([
 			keep
 		]);
-		expect(readStableOfflineCatalog()?.merchants).toEqual([keep]);
+		expect(readStableOfflineCatalog()?.shops).toEqual([keep]);
 	});
 
 	it('does not copy ui/meta from another server origin onto the active one', () => {
@@ -519,21 +519,21 @@ describe('onMerchantDeleted', () => {
 		const keep = cachedMerchant('keep', 'Keep');
 		try {
 			setServerUrl('http://192.168.8.2:8765');
-			writeRefCache('/api/v1/ui/meta', {
+			writeRefCache('/api/v2/ui/meta', {
 				expense_categories: [],
 				income_categories: [],
-				merchants: [foreign, drop]
+				shops: [foreign, drop]
 			});
 			setServerUrl('http://192.168.8.3:8765');
-			expect(readRefCacheActive('/api/v1/ui/meta')).toBeNull();
+			expect(readRefCacheActive('/api/v2/ui/meta')).toBeNull();
 
 			onMerchantDeleted('drop', [keep]);
 
-			expect(readRefCacheActive('/api/v1/ui/meta')).toBeNull();
-			expect(readRefCacheActive<CachedMerchant[]>('/api/v1/merchants')).toEqual([keep]);
+			expect(readRefCacheActive('/api/v2/ui/meta')).toBeNull();
+			expect(readRefCacheActive<CachedMerchant[]>('/api/v2/shops')).toEqual([keep]);
 			setServerUrl('http://192.168.8.2:8765');
 			expect(
-				readRefCacheActive<{ merchants: { id: string }[] }>('/api/v1/ui/meta')?.merchants.map(
+				readRefCacheActive<{ shops: { id: string }[] }>('/api/v2/ui/meta')?.shops.map(
 					(row) => row.id
 				)
 			).toEqual(['foreign', 'drop']);
@@ -547,13 +547,13 @@ describe('onMerchantDeleted', () => {
 		persistStableOfflineCatalog({
 			expense_categories: [{ id: 'c1' }],
 			income_categories: [],
-			merchants: [keep]
+			shops: [keep]
 		});
 		const before = readStableOfflineCatalog();
 
 		onMerchantDeleted('drop', [keep]);
 
-		expect(readRefCache<CachedMerchant[]>('/api/v1/merchants')).toEqual([keep]);
+		expect(readRefCache<CachedMerchant[]>('/api/v2/shops')).toEqual([keep]);
 		expect(readStableOfflineCatalog()).toBe(before);
 	});
 });

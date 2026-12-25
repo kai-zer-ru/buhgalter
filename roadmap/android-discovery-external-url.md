@@ -18,7 +18,7 @@
 
 ## Причина
 
-Сервер отдаёт адрес правильно: `GET /api/v1/health` возвращает `external_url`, а `probeLanOrigin` ([lan-discovery.ts](../android/ui/src/lib/platform/lan-discovery.ts)) кладёт его в `DiscoveredServer.externalUrl`. Оба способа поиска (mDNS и скан подсети) идут через этот probe, поэтому подпись в списке есть.
+Сервер отдаёт адрес правильно: `GET /api/v2/health` возвращает `external_url`, а `probeLanOrigin` ([lan-discovery.ts](../android/ui/src/lib/platform/lan-discovery.ts)) кладёт его в `DiscoveredServer.externalUrl`. Оба способа поиска (mDNS и скан подсети) идут через этот probe, поэтому подпись в списке есть.
 
 Дальше адрес теряется в трёх местах:
 

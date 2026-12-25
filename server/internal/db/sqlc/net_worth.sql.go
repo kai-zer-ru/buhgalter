@@ -7,21 +7,22 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
-const listAccountsNetWorthByUser = `-- name: ListAccountsNetWorthByUser :many
+const listWalletsNetWorthByUser = `-- name: ListWalletsNetWorthByUser :many
 SELECT id, type, initial_balance, credit_limit, created_at, currency
-FROM accounts
-WHERE status != 'deleted' AND currency = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+FROM wallets
+WHERE status != 'deleted' AND currency = $1 AND user_id = ANY($2::text[])
 `
 
-type ListAccountsNetWorthByUserParams struct {
+type ListWalletsNetWorthByUserParams struct {
 	Currency string   `json:"currency"`
 	OwnerIds []string `json:"owner_ids"`
 }
 
-type ListAccountsNetWorthByUserRow struct {
+type ListWalletsNetWorthByUserRow struct {
 	ID             string `json:"id"`
 	Type           string `json:"type"`
 	InitialBalance int64  `json:"initial_balance"`
@@ -30,26 +31,15 @@ type ListAccountsNetWorthByUserRow struct {
 	Currency       string `json:"currency"`
 }
 
-func (q *Queries) ListAccountsNetWorthByUser(ctx context.Context, arg ListAccountsNetWorthByUserParams) ([]ListAccountsNetWorthByUserRow, error) {
-	query := listAccountsNetWorthByUser
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+func (q *Queries) ListWalletsNetWorthByUser(ctx context.Context, arg ListWalletsNetWorthByUserParams) ([]ListWalletsNetWorthByUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWalletsNetWorthByUser, arg.Currency, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListAccountsNetWorthByUserRow{}
+	items := []ListWalletsNetWorthByUserRow{}
 	for rows.Next() {
-		var i ListAccountsNetWorthByUserRow
+		var i ListWalletsNetWorthByUserRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Type,
@@ -79,16 +69,16 @@ SELECT
         SELECT SUM(cp.amount)
         FROM credit_payments cp
         WHERE cp.credit_id = c.id
-          AND cp.is_applied = 1
-          AND cp.payment_date <= ?1
-    ), 0) AS INTEGER) AS paid_at_as_of
+          AND cp.is_applied = TRUE
+          AND cp.payment_date <= $1
+    ), 0) AS BIGINT) AS paid_at_as_of
 FROM credits c
-JOIN accounts a ON a.id = c.debit_account_id AND a.currency = ?2
-WHERE c.issue_date <= ?1
-  AND c.user_id IN (/*SLICE:owner_ids*/?)
+JOIN wallets a ON a.id = c.debit_wallet_id AND a.currency = $2
+WHERE c.issue_date <= $1
+  AND c.user_id = ANY($3::text[])
   AND (
     c.status = 'active'
-    OR (c.status = 'closed' AND c.closed_at IS NOT NULL AND c.closed_at > ?1)
+    OR (c.status = 'closed' AND c.closed_at IS NOT NULL AND c.closed_at > $1)
   )
 `
 
@@ -105,19 +95,7 @@ type NetWorthCreditsByUserRow struct {
 }
 
 func (q *Queries) NetWorthCreditsByUser(ctx context.Context, arg NetWorthCreditsByUserParams) ([]NetWorthCreditsByUserRow, error) {
-	query := netWorthCreditsByUser
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.AsOf)
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, netWorthCreditsByUser, arg.AsOf, arg.Currency, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -148,16 +126,16 @@ SELECT
         INNER JOIN transactions t ON t.id = dtx.transaction_id AND t.user_id = d.user_id
         WHERE dtx.debt_id = d.id
           AND dtx.role = 'settle'
-          AND t.transaction_date > ?1
-    ), 0) AS INTEGER) AS amount_at_as_of
+          AND t.transaction_date > $1
+    ), 0) AS BIGINT) AS amount_at_as_of
 FROM debts d
-WHERE d.currency = ?2
-  AND d.debt_date <= ?1
-  AND d.user_id IN (/*SLICE:owner_ids*/?)
+WHERE d.currency = $2
+  AND d.debt_date <= $1
+  AND d.user_id = ANY($3::text[])
   AND NOT (
-    d.is_settled = 1
+    d.is_settled = TRUE
     AND d.settled_at IS NOT NULL
-    AND d.settled_at <= ?1
+    AND d.settled_at <= $1
   )
 `
 
@@ -169,23 +147,11 @@ type NetWorthDebtsByUserParams struct {
 
 type NetWorthDebtsByUserRow struct {
 	Direction    string `json:"direction"`
-	AmountAtAsOf int64  `json:"amount_at_as_of"`
+	AmountAtAsOf int32  `json:"amount_at_as_of"`
 }
 
 func (q *Queries) NetWorthDebtsByUser(ctx context.Context, arg NetWorthDebtsByUserParams) ([]NetWorthDebtsByUserRow, error) {
-	query := netWorthDebtsByUser
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.AsOf)
-	queryParams = append(queryParams, arg.Currency)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, netWorthDebtsByUser, arg.AsOf, arg.Currency, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}

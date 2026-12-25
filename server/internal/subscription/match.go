@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	MatchSameAccount        = "same_account"
+	MatchSameWallet         = "same_wallet"
 	MatchSameAmount         = "same_amount"
 	MatchNormDescription    = "norm_description"
 	MatchSimilarDescription = "similar_description"
@@ -15,7 +15,6 @@ const (
 	MatchEmptyDescAmount    = "empty_desc_amount"
 )
 
-// Norm normalizes description for comparison.
 func Norm(s string) string {
 	s = strings.TrimSpace(strings.ToLower(s))
 	var b strings.Builder
@@ -75,7 +74,6 @@ func levenshtein(a, b string) int {
 	return prev[len(b)]
 }
 
-// Similarity returns 0..1 based on Levenshtein distance of normalized strings.
 func Similarity(a, b string) float64 {
 	na, nb := Norm(a), Norm(b)
 	if na == "" && nb == "" {
@@ -95,17 +93,17 @@ func Similarity(a, b string) float64 {
 	return 1 - float64(dist)/float64(maxLen)
 }
 
-type scoreInput struct {
-	TxAccountID   string
+type ScoreInput struct {
+	TxWalletID    string
 	TxAmount      int64
 	TxDescription *string
-	SubAccountID  string
+	SubWalletID   string
 	SubAmount     int64
 	RefText       string
 	Query         string
 }
 
-func scoreCandidate(in scoreInput) (int, []string) {
+func ScoreCandidate(in ScoreInput) (int, []string) {
 	score := 0
 	reasons := make([]string, 0, 6)
 	txDesc := ""
@@ -115,9 +113,9 @@ func scoreCandidate(in scoreInput) (int, []string) {
 	normTx := Norm(txDesc)
 	normRef := Norm(in.RefText)
 
-	if in.TxAccountID == in.SubAccountID {
+	if in.TxWalletID == in.SubWalletID {
 		score += 25
-		reasons = append(reasons, MatchSameAccount)
+		reasons = append(reasons, MatchSameWallet)
 	}
 	if in.TxAmount == in.SubAmount {
 		score += 25

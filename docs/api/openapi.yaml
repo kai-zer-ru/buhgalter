@@ -11,21 +11,22 @@ info:
     **Серверный кеш (in-memory):** успешные ответы `GET` кешируются в процессе сервера (справочники — 5 мин,
     остальное — 1 мин); при любой мутации кеш пользователя сбрасывается.
     Не кешируются: `/health`, `/version/check`, `/export`, preview, import jobs,
-    `GET /sync/transaction-changes`, `GET /realtime` (WebSocket).
+    backup jobs, restore jobs, `GET /sync/transaction-changes`, `GET /realtime` (WebSocket),
+    `GET /restore/ws` (WebSocket восстановления).
     **Клиент (web):** SWR ref-cache + при живом `GET /realtime` без фонового revalidate; иначе cooldown 60 с.
     **Android:** SWR ref-cache с cooldown 60 с (сокет в v1.7.0 не используется).
     Подробнее — [ui-api-cache.md](../ui-api-cache.md), [realtime-updates.md](../../roadmap/realtime-updates.md).
 
-    **Счета (UI):** на `/accounts` меню «⋯» вызывает inline-редактирование (`PUT /accounts/{id}`),
-    `PUT /accounts/{id}/credit-limit` (кредитные карты), `POST /accounts/{id}/primary`,
-    `POST /accounts/{id}/archive`, `DELETE /accounts/{id}`.
-    На `/accounts/{id}` — та же форма редактирования в шапке. Поля: название, банк, начальный баланс.
-    Лимит кредитной карты меняется только через `PUT /accounts/{id}/credit-limit` (см. [ui-credit-cards.md](../ui-credit-cards.md)).
+    **Счета (UI):** на `/wallets` меню «⋯» вызывает inline-редактирование (`PUT /wallets/{id}`),
+    `PUT /wallets/{id}/credit-limit` (кредитные карты), `POST /wallets/{id}/primary`,
+    `POST /wallets/{id}/archive`, `DELETE /wallets/{id}`.
+    На `/wallets/{id}` — та же форма редактирования в шапке. Поля: название, банк, начальный баланс.
+    Лимит кредитной карты меняется только через `PUT /wallets/{id}/credit-limit` (см. [ui-credit-cards.md](../ui-credit-cards.md)).
     В форме «Начальный баланс» — значение `initial_balance`, не текущий `balance_display` (см. [data-model.md](../data-model.md)).
     Подробнее — [ui-row-actions.md](../ui-row-actions.md).
-  version: 1.11.5
+  version: 2.0.0
 servers:
-  - url: /api/v1
+  - url: /api/v2
 paths:
   /health:
     get:
@@ -79,8 +80,12 @@ paths:
     get:
       summary: Статус начальной настройки
       description: |
-        Поле `configured` — по файлу-маркеру `BUHGALTER_DATA_DIR/.configured` (по умолчанию `data/.configured`),
-        а не по полю `is_configured` в SQLite. Restore бэкапа **не** удаляет маркер.
+        Поле `configured` — по файлу-маркеру `BUHGALTER_DATA_DIR/.configured.v2` (по умолчанию `data/.configured.v2`),
+        а не по полю `is_configured` в PostgreSQL и не по маркеру v1 `data/.configured`. Restore бэкапа **не** удаляет маркер.
+        `database` — `PostgreSQL`. Если пользовательских записей нет, `user_data_empty=true`;
+        `v1_import_candidates` — найденные файлы SQLite v1.
+        Пока идёт восстановление: `restore_running=true` и `restore_job`. Если БД закрыта на время
+        `pg_restore`, ответ всё равно `200` по маркеру и in-memory задаче, без чтения PostgreSQL.
       responses:
         '200':
           description: Статус настройки
@@ -135,8 +140,12 @@ paths:
       summary: Восстановить БД до завершения настройки
       description: |
         Доступно до завершения первичной настройки.
-        Multipart: поле `file` (`.db`) и `confirm=RESTORE`.
-        После восстановления возвращает `configured`:
+        Multipart: `confirm=RESTORE` и либо `file` (`.dump` / `.sql` для restore v2, `.db` для импорта v1),
+        либо `old_db` — имя файла из `v1_import_candidates`. Исходный `.db` не удаляется.
+        Ставит восстановление в фон и сразу возвращает задачу (`202`). Клиент следит за
+        WebSocket `GET /restore/ws` и не опрашивает `GET /restore/jobs/{id}`.
+        Пока задача `queued` или `running`, повторный restore отвечает `409 CONFLICT_RESTORE_RUNNING`.
+        После `done` в задаче поле `configured`:
         - `true` — восстановленная БД уже настроена, можно переходить на `/login`;
         - `false` — завершите первичную настройку на `/setup`.
       requestBody:
@@ -145,29 +154,25 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, confirm]
+              required: [confirm]
               properties:
                 file:
                   type: string
                   format: binary
-                  description: Файл SQLite (.db)
+                  description: Dump PostgreSQL (`.dump`/`.sql`) или SQLite v1 (`.db`)
+                old_db:
+                  type: string
+                  description: Имя файла из `v1_import_candidates`
                 confirm:
                   type: string
                   enum: [RESTORE]
       responses:
-        '200':
-          description: Восстановление завершено
+        '202':
+          description: Задача восстановления создана
           content:
             application/json:
               schema:
-                type: object
-                required: [message, configured]
-                properties:
-                  message:
-                    type: string
-                    example: restore_complete
-                  configured:
-                    type: boolean
+                $ref: '#/components/schemas/RestoreJob'
         '400':
           description: Некорректный multipart, confirm или файл
           content:
@@ -178,7 +183,7 @@ paths:
                 restore_confirm:
                   $ref: '#/components/examples/ApiErrorRestoreConfirm'
         '409':
-          description: Инстанс уже настроен
+          description: Инстанс уже настроен или восстановление уже выполняется
           content:
             application/json:
               schema:
@@ -186,6 +191,8 @@ paths:
               examples:
                 already_configured:
                   $ref: '#/components/examples/ApiErrorAlreadyConfigured'
+                restore_running:
+                  $ref: '#/components/examples/ApiErrorRestoreRunning'
         '500':
           description: Ошибка восстановления
           content:
@@ -324,7 +331,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FeatureFlagsSnapshot'
+                $ref: '#/components/schemas/FeaturesSnapshot'
         '401':
           description: Не авторизован
           content:
@@ -334,12 +341,12 @@ paths:
               examples:
                 unauthorized:
                   $ref: '#/components/examples/ApiErrorUnauthorized'
-  /households/me:
+  /family/me:
     get:
-      tags: [Household]
+      tags: [Family]
       summary: Текущая семья
       description: |
-        Без группы — `{ "household": null }`. Флаг `household` (default on); выключен — 404 `FEATURE_DISABLED`.
+        Без группы — `{ "family": null }`. Флаг `family` (default on); выключен — 404 `FEATURE_DISABLED`.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -349,9 +356,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdMe'
+                $ref: '#/components/schemas/FamilyMe'
     patch:
-      tags: [Household]
+      tags: [Family]
       summary: Переименовать семью
       security:
         - sessionCookie: []
@@ -373,14 +380,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdMe'
+                $ref: '#/components/schemas/FamilyMe'
         '403':
-          description: Не owner (`ERR_HOUSEHOLD_OWNER_ONLY`)
+          description: Не owner (`ERR_FAMILY_OWNER_ONLY`)
         '404':
-          description: Не состоит в семье (`ERR_HOUSEHOLD_NOT_MEMBER`)
-  /households:
+          description: Не состоит в семье (`ERR_FAMILY_NOT_MEMBER`)
+  /family:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Создать семью или команду
       security:
         - sessionCookie: []
@@ -404,14 +411,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdMe'
+                $ref: '#/components/schemas/FamilyMe'
         '400':
-          description: Некорректный тип (`ERR_HOUSEHOLD_KIND`)
+          description: Некорректный тип (`ERR_FAMILY_KIND`)
         '409':
-          description: Уже в группе (`ERR_HOUSEHOLD_ALREADY_MEMBER`)
-  /households/me/invites:
+          description: Уже в группе (`ERR_FAMILY_ALREADY_MEMBER`)
+  /family/me/invites:
     get:
-      tags: [Household]
+      tags: [Family]
       summary: Активные приглашения
       description: Только owner. Коды pending и не просроченные.
       security:
@@ -425,11 +432,11 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/HouseholdInvite'
+                  $ref: '#/components/schemas/FamilyInvite'
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
+          description: '`ERR_FAMILY_OWNER_ONLY`'
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Создать приглашение
       description: Одноразовый код `XXX-XXX-XXX`, ссылка `{base}/invite/{code}`, TTL 7 суток.
       security:
@@ -441,12 +448,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdInvite'
+                $ref: '#/components/schemas/FamilyInvite'
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
-  /households/me/invites/{id}:
+          description: '`ERR_FAMILY_OWNER_ONLY`'
+  /family/me/invites/{id}:
     delete:
-      tags: [Household]
+      tags: [Family]
       summary: Отозвать приглашение
       security:
         - sessionCookie: []
@@ -463,10 +470,10 @@ paths:
         '400':
           description: '`ERR_INVITE_INVALID`'
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
-  /household-invites/preview:
+          description: '`ERR_FAMILY_OWNER_ONLY`'
+  /family-invites/preview:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Просмотр приглашения
       description: Rate limit 10/мин на пользователя. Код нормализуется (дефисы, регистр).
       security:
@@ -488,16 +495,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdInvitePreview'
+                $ref: '#/components/schemas/FamilyInvitePreview'
         '400':
           description: '`ERR_INVITE_INVALID`'
         '409':
-          description: '`ERR_HOUSEHOLD_ALREADY_MEMBER`'
+          description: '`ERR_FAMILY_ALREADY_MEMBER`'
         '429':
           description: Слишком много попыток
-  /household-invites/accept:
+  /family-invites/accept:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Принять приглашение
       security:
         - sessionCookie: []
@@ -518,16 +525,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdMe'
+                $ref: '#/components/schemas/FamilyMe'
         '400':
           description: '`ERR_INVITE_INVALID`'
         '409':
-          description: '`ERR_HOUSEHOLD_ALREADY_MEMBER`'
+          description: '`ERR_FAMILY_ALREADY_MEMBER`'
         '429':
           description: Слишком много попыток
-  /households/me/leave:
+  /family/me/leave:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Выйти из семьи
       security:
         - sessionCookie: []
@@ -536,10 +543,10 @@ paths:
         '204':
           description: Вышел
         '409':
-          description: Owner не может выйти (`ERR_HOUSEHOLD_OWNER_CANNOT_LEAVE`)
-  /households/me/members/{user_id}:
+          description: Owner не может выйти (`ERR_FAMILY_OWNER_CANNOT_LEAVE`)
+  /family/me/members/{user_id}:
     delete:
-      tags: [Household]
+      tags: [Family]
       summary: Исключить участника
       security:
         - sessionCookie: []
@@ -556,12 +563,12 @@ paths:
         '400':
           description: Kick себя
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
+          description: '`ERR_FAMILY_OWNER_ONLY`'
         '404':
-          description: '`ERR_HOUSEHOLD_MEMBER_NOT_FOUND`'
-  /households/me/transfer:
+          description: '`ERR_FAMILY_MEMBER_NOT_FOUND`'
+  /family/me/transfer:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Передать владение
       security:
         - sessionCookie: []
@@ -582,14 +589,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HouseholdMe'
+                $ref: '#/components/schemas/FamilyMe'
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
+          description: '`ERR_FAMILY_OWNER_ONLY`'
         '404':
-          description: '`ERR_HOUSEHOLD_MEMBER_NOT_FOUND`'
-  /households/me/dissolve:
+          description: '`ERR_FAMILY_MEMBER_NOT_FOUND`'
+  /family/me/dissolve:
     post:
-      tags: [Household]
+      tags: [Family]
       summary: Распустить семью
       security:
         - sessionCookie: []
@@ -607,7 +614,7 @@ paths:
           description: Распущена
         '409':
           description: |
-            Есть участники без `confirm_members` (`ERR_HOUSEHOLD_HAS_MEMBERS`).
+            Есть участники без `confirm_members` (`ERR_FAMILY_HAS_MEMBERS`).
             Семейные счета раздаются исходным владельцам (или owner, если исходный уже не член).
   /auth/me:
     get:
@@ -1022,14 +1029,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AdminFeatureFlagsUpdate'
+              $ref: '#/components/schemas/AdminFeaturesUpdate'
       responses:
         '200':
           description: Актуальный снимок флагов
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FeatureFlagsSnapshot'
+                $ref: '#/components/schemas/FeaturesSnapshot'
         '400':
           description: Неизвестный ключ или пустое тело
           content:
@@ -1163,7 +1170,7 @@ paths:
         '204':
           description: Пользователь удалён
         '409':
-          description: Owner семьи с другими членами (`ERR_HOUSEHOLD_OWNER_DELETE`)
+          description: Owner семьи с другими членами (`ERR_FAMILY_OWNER_DELETE`)
   /admin/users/{id}/status:
     put:
       summary: Изменить статус пользователя
@@ -1327,19 +1334,76 @@ paths:
   /admin/backups/run:
     post:
       summary: Запустить резервное копирование вручную
+      description: |
+        Ставит `pg_dump` в фон и сразу возвращает задачу. Клиент опрашивает `GET /admin/backups/jobs/{id}` до `done` или `failed`.
+        Пока задача `queued` или `running`, повторный запуск отвечает `409 CONFLICT_BACKUP_RUNNING`.
+        Ночной планировщик по-прежнему вызывает dump сам, без этой задачи.
       security:
         - sessionCookie: []
       responses:
-        '201':
-          description: Бэкап создан
+        '202':
+          description: Задача бэкапа создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupJob'
+        '409':
+          description: Бэкап уже выполняется
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                backup_running:
+                  $ref: '#/components/examples/ApiErrorBackupRunning'
+  /admin/backups/jobs/current:
+    get:
+      summary: Текущая фоновая задача ручного бэкапа
+      description: |
+        Нужен после перезагрузки страницы: если dump ещё идёт, клиент снова показывает, что бэкап создаётся, и продолжает опрос.
+        Если активной задачи нет — `204`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Активная задача (`queued` или `running`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupJob'
+        '204':
+          description: Активной задачи нет
+  /admin/backups/jobs/{id}:
+    get:
+      summary: Статус фоновой задачи ручного бэкапа
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Текущее состояние задачи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupJob'
+        '404':
+          description: Задача не найдена
   /admin/backups/restore:
     post:
       summary: Восстановить базу из файла
       description: |
-        Multipart: поле `file` (`.db`), поле `confirm` = `RESTORE`.
-        Перед заменой: WAL checkpoint, удаление `-wal`/`-shm`, `Manager.Reopen()`.
+        Multipart: поле `file` (`.dump` или `.sql`), поле `confirm` = `RESTORE`.
+        Файл `.db` отклоняется: это импорт v1, он доступен только на `/setup/restore`.
+        Restore идёт через `pg_restore` в фоне: ответ `202` с задачей, прогресс —
+        WebSocket `GET /restore/ws`. Клиент не опрашивает `GET /restore/jobs/{id}`.
+        Пока задача `queued` или `running`, повторный restore отвечает `409 CONFLICT_RESTORE_RUNNING`.
         Сессии из снимка бэкапа недействительны — клиент после успеха выполняет logout.
-        Маркер `data/.configured` не затрагивается (setup не повторяется).
+        Маркер `data/.configured.v2` не затрагивается (setup не повторяется).
       security:
         - sessionCookie: []
       requestBody:
@@ -1353,13 +1417,17 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Файл SQLite (.db)
+                  description: Dump PostgreSQL (`.dump` или `.sql`)
                 confirm:
                   type: string
                   enum: [RESTORE]
       responses:
-        '200':
-          description: Восстановление завершено
+        '202':
+          description: Задача восстановления создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreJob'
         '400':
           description: Некорректный multipart или confirm ≠ RESTORE
           content:
@@ -1369,6 +1437,17 @@ paths:
               examples:
                 restore_confirm:
                   $ref: '#/components/examples/ApiErrorRestoreConfirm'
+        '409':
+          description: Восстановление или бэкап уже выполняется
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                restore_running:
+                  $ref: '#/components/examples/ApiErrorRestoreRunning'
+                backup_running:
+                  $ref: '#/components/examples/ApiErrorBackupRunning'
         '500':
           description: Ошибка восстановления
           content:
@@ -1378,6 +1457,52 @@ paths:
               examples:
                 internal:
                   $ref: '#/components/examples/ApiErrorInternal'
+  /restore/jobs/current:
+    get:
+      summary: Текущая задача восстановления БД
+      description: |
+        Без авторизации и без PostgreSQL. Интерфейс после перезагрузки берёт снимок
+        с WebSocket `GET /restore/ws` и этот путь не опрашивает.
+        Если активной задачи нет — `204`.
+      responses:
+        '200':
+          description: Активная задача (`queued` или `running`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreJob'
+        '204':
+          description: Активной задачи нет
+  /restore/jobs/{id}:
+    get:
+      summary: Статус задачи восстановления БД
+      description: |
+        Без авторизации. Интерфейс этот путь не опрашивает: статус приходит по WebSocket `GET /restore/ws`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Текущее состояние задачи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreJob'
+        '404':
+          description: Задача не найдена
+  /restore/ws:
+    get:
+      summary: Живой канал восстановления БД (WebSocket)
+      description: |
+        Upgrade до WebSocket без авторизации: мастер настройки ещё без сессии, а во время
+        `pg_restore` база закрыта. Сервер шлёт `hello`, `ping` и `restore.progress` /
+        `restore.done` / `restore.failed`. При подключении — снимок текущей или последней задачи.
+      responses:
+        '101':
+          description: Switching Protocols (WebSocket)
   /admin/backups/download:
     get:
       summary: Скачать последний бэкап
@@ -1433,13 +1558,13 @@ paths:
                 - {code: BYN, symbol: "Br"}
                 - {code: TRY, symbol: "₺"}
                 - {code: GBP, symbol: "£"}
-  /accounts:
+  /wallets:
     get:
       summary: Список счетов пользователя
       description: |
         В ответе — актуальный баланс. Сервер кеширует ответ in-memory (TTL 1 мин); сбрасывается при мутациях.
 
-        На странице `/accounts` карточки: меню «⋯» — inline-редактирование (название, банк, начальный баланс из `initial_balance`, не текущий `balance_display`),
+        На странице `/wallets` карточки: меню «⋯» — inline-редактирование (название, банк, начальный баланс из `initial_balance`, не текущий `balance_display`),
         основной, архив, удаление (см. `PUT`, `POST .../primary`, `POST .../archive`, `DELETE` для `{id}`).
       security:
         - sessionCookie: []
@@ -1461,21 +1586,101 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AccountCreate'
+              $ref: '#/components/schemas/WalletCreate'
       responses:
         '201':
           description: Счёт создан
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/Wallet'
         '400':
           description: |
-            Ошибка валидации; неизвестная валюта — `ERR_CURRENCY`; `payment_account_id` в другой
+            Ошибка валидации; неизвестная валюта — `ERR_CURRENCY`; `payment_wallet_id` в другой
             валюте — `ERR_CURRENCY_MISMATCH`
         '409':
-          description: '`shared: true` без группы (`ERR_HOUSEHOLD_NOT_MEMBER`)'
-  /accounts/{id}:
+          description: '`shared: true` без группы (`ERR_FAMILY_NOT_MEMBER`)'
+  /wallets/{id}/rate-history:
+    get:
+      summary: История ставки накопления
+      description: Строка появляется при создании со ставкой и при смене ставки, периода или якоря. Повторное сохранение тех же условий новую строку не добавляет.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: История ставок
+        '404':
+          description: Нет счёта или модуль `savings_goals` выключен
+  /wallets/{id}/interest/preview:
+    post:
+      summary: Расчёт процентов накопления за период
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+      responses:
+        '200':
+          description: Расчёт без записи
+        '400':
+          description: Некорректный период
+  /wallets/{id}/interest:
+    post:
+      summary: Начислить проценты накопления за период, по одной операции на шаг. Остаток дня — на начало дня; в день пополнения начисления нет. Дробная копейка переходит на следующий день
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                amount:
+                  type: string
+                  description: Необязательная сумма вместо расчётной
+      responses:
+        '200':
+          description: Проценты проведены
+        '409':
+          description: Пересечение с уже начисленным шагом
+  /wallets/{id}:
     get:
       summary: Получить счёт
       security:
@@ -1492,22 +1697,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/Wallet'
     put:
       summary: Обновить счёт
       description: |
         Имя, банк (для `type=bank` / `credit_card`), счёт для переводов (для `credit_card`),
         начальный баланс (`initial_balance` — стартовая сумма, не текущий остаток).
-        Смена `credit_limit` через этот метод запрещена (`ERR_ACCOUNT_CREDIT_LIMIT_IMMUTABLE`);
-        используйте `PUT /accounts/{id}/credit-limit`.
+        Смена `credit_limit` через этот метод запрещена (`ERR_WALLET_CREDIT_LIMIT_IMMUTABLE`);
+        используйте `PUT /wallets/{id}/credit-limit`.
         После сохранения `current_balance` пересчитывается от нового `initial_balance` и операций.
         `currency` необязателен: без поля валюта не меняется. Смена валюты разрешена, только если
-        по счёту нет ни одной операции (`account_id` или `transfer_account_id`, любой `kind`) и на счёт
-        не ссылаются кредиты (`debit_account_id`), подписки, плановые операции, бюджеты, кредитки
-        (`payment_account_id`) и автопополнение (`auto_topup_source_account_id`); иначе 400
-        `ERR_ACCOUNT_CURRENCY_LOCKED`. `initial_balance` блокировку не вызывает. Та же валюта — не смена.
+        по счёту нет ни одной операции (`wallet_id` или `transfer_wallet_id`, любой `kind`) и на счёт
+        не ссылаются кредиты (`debit_wallet_id`), подписки, плановые операции, бюджеты, кредитки
+        (`payment_wallet_id`) и автопополнение (`auto_topup_source_wallet_id`); иначе 400
+        `ERR_WALLET_CURRENCY_LOCKED`. `initial_balance` блокировку не вызывает. Та же валюта — не смена.
         Неизвестный код — 400 `ERR_CURRENCY`.
-        В UI — inline-форма на `/accounts` или форма на `/accounts/{id}`; поле «Начальный баланс» заполняется из `initial_balance` ответа GET, не из `balance_display`.
+        В UI — inline-форма на `/wallets` или форма на `/wallets/{id}`; поле «Начальный баланс» заполняется из `initial_balance` ответа GET, не из `balance_display`.
       security:
         - sessionCookie: []
       parameters:
@@ -1521,27 +1726,27 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AccountUpdate'
+              $ref: '#/components/schemas/WalletUpdate'
       responses:
         '200':
           description: Счёт обновлён
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/Wallet'
         '400':
           description: |
-            В том числе попытка сменить `credit_limit` (`ERR_ACCOUNT_CREDIT_LIMIT_IMMUTABLE`),
-            неизвестная валюта (`ERR_CURRENCY`), смена валюты занятого счёта (`ERR_ACCOUNT_CURRENCY_LOCKED`),
-            `payment_account_id` или источник автопополнения в другой валюте, включая смену валюты
+            В том числе попытка сменить `credit_limit` (`ERR_WALLET_CREDIT_LIMIT_IMMUTABLE`),
+            неизвестная валюта (`ERR_CURRENCY`), смена валюты занятого счёта (`ERR_WALLET_CURRENCY_LOCKED`),
+            `payment_wallet_id` или источник автопополнения в другой валюте, включая смену валюты
             самого счёта (`ERR_CURRENCY_MISMATCH`).
     delete:
       summary: Удалить счёт
       description: |
         Помечает счёт статусом `deleted` (мягкое удаление): операции и история сохраняются, счёт
-        доступен для просмотра на вкладке «Удалённые» и по прямой ссылке `/accounts/{id}`.
+        доступен для просмотра на вкладке «Удалённые» и по прямой ссылке `/wallets/{id}`.
 
-        Для счетов `cash` / `bank` с `balance > 0` обязателен `transfer_to_account_id` (query или JSON body):
+        Для счетов `cash` / `bank` / `deposit` с `balance > 0` обязателен `transfer_to_wallet_id` (query или JSON body):
         перед удалением создаётся перевод всей суммы на указанный активный счёт той же валюты
         (иначе 400 `ERR_CURRENCY_MISMATCH`, счёт не меняется) (категория «Перевод»,
         комментарий `Удаление счёта "{name}"`).
@@ -1549,7 +1754,7 @@ paths:
         Для `credit_card` перевод не выполняется. Удаление возможно только при полном погашении
         (`balance >= credit_limit`); иначе `ERR_CREDIT_CARD_ARCHIVE_NOT_FULLY_PAID`.
 
-        В UI — пункт «Удалить» в меню «⋯» на списке `/accounts` и на странице счёта (с подтверждением).
+        В UI — пункт «Удалить» в меню «⋯» на списке `/wallets` и на странице счёта (с подтверждением).
       security:
         - sessionCookie: []
       parameters:
@@ -1558,12 +1763,12 @@ paths:
           required: true
           schema:
             type: string
-        - name: transfer_to_account_id
+        - name: transfer_to_wallet_id
           in: query
           schema:
             type: string
           description: |
-            Счёт-приёмник остатка. Обязателен при `balance > 0` у удаляемого счёта `cash` / `bank` (не для `credit_card`).
+            Счёт-приёмник остатка. Обязателен при `balance > 0` у удаляемого счёта `cash` / `bank` / `deposit` (не для `credit_card`).
       requestBody:
         required: false
         content:
@@ -1571,7 +1776,7 @@ paths:
             schema:
               type: object
               properties:
-                transfer_to_account_id:
+                transfer_to_wallet_id:
                   type: string
                   description: |
                     Альтернатива query-параметру. Счёт-приёмник остатка.
@@ -1580,16 +1785,16 @@ paths:
           description: Счёт удалён
         '400':
           description: |
-            Нет счёта-приёмника при положительном балансе `cash` / `bank` (`ERR_ACCOUNT_TRANSFER_REQUIRED`),
+            Нет счёта-приёмника при положительном балансе `cash` / `bank` / `deposit` (`ERR_WALLET_TRANSFER_REQUIRED`),
             кредитная карта не погашена (`ERR_CREDIT_CARD_ARCHIVE_NOT_FULLY_PAID`) и др.
-  /accounts/{id}/archive:
+  /wallets/{id}/archive:
     post:
       summary: Архивировать счёт
       description: |
         Переводит счёт в `status=archived`. Если счёт был основным — флаг снимается, основным назначается
-        следующий активный. В UI — пункт «Архивировать» в меню «⋯» на `/accounts` и на странице счёта.
+        следующий активный. В UI — пункт «Архивировать» в меню «⋯» на `/wallets` и на странице счёта.
 
-        Для счетов `cash` / `bank` с `balance > 0` обязателен `transfer_to_account_id` (query или JSON body):
+        Для счетов `cash` / `bank` / `deposit` с `balance > 0` обязателен `transfer_to_wallet_id` (query или JSON body):
         перед архивацией создаётся перевод всей суммы на указанный активный счёт той же валюты
         (иначе 400 `ERR_CURRENCY_MISMATCH`, счёт не меняется) (категория «Перевод»,
         комментарий `Архивация счёта "{name}"`).
@@ -1604,12 +1809,12 @@ paths:
           required: true
           schema:
             type: string
-        - name: transfer_to_account_id
+        - name: transfer_to_wallet_id
           in: query
           schema:
             type: string
           description: |
-            Счёт-приёмник остатка. Обязателен при `balance > 0` у архивируемого счёта `cash` / `bank`.
+            Счёт-приёмник остатка. Обязателен при `balance > 0` у архивируемого счёта `cash` / `bank` / `deposit`.
       requestBody:
         required: false
         content:
@@ -1617,7 +1822,7 @@ paths:
             schema:
               type: object
               properties:
-                transfer_to_account_id:
+                transfer_to_wallet_id:
                   type: string
                   description: |
                     Альтернатива query-параметру. Счёт-приёмник остатка.
@@ -1626,9 +1831,9 @@ paths:
           description: Счёт архивирован
         '400':
           description: |
-            Нет счёта-приёмника при положительном балансе (`ERR_ACCOUNT_TRANSFER_REQUIRED`),
+            Нет счёта-приёмника при положительном балансе (`ERR_WALLET_TRANSFER_REQUIRED`),
             кредитная карта не погашена (`ERR_CREDIT_CARD_ARCHIVE_NOT_FULLY_PAID`) и др.
-  /accounts/{id}/unarchive:
+  /wallets/{id}/unarchive:
     post:
       summary: Восстановить счёт из архива
       security:
@@ -1642,7 +1847,7 @@ paths:
       responses:
         '200':
           description: Счёт восстановлен
-  /accounts/{id}/primary:
+  /wallets/{id}/primary:
     post:
       summary: Назначить основной счёт
       description: |
@@ -1662,12 +1867,12 @@ paths:
         '400':
           description: |
             Архивный счёт, кредитная карта или семейный счёт
-            (`ERR_ACCOUNT_PRIMARY_ARCHIVED` / `ERR_ACCOUNT_PRIMARY_CREDIT_CARD` / `ERR_ACCOUNT_SHARED_PRIMARY`)
-  /accounts/{id}/share:
+            (`ERR_WALLET_PRIMARY_ARCHIVED` / `ERR_WALLET_PRIMARY_CREDIT_CARD` / `ERR_WALLET_SHARED_PRIMARY`)
+  /wallets/{id}/share:
     post:
       summary: Отдать личный счёт в семью
       description: |
-        Переносит личный счёт вызывающего к принципалу группы (`MoveAccount`).
+        Переносит личный счёт вызывающего к принципалу группы (`MoveWallet`).
         Связь с другим личным счётом — 409 `ERR_SHARE_LINKED_PERSONAL` (`details.links`).
       security:
         - sessionCookie: []
@@ -1680,19 +1885,19 @@ paths:
             type: string
       responses:
         '200':
-          description: "Счёт с scope household, original_owner и details.moved"
+          description: "Счёт с scope family, original_owner и details.moved"
         '404':
           description: Счёт не найден или не личный
         '409':
           description: |
-            Нет группы (`ERR_HOUSEHOLD_NOT_MEMBER`) или есть связка с другим личным счётом
+            Нет группы (`ERR_FAMILY_NOT_MEMBER`) или есть связка с другим личным счётом
             (`ERR_SHARE_LINKED_PERSONAL`)
-  /accounts/{id}/unshare:
+  /wallets/{id}/unshare:
     post:
       summary: Вернуть семейный счёт исходному владельцу
       description: |
-        Только owner группы. `MoveAccount` к `original_owner_user_id`, который ещё член.
-        Иначе 409 `ERR_UNSHARE_NO_ORIGINAL_OWNER`. Member → 403 `ERR_HOUSEHOLD_OWNER_ONLY`.
+        Только owner группы. `MoveWallet` к `original_owner_user_id`, который ещё член.
+        Иначе 409 `ERR_UNSHARE_NO_ORIGINAL_OWNER`. Member → 403 `ERR_FAMILY_OWNER_ONLY`.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -1706,12 +1911,12 @@ paths:
         '200':
           description: Счёт снова личный, original_owner пустой, details.moved
         '403':
-          description: '`ERR_HOUSEHOLD_OWNER_ONLY`'
+          description: '`ERR_FAMILY_OWNER_ONLY`'
         '404':
           description: Счёт не найден или не семейный
         '409':
           description: '`ERR_UNSHARE_NO_ORIGINAL_OWNER`'
-  /accounts/{id}/credit-limit:
+  /wallets/{id}/credit-limit:
     put:
       summary: Изменить кредитный лимит
       description: |
@@ -1733,20 +1938,20 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AccountCreditLimitChange'
+              $ref: '#/components/schemas/WalletCreditLimitChange'
       responses:
         '200':
           description: Счёт с новым лимитом
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/Wallet'
         '400':
           description: |
-            Невалидный лимит (`ERR_ACCOUNT_INVALID_CREDIT_LIMIT`), не кредитная карта (`ERR_ACCOUNT_TYPE`),
-            архивный счёт (`ERR_ACCOUNT_ARCHIVED_EDIT`), уменьшение при непогашенном долге
+            Невалидный лимит (`ERR_WALLET_INVALID_CREDIT_LIMIT`), не кредитная карта (`ERR_WALLET_TYPE`),
+            архивный счёт (`ERR_WALLET_ARCHIVED_EDIT`), уменьшение при непогашенном долге
             (`ERR_CREDIT_CARD_LIMIT_DECREASE_NOT_FULLY_PAID`).
-  /accounts/summary:
+  /wallets/summary:
     get:
       summary: Сводка по активным счетам
       description: Баланс и прогноз по каждому активному счёту, итоги.
@@ -1761,8 +1966,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccountsSummary'
-  /accounts/{id}/balance:
+                $ref: '#/components/schemas/WalletsSummary'
+  /wallets/{id}/balance:
     get:
       summary: Баланс и прогноз счёта
       security:
@@ -1780,7 +1985,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccountBalanceSummary'
+                $ref: '#/components/schemas/WalletBalanceSummary'
         '404':
           description: Счёт не найден
   /dashboard:
@@ -1950,12 +2155,12 @@ paths:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
         - $ref: '#/components/parameters/StatsType'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsSearch'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - $ref: '#/components/parameters/StatsIncludeFuture'
         - $ref: '#/components/parameters/StatsCurrency'
         - $ref: '#/components/parameters/CatalogScope'
@@ -1981,12 +2186,12 @@ paths:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
         - $ref: '#/components/parameters/StatsType'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsSearch'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - $ref: '#/components/parameters/StatsCurrency'
         - $ref: '#/components/parameters/CatalogScope'
       responses:
@@ -2025,12 +2230,12 @@ paths:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
         - $ref: '#/components/parameters/StatsType'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsSearch'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - $ref: '#/components/parameters/StatsCurrency'
         - $ref: '#/components/parameters/CatalogScope'
       responses:
@@ -2058,7 +2263,7 @@ paths:
     get:
       summary: Статистика по магазинам
       description: |
-        Агрегация расходов по каталогу магазинов (`merchants`). Только операции `type=expense` с заполненным `merchant_id`.
+        Агрегация расходов по каталогу магазинов (`shops`). Только операции `type=expense` с заполненным `shop_id`.
         Ключи ответа те же: `store_id` — id магазина, `store_name` — его основное имя.
         Блок «По магазинам» на `/stats` показывается, когда в ответе есть строки.
       security:
@@ -2067,10 +2272,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsSearch'
         - $ref: '#/components/parameters/StatsCurrency'
@@ -2118,12 +2323,12 @@ paths:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
         - $ref: '#/components/parameters/StatsType'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsSearch'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - $ref: '#/components/parameters/StatsCurrency'
         - $ref: '#/components/parameters/CatalogScope'
       responses:
@@ -2166,11 +2371,11 @@ paths:
         - $ref: '#/components/parameters/StatsFrom'
         - $ref: '#/components/parameters/StatsTo'
         - $ref: '#/components/parameters/StatsType'
-        - $ref: '#/components/parameters/StatsAccountId'
+        - $ref: '#/components/parameters/StatsWalletId'
         - $ref: '#/components/parameters/StatsCategoryId'
         - $ref: '#/components/parameters/StatsKind'
         - $ref: '#/components/parameters/StatsStoreId'
-        - $ref: '#/components/parameters/StatsMerchantId'
+        - $ref: '#/components/parameters/StatsShopId'
         - name: page
           in: query
           schema:
@@ -2196,13 +2401,13 @@ paths:
     get:
       summary: Контекстная сводка
       description: |
-        Сводка для контекста: счёт (`account_id`), должник (`debtor_id`), кредит (`credit_id`)
+        Сводка для контекста: счёт (`wallet_id`), должник (`debtor_id`), кредит (`credit_id`)
         или все долги (`debts=1`). Без scope-параметров — общая сводка.
       security:
         - sessionCookie: []
         - bearerAuth: []
       parameters:
-        - name: account_id
+        - name: wallet_id
           in: query
           schema:
             type: string
@@ -2326,7 +2531,7 @@ paths:
         - sessionCookie: []
         - bearerAuth: []
       parameters:
-        - name: account_id
+        - name: wallet_id
           in: query
           schema:
             type: string
@@ -2364,7 +2569,7 @@ paths:
           description: Подстрока в description
           schema:
             type: string
-        - name: merchant_id
+        - name: shop_id
           in: query
           description: Фильтр по магазину
           schema:
@@ -2619,7 +2824,7 @@ paths:
           description: |
             Конфликт направления — нельзя «взять в долг» при активном «дал в долг» у того же должника
             и нельзя «дать в долг» при активном «взял в долг».
-  /merchants:
+  /shops:
     get:
       summary: Список магазинов
       description: |
@@ -2637,7 +2842,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Merchant'
+                  $ref: '#/components/schemas/Shop'
     post:
       summary: Создать магазин
       description: |
@@ -2656,7 +2861,7 @@ paths:
       responses:
         '201':
           description: Создан или найден существующий
-  /merchants/{id}:
+  /shops/{id}:
     parameters:
       - name: id
         in: path
@@ -2674,7 +2879,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Merchant'
+                $ref: '#/components/schemas/Shop'
         '404':
           description: Не найден
     put:
@@ -2696,14 +2901,14 @@ paths:
           description: Обновлён
     delete:
       summary: Удалить магазин
-      description: У операций `merchant_id` становится null (`ON DELETE SET NULL`).
+      description: У операций `shop_id` становится null (`ON DELETE SET NULL`).
       security:
         - sessionCookie: []
         - bearerAuth: []
       responses:
         '204':
           description: Удалён
-  /merchants/{id}/merge:
+  /shops/{id}/merge:
     parameters:
       - name: id
         in: path
@@ -2715,8 +2920,8 @@ paths:
       summary: Объединить магазины
       description: |
         Цель остаётся: имя и иконка не меняются. Имена и алиасы источников становятся алиасами
-        (дубликаты основного имени цели отбрасываются). `transactions.merchant_id` источников
-        переписывается на цель, источники удаляются. В журнале и в `merchant_name` после этого
+        (дубликаты основного имени цели отбрасываются). `transactions.shop_id` источников
+        переписывается на цель, источники удаляются. В журнале и в `shop_name` после этого
         только основное имя цели. Если имя источника уже занято третьим магазином, объединение откатывается.
       security:
         - sessionCookie: []
@@ -2733,7 +2938,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Merchant'
+                $ref: '#/components/schemas/Shop'
         '400':
           description: Не указаны другие магазины
         '404':
@@ -2854,7 +3059,7 @@ paths:
       summary: Создать шаблон операции
       description: |
         Не создаёт операцию. Лимит — 100 шаблонов на пользователя.
-        Для `transfer` обязательны разные `account_id` и `to_account_id`.
+        Для `transfer` обязательны разные `wallet_id` и `to_wallet_id`.
         `amount` можно не передавать (сумма при создании операции).
       security:
         - sessionCookie: []
@@ -2977,7 +3182,7 @@ paths:
       summary: Создать правило категории
       description: |
         Лимит — 100 правил на пользователя.
-        `category_account`: обязательны `category_id` и `default_account_id`; `pattern` не передаётся.
+        `category_wallet`: обязательны `category_id` и `default_wallet_id`; `pattern` не передаётся.
         `text_category`: обязательны `category_id` и `pattern`; цель не может быть системной категорией.
       security:
         - sessionCookie: []
@@ -3001,7 +3206,7 @@ paths:
     post:
       summary: Подсказки правил (без записи)
       description: |
-        Возвращает совпадения text→category и подсказку счёта для category→account.
+        Возвращает совпадения text→category и подсказку счёта для category→wallet.
         Не изменяет данные.
       security:
         - sessionCookie: []
@@ -3166,10 +3371,10 @@ paths:
       description: |
         Закрывает долг полностью или уменьшает сумму (частичное погашение).
 
-        **`affects_balance` и `account_id` задаются в запросе** и не обязаны совпадать с флагом долга
+        **`affects_balance` и `wallet_id` задаются в запросе** и не обязаны совпадать с флагом долга
         при создании. При `affects_balance=true` создаётся обратная операция в категории «Долги»
         (`income` для `lent`, `expense` для `borrowed`) и запись `settle` в `debt_transactions`;
-        `account_id` обязателен. При `affects_balance=false` долг закрывается или уменьшается без
+        `wallet_id` обязателен. При `affects_balance=false` долг закрывается или уменьшается без
         операции по счёту.
 
         Опциональное поле `amount` — частичное погашение (строка с рублями, как при создании долга);
@@ -3178,7 +3383,7 @@ paths:
         Счёт погашения должен быть в валюте долга (`currency`), иначе 400 `ERR_CURRENCY_MISMATCH`.
 
         В веб-клиенте: переключатель «Не учитывать в балансе» (по умолчанию выключен), затем счёт;
-        счёт по умолчанию — `account_id` долга или основной счёт пользователя.
+        счёт по умолчанию — `wallet_id` долга или основной счёт пользователя.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -3202,7 +3407,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Debt'
         '400':
-          description: Некорректная сумма, дата или отсутствует account_id при affects_balance=true
+          description: Некорректная сумма, дата или отсутствует wallet_id при affects_balance=true
         '404':
           description: Не найден
         '409':
@@ -3248,7 +3453,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Credit'
         '400':
-          description: Ошибка валидации; `down_payment_account_id` не в валюте `debit_account_id` — `ERR_CURRENCY_MISMATCH`
+          description: Ошибка валидации; `down_payment_wallet_id` не в валюте `debit_wallet_id` — `ERR_CURRENCY_MISMATCH`
   /credits/schedule/preview:
     post:
       summary: Предпросмотр графика платежей
@@ -3348,7 +3553,7 @@ paths:
         '200':
           description: Обновлённый кредит
         '400':
-          description: Ошибка валидации; новый `debit_account_id` в другой валюте — `ERR_CURRENCY_MISMATCH`
+          description: Ошибка валидации; новый `debit_wallet_id` в другой валюте — `ERR_CURRENCY_MISMATCH`
     delete:
       summary: Удалить кредит
       description: |
@@ -3379,14 +3584,14 @@ paths:
         Обновляет ближайший неоплаченный `scheduled` (не создаёт новую строку).
         Если у строки уже есть `transaction_id` (создан при `create_transactions`) — переиспользует операцию.
         Опциональный `transaction_id` в теле — привязать уже существующий расход: категория «Кредиты»,
-        связь с платежом; `amount` / `payment_date` / `account_id` можно не передавать (берутся из операции).
+        связь с платежом; `amount` / `payment_date` / `wallet_id` можно не передавать (берутся из операции).
         После оплаты удаляются дубликаты на тот же календарный день (`early`, лишние `scheduled`).
         Если `payment_date` в будущем, связанная операция остаётся `kind=future`
         до наступления даты операции и учитывается в прогнозе баланса.
-        Опциональный `account_id` задаёт счёт только для операции этой оплаты;
-        основной счёт кредита (`debit_account_id`) не меняется.
-        `account_id` и счёт привязываемой операции (`transaction_id`) должны быть в валюте
-        `debit_account_id`, иначе 400 `ERR_CURRENCY_MISMATCH`.
+        Опциональный `wallet_id` задаёт счёт только для операции этой оплаты;
+        основной счёт кредита (`debit_wallet_id`) не меняется.
+        `wallet_id` и счёт привязываемой операции (`transaction_id`) должны быть в валюте
+        `debit_wallet_id`, иначе 400 `ERR_CURRENCY_MISMATCH`.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -3641,7 +3846,7 @@ paths:
           in: query
           schema:
             type: string
-        - name: account_id
+        - name: wallet_id
           in: query
           schema:
             type: string
@@ -3841,7 +4046,7 @@ paths:
           schema:
             type: string
           description: Обязателен при scope=subcategory
-        - name: account_id
+        - name: wallet_id
           in: query
           schema:
             type: string
@@ -3929,7 +4134,7 @@ paths:
         '400':
           description: |
             Ошибка валидации; неизвестная валюта — `ERR_CURRENCY`; `currency` не совпадает с валютой
-            `account_id` — `ERR_CURRENCY_MISMATCH`
+            `wallet_id` — `ERR_CURRENCY_MISMATCH`
         '409':
           description: Дубликат активного бюджета (тот же scope, категория, месяц и валюта)
   /budgets/{id}:
@@ -3960,7 +4165,7 @@ paths:
         '400':
           description: |
             Ошибка валидации; неизвестная валюта — `ERR_CURRENCY`; другая валюта —
-            `ERR_BUDGET_CURRENCY_IMMUTABLE`; `account_id` в другой валюте — `ERR_CURRENCY_MISMATCH`
+            `ERR_BUDGET_CURRENCY_IMMUTABLE`; `wallet_id` в другой валюте — `ERR_CURRENCY_MISMATCH`
         '404':
           description: Не найден
         '409':
@@ -4168,7 +4373,7 @@ paths:
   /receipts/parse:
     post:
       summary: Распознать чек по QR
-      description: Запрос данных чека у ФНС по QR-строке 54-ФЗ (камера). Для фото — `POST /receipts/scan-jobs`.
+      description: Запрос данных чека у proverkacheka по QR-строке 54-ФЗ.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -4194,62 +4399,7 @@ paths:
         '404':
           description: Чек не найден (`ERR_RECEIPT_NOT_FOUND`)
         '502':
-          description: ФНС недоступна (`ERR_FNS_UNAVAILABLE`)
-  /receipts/scan-jobs:
-    post:
-      summary: Распознать чек по фото (async job)
-      description: Загрузка изображения чека; QR распознаётся на сервере, затем запрос к ФНС. Файл не хранится.
-      security:
-        - sessionCookie: []
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [image]
-              properties:
-                image:
-                  type: string
-                  format: binary
-      responses:
-        '202':
-          description: Задача распознавания создана
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReceiptScanJob'
-        '400':
-          description: Некорректное изображение (`ERR_RECEIPT_IMAGE`)
-  /receipts/scan-jobs/{id}:
-    get:
-      summary: Статус async задачи распознавания чека
-      security:
-        - sessionCookie: []
-        - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Текущее состояние задачи; при `done` поле `result` — `ParsedReceipt`
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReceiptScanJob'
-        '404':
-          description: Задача не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-              examples:
-                not_found:
-                  $ref: '#/components/examples/ApiErrorNotFound'
+          description: Провайдер чеков недоступен (`ERR_RECEIPT_UNAVAILABLE`)
   /receipts/import:
     post:
       summary: Импортировать чек
@@ -4401,7 +4551,7 @@ paths:
             Ошибка валидации (тот же счёт, сумма и т.д.), `ERR_TRANSFER_TO_AMOUNT_REQUIRED`,
             `ERR_TRANSFER_TO_AMOUNT_MISMATCH`
         '403':
-          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_ACCOUNT`)
+          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_WALLET`)
   /transfers/{group_id}:
     put:
       summary: Обновить перевод
@@ -4433,7 +4583,7 @@ paths:
         '400':
           description: Ошибка валидации, `ERR_TRANSFER_TO_AMOUNT_REQUIRED`, `ERR_TRANSFER_TO_AMOUNT_MISMATCH`
         '403':
-          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_ACCOUNT`)
+          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_WALLET`)
         '404':
           description: Не найден
     delete:
@@ -4452,7 +4602,7 @@ paths:
         '204':
           description: Удалён
         '403':
-          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_ACCOUNT`)
+          description: Второй счёт перевода невидим (`ERR_TRANSFER_FOREIGN_WALLET`)
         '404':
           description: Не найден
   /import/headers:
@@ -4552,7 +4702,7 @@ paths:
                   description: Должно быть true
                 column_map:
                   type: string
-                account_map:
+                wallet_map:
                   type: string
                   description: JSON — сопоставление имён счетов из файла
                 category_map:
@@ -4601,7 +4751,7 @@ paths:
                   type: boolean
                 column_map:
                   type: string
-                account_map:
+                wallet_map:
                   type: string
                 category_map:
                   type: string
@@ -4661,7 +4811,7 @@ paths:
           schema:
             type: string
             format: date
-        - name: account_id
+        - name: wallet_id
           in: query
           schema:
             type: string
@@ -4674,7 +4824,7 @@ paths:
           description: |
             По умолчанию `buhgalter`. Нет параметра, пустая строка и пробелы — тоже. Сравнение после обрезки пробелов и нижнего регистра: `buhgalter` и `cubux` (`BUHGALTER` — полный дамп, `CUBUX` — Cubux).
             `buhgalter` — секционный CSV `#BUHGALTER,1` для полного переноса между инстансами (профиль с timezone, счета, справочники, операции, кредиты, долги, подписки и остальное). Фильтры даты, счёта и категории игнорируются.
-            `cubux` — только это значение; `from`/`to`/`account_id`/`category_id` сужают список операций.
+            `cubux` — только это значение; `from`/`to`/`wallet_id`/`category_id` сужают список операций.
             Любое другое значение после такого сравнения (например `foo`) — Cubux, ответ 200.
           schema:
             type: string
@@ -4716,8 +4866,8 @@ components:
       schema:
         type: string
         enum: [income, expense]
-    StatsAccountId:
-      name: account_id
+    StatsWalletId:
+      name: wallet_id
       in: query
       schema:
         type: string
@@ -4732,21 +4882,21 @@ components:
       schema:
         type: string
       description: Фильтр по точке чека (`stores`). UI статистики его не показывает; параметр остаётся.
-    StatsMerchantId:
-      name: merchant_id
+    StatsShopId:
+      name: shop_id
       in: query
       schema:
         type: string
-      description: Фильтр по каталогу магазинов (`merchants`). Сужает те же выборки, что и `store_id`.
+      description: Фильтр по каталогу магазинов (`shops`). Сужает те же выборки, что и `store_id`.
     CatalogScope:
       name: scope
       in: query
       schema:
         type: string
-        enum: [all, personal, household]
+        enum: [all, personal, family]
       description: |
         Фильтр каталога. Без параметра или `all` — личный и семейный.
-        `household` без группы — пустой список, не 4xx.
+        `family` без группы — пустой список, не 4xx.
     StatsKind:
       name: kind
       in: query
@@ -4886,6 +5036,18 @@ components:
         error:
           code: ALREADY_CONFIGURED
           message: Начальная настройка уже выполнена
+    ApiErrorBackupRunning:
+      summary: Ручной бэкап уже выполняется
+      value:
+        error:
+          code: CONFLICT
+          message: Бэкап уже создаётся
+    ApiErrorRestoreRunning:
+      summary: Восстановление БД уже выполняется
+      value:
+        error:
+          code: CONFLICT
+          message: Восстановление уже выполняется
   schemas:
     HealthResponse:
       type: object
@@ -4940,7 +5102,7 @@ components:
           additionalProperties:
             type: string
           description: Плоский каталог ключ → строка (как в android/ui i18n JSON)
-    UIMetaAccountRef:
+    UIMetaWalletRef:
       type: object
       required: [id, name, type, status]
       description: Краткая ссылка на счёт в `GET /ui/meta` (без баланса и настроек)
@@ -4951,7 +5113,7 @@ components:
           type: string
         type:
           type: string
-          enum: [cash, bank, credit_card]
+          enum: [cash, bank, credit_card, deposit]
         status:
           type: string
           enum: [active, archived, deleted]
@@ -4989,7 +5151,7 @@ components:
     UIMetaResponse:
       type: object
       required:
-        - accounts
+        - wallets
         - banks
         - expense_categories
         - income_categories
@@ -4998,10 +5160,10 @@ components:
         - closed_credits
       description: Ответ `GET /ui/meta`
       properties:
-        accounts:
+        wallets:
           type: array
           items:
-            $ref: '#/components/schemas/UIMetaAccountRef'
+            $ref: '#/components/schemas/UIMetaWalletRef'
         banks:
           type: array
           items:
@@ -5018,10 +5180,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Debtor'
-        merchants:
+        shops:
           type: array
           items:
-            $ref: '#/components/schemas/Merchant'
+            $ref: '#/components/schemas/Shop'
         tags:
           type: array
           items:
@@ -5080,7 +5242,7 @@ components:
               description: |
                 Опциональное имя поля запроса для привязки ошибки в форме (например `monthly_payment`,
                 `term_months`, `debit_time_local`, `credit_kind`, `property_price`, `body`).
-                Заполняется для ключей `ERR_CREDIT_*`, `ERR_INVALID_*`, `ERR_ACCOUNT_*` и аналогичных.
+                Заполняется для ключей `ERR_CREDIT_*`, `ERR_INVALID_*`, `ERR_WALLET_*` и аналогичных.
       example:
         error:
           code: VALIDATION_ERROR
@@ -5157,12 +5319,12 @@ components:
       properties:
         external_url:
           type: string
-    FeatureFlagsSnapshot:
+    FeaturesSnapshot:
       type: object
       description: |
         Снимок инстанс-флагов модулей (`key` → enabled).
         Ключи: registration, debts, credits, budget, subscriptions, recurring,
-        balance_maintenance, import_export, stats, notifications, merchants_tags,
+        balance_maintenance, import_export, stats, notifications, shops_tags,
         transaction_templates.
       additionalProperties:
         type: boolean
@@ -5185,7 +5347,7 @@ components:
           description: Ключ i18n для описания
         default_enabled:
           type: boolean
-    AdminFeatureFlagsUpdate:
+    AdminFeaturesUpdate:
       type: object
       description: Частичный или полный набор overrides (`key` → enabled). Неизвестный ключ — 400.
       additionalProperties:
@@ -5360,7 +5522,7 @@ components:
       properties:
         trigger_type:
           type: string
-          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, user_registration, password_reset, test]
+          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, savings_goal_near, savings_goal_reached, savings_deadline_soon, savings_deadline_passed, user_registration, password_reset, test]
         template:
           type: string
           description: Текст шаблона
@@ -5396,6 +5558,7 @@ components:
           trigger_planned,
           trigger_negative_balance,
           trigger_budget,
+          trigger_savings,
           trigger_user_registration,
           trigger_password_reset,
           debt_days_before,
@@ -5448,6 +5611,9 @@ components:
         trigger_budget:
           type: boolean
           description: Уведомления о превышении порога бюджета
+        trigger_savings:
+          type: boolean
+          description: Уведомления о цели и сроке накопления
         trigger_auto_topup_disabled:
           type: boolean
           description: Уведомление о отключении автопополнения счёта
@@ -5480,6 +5646,11 @@ components:
           type: integer
           minimum: 0
           maximum: 30
+        savings_deadline_days_before:
+          type: integer
+          minimum: 0
+          maximum: 30
+          description: За сколько дней до дедлайна накопления слать напоминание
         notification_time_local:
           type: string
           description: Локальное время пользователя для ежедневного запуска cron (HH:MM)
@@ -5500,7 +5671,7 @@ components:
       properties:
         trigger_type:
           type: string
-          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, user_registration, password_reset, test]
+          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, savings_goal_near, savings_goal_reached, savings_deadline_soon, savings_deadline_passed, user_registration, password_reset, test]
         template:
           type: string
           minLength: 1
@@ -5513,7 +5684,7 @@ components:
           description: Если опущено — сохранить предыдущую keyboard шаблона
     NotificationInterceptBankBinding:
       type: object
-      required: [package_name, bank_id, account_id]
+      required: [package_name, bank_id, wallet_id]
       properties:
         package_name:
           type: string
@@ -5521,12 +5692,12 @@ components:
         bank_id:
           type: string
           description: ID банка из каталога
-        account_id:
+        wallet_id:
           type: string
           description: Счёт пользователя для списаний из push этого банка
     NotificationInterceptCardBinding:
       type: object
-      required: [bank_id, last4, account_id]
+      required: [bank_id, last4, wallet_id]
       properties:
         bank_id:
           type: string
@@ -5534,7 +5705,7 @@ components:
           type: string
           pattern: '^[0-9]{4}$'
           description: Последние 4 цифры карты
-        account_id:
+        wallet_id:
           type: string
     NotificationInterceptBindings:
       type: object
@@ -5586,6 +5757,9 @@ components:
         trigger_budget:
           type: boolean
           description: Уведомления о превышении порога бюджета
+        trigger_savings:
+          type: boolean
+          description: Уведомления о цели и сроке накопления
         trigger_auto_topup_disabled:
           type: boolean
           description: Уведомление о отключении автопополнения счёта
@@ -5618,6 +5792,10 @@ components:
           type: integer
           minimum: 0
           maximum: 30
+        savings_deadline_days_before:
+          type: integer
+          minimum: 0
+          maximum: 30
         notification_time_local:
           type: string
           description: Локальное время пользователя для ежедневного запуска cron (HH:MM)
@@ -5645,7 +5823,7 @@ components:
       properties:
         trigger_type:
           type: string
-          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, user_registration, password_reset, test]
+          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, savings_goal_near, savings_goal_reached, savings_deadline_soon, savings_deadline_passed, user_registration, password_reset, test]
         template:
           type: string
           minLength: 1
@@ -5670,7 +5848,7 @@ components:
       properties:
         trigger_type:
           type: string
-          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, user_registration, password_reset, test]
+          enum: [debt_overdue, debt_due_soon, credit_payment, subscription_charge, planned_operation, balance_shortfall, budget_threshold, savings_goal_near, savings_goal_reached, savings_deadline_soon, savings_deadline_passed, user_registration, password_reset, test]
           description: Сброс шаблона удаляет и keyboard шаблона; global не трогает
     Category:
       type: object
@@ -5700,7 +5878,7 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
           description: Каталог принципала относительно вызывающего
     CategoryCreate:
       type: object
@@ -5717,8 +5895,8 @@ components:
           type: integer
         scope:
           type: string
-          enum: [personal, household]
-          description: Без поля — personal. `household` без группы — 409 `ERR_HOUSEHOLD_NOT_MEMBER`
+          enum: [personal, family]
+          description: Без поля — personal. `family` без группы — 409 `ERR_FAMILY_NOT_MEMBER`
     CategoryReorder:
       type: object
       required: [type, ids]
@@ -5781,8 +5959,8 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
-          description: Без поля — personal. `household` без группы — 409 `ERR_HOUSEHOLD_NOT_MEMBER`
+          enum: [personal, family]
+          description: Без поля — personal. `family` без группы — 409 `ERR_FAMILY_NOT_MEMBER`
     TransactionTemplate:
       type: object
       required: [id, name, type, sort_order, tags, created_at, updated_at]
@@ -5792,16 +5970,16 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         name:
           type: string
         type:
           type: string
           enum: [income, expense, transfer]
-        account_id:
+        wallet_id:
           type: string
           nullable: true
-        to_account_id:
+        to_wallet_id:
           type: string
           nullable: true
           description: Только для transfer
@@ -5818,7 +5996,7 @@ components:
         description:
           type: string
           nullable: true
-        merchant_id:
+        shop_id:
           type: string
           nullable: true
         icon:
@@ -5844,10 +6022,10 @@ components:
         type:
           type: string
           enum: [income, expense, transfer]
-        account_id:
+        wallet_id:
           type: string
           nullable: true
-        to_account_id:
+        to_wallet_id:
           type: string
           nullable: true
         category_id:
@@ -5863,7 +6041,7 @@ components:
         description:
           type: string
           nullable: true
-        merchant_id:
+        shop_id:
           type: string
           nullable: true
         icon:
@@ -5882,24 +6060,24 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         kind:
           type: string
-          enum: [category_account, text_category]
+          enum: [category_wallet, text_category]
         pattern:
           type: string
           nullable: true
           description: Подстрока для `text_category` (регистронезависимый match — на этапе apply)
         category_id:
           type: string
-          description: Условие для `category_account`; целевая категория для `text_category`
+          description: Условие для `category_wallet`; целевая категория для `text_category`
         subcategory_id:
           type: string
           nullable: true
-        default_account_id:
+        default_wallet_id:
           type: string
           nullable: true
-          description: Только для `category_account` — счёт по умолчанию в форме
+          description: Только для `category_wallet` — счёт по умолчанию в форме
         priority:
           type: integer
           description: Меньше — выше приоритет
@@ -5913,7 +6091,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [category_account, text_category]
+          enum: [category_wallet, text_category]
         pattern:
           type: string
           nullable: true
@@ -5923,13 +6101,13 @@ components:
         subcategory_id:
           type: string
           nullable: true
-        default_account_id:
+        default_wallet_id:
           type: string
           nullable: true
         scope:
           type: string
-          enum: [personal, household]
-          description: Без поля — personal. `household` без группы — 409 `ERR_HOUSEHOLD_NOT_MEMBER`
+          enum: [personal, family]
+          description: Без поля — personal. `family` без группы — 409 `ERR_FAMILY_NOT_MEMBER`
     CategoryRuleEvaluateRequest:
       type: object
       properties:
@@ -5950,13 +6128,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CategoryRuleTextMatch'
-        account_suggestion:
+        wallet_suggestion:
           type: object
           nullable: true
           properties:
             rule_id:
               type: string
-            account_id:
+            wallet_id:
               type: string
         ambiguous:
           type: boolean
@@ -5975,17 +6153,17 @@ components:
           nullable: true
         priority:
           type: integer
-    Merchant:
+    Shop:
       type: object
       description: |
-        Основное имя и алиасы. То же тело отдают `GET /merchants` и `GET /ui/meta`.
-        В журнале операций и в `merchant_name` видно только `name`.
+        Основное имя и алиасы. То же тело отдают `GET /shops` и `GET /ui/meta`.
+        В журнале операций и в `shop_name` видно только `name`.
       properties:
         id:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         name:
           type: string
         icon:
@@ -6016,8 +6194,8 @@ components:
             type: string
         scope:
           type: string
-          enum: [personal, household]
-          description: Без поля — personal. `household` без группы — 409 `ERR_HOUSEHOLD_NOT_MEMBER`
+          enum: [personal, family]
+          description: Без поля — personal. `family` без группы — 409 `ERR_FAMILY_NOT_MEMBER`
     MerchantMerge:
       type: object
       required: [source_ids]
@@ -6034,7 +6212,7 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         name:
           type: string
         created_at:
@@ -6050,14 +6228,14 @@ components:
       type: object
       description: |
         Операция (доход, расход или нога перевода).
-        Поля `account_name`, `account_status`, `transfer_account_name`, `transfer_account_status`,
+        Поля `wallet_name`, `wallet_status`, `transfer_wallet_name`, `transfer_wallet_status`,
         `transfer_is_out`, `category_*`, `amount_display` — обогащение в SELECT (не колонки БД).
       properties:
         id:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
           description: Принципал счёта ноги относительно вызывающего
         created_by:
           type: object
@@ -6068,18 +6246,18 @@ components:
               type: string
             display_name:
               type: string
-        account_id:
+        wallet_id:
           type: string
-        account_name:
+        wallet_name:
           type: string
           description: Имя счёта ноги
-        account_status:
+        wallet_status:
           type: string
           enum: [active, archived, deleted]
-          description: Статус счёта ноги (`accounts.status` по `account_id`)
+          description: Статус счёта ноги (`wallets.status` по `wallet_id`)
         currency:
           type: string
-          description: Валюта счёта ноги (`accounts.currency` по `account_id`); суммы операции — в этой валюте
+          description: Валюта счёта ноги (`wallets.currency` по `wallet_id`); суммы операции — в этой валюте
         type:
           type: string
           enum: [income, expense, transfer]
@@ -6104,13 +6282,13 @@ components:
           type: string
           nullable: true
           description: Описание / комментарий операции
-        merchant_id:
+        shop_id:
           type: string
           nullable: true
-        merchant_name:
+        shop_name:
           type: string
           nullable: true
-        merchant_icon:
+        shop_icon:
           type: string
           nullable: true
           description: Иконка магазина из справочника
@@ -6146,25 +6324,25 @@ components:
         transfer_group_id:
           type: string
           nullable: true
-        transfer_account_id:
+        transfer_wallet_id:
           type: string
           nullable: true
           description: ID второго счёта перевода; `null`, если счёт невидим вызывающему
-        transfer_account_masked:
+        transfer_wallet_masked:
           type: boolean
           description: Второй счёт перевода не входит в видимое множество
-        transfer_account_label:
+        transfer_wallet_label:
           type: string
           description: Подпись вместо имени чужого счёта, например «Личный счёт Иван»
-        transfer_account_name:
+        transfer_wallet_name:
           type: string
           nullable: true
           description: Имя второго счёта перевода
-        transfer_account_status:
+        transfer_wallet_status:
           type: string
           enum: [active, archived, deleted]
           nullable: true
-          description: Статус второго счёта перевода (`accounts.status` по `transfer_account_id`)
+          description: Статус второго счёта перевода (`wallets.status` по `transfer_wallet_id`)
         transfer_is_out:
           type: boolean
           description: |
@@ -6180,6 +6358,16 @@ components:
           type: string
           nullable: true
           description: Связь с импортированным чеком; для иконки в списке операций
+        interest_accrual:
+          type: boolean
+          description: Операция — начисление процентов по накоплению
+        interest_period_from:
+          type: string
+        interest_period_to:
+          type: string
+        interest_calculated_amount:
+          type: integer
+          description: Расчётная сумма шага в копейках; проведённая может отличаться
         transaction_date:
           type: string
           description: UTC, `YYYY-MM-DD HH:MM:SS`
@@ -6205,7 +6393,7 @@ components:
               type: integer
               description: |
                 Число операций в журнале с учётом фильтров. Перевод — одна операция
-                (без фильтра `account_id` в списке исходящая нога; на странице счёта — нога этого счёта).
+                (без фильтра `wallet_id` в списке исходящая нога; на странице счёта — нога этого счёта).
                 Комиссия перевода в счётчик не входит.
         currency:
           type: string
@@ -6256,9 +6444,9 @@ components:
           description: Тело операции для `upsert`; отсутствует при `deleted`
     TransactionCreate:
       type: object
-      required: [account_id, type, amount, transaction_date]
+      required: [wallet_id, type, amount, transaction_date]
       properties:
-        account_id:
+        wallet_id:
           type: string
         type:
           type: string
@@ -6283,10 +6471,10 @@ components:
           type: string
           nullable: true
           description: Inline-создание подкатегории
-        merchant_id:
+        shop_id:
           type: string
           nullable: true
-        merchant_name:
+        shop_name:
           type: string
           nullable: true
           description: Inline get-or-create магазина
@@ -6326,7 +6514,7 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         name:
           type: string
         created_at:
@@ -6369,7 +6557,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ReceiptItem'
-        fns_check_url:
+        check_url:
           type: string
         already_imported:
           type: boolean
@@ -6379,9 +6567,9 @@ components:
           description: true, если к чеку уже привязана хотя бы одна операция
     ReceiptImportRequest:
       type: object
-      required: [account_id, fiscal_drive_number, fiscal_document_number, fiscal_sign, receipt, items]
+      required: [wallet_id, fiscal_drive_number, fiscal_document_number, fiscal_sign, receipt, items]
       properties:
-        account_id:
+        wallet_id:
           type: string
         fiscal_drive_number:
           type: string
@@ -6496,7 +6684,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ReceiptDetailItem'
-        fns_check_url:
+        check_url:
           type: string
         highlight_item_index:
           type: integer
@@ -6520,9 +6708,9 @@ components:
       properties:
         group_id:
           type: string
-        from_account_id:
+        from_wallet_id:
           type: string
-        to_account_id:
+        to_wallet_id:
           type: string
         amount:
           type: integer
@@ -6562,11 +6750,11 @@ components:
             $ref: '#/components/schemas/Transaction'
     TransferCreate:
       type: object
-      required: [from_account_id, to_account_id, amount, transaction_date]
+      required: [from_wallet_id, to_wallet_id, amount, transaction_date]
       properties:
-        from_account_id:
+        from_wallet_id:
           type: string
-        to_account_id:
+        to_wallet_id:
           type: string
         amount:
           type: string
@@ -6590,7 +6778,7 @@ components:
           nullable: true
         transaction_date:
           type: string
-    Account:
+    Wallet:
       type: object
       properties:
         id:
@@ -6599,7 +6787,7 @@ components:
           type: string
         type:
           type: string
-          enum: [cash, bank, credit_card]
+          enum: [cash, bank, credit_card, deposit]
         bank_id:
           type: string
           nullable: true
@@ -6617,7 +6805,7 @@ components:
           description: Начальный остаток, копейки; фиксированная сумма при создании/редактировании счёта (не текущий баланс)
         balance:
           type: integer
-          description: Текущий баланс, копейки (`accounts.current_balance`)
+          description: Текущий баланс, копейки (`wallets.current_balance`)
         balance_display:
           type: string
           description: Текущий баланс для отображения; в форме редактирования счёта не подставлять вместо `initial_balance`
@@ -6628,7 +6816,7 @@ components:
         credit_limit_display:
           type: string
           nullable: true
-        payment_account_id:
+        payment_wallet_id:
           type: string
           nullable: true
           description: Счёт по умолчанию для переводов на карту
@@ -6649,7 +6837,7 @@ components:
         auto_topup_target_display:
           type: string
           nullable: true
-        auto_topup_source_account_id:
+        auto_topup_source_wallet_id:
           type: string
           nullable: true
           description: Счёт списания (bank)
@@ -6665,7 +6853,7 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
           description: Личный счёт вызывающего или счёт семьи
         original_owner:
           type: object
@@ -6676,7 +6864,66 @@ components:
               type: string
             display_name:
               type: string
-    AccountCreate:
+        deposit:
+          $ref: '#/components/schemas/DepositProfile'
+          nullable: true
+          description: Профиль накопления при `type=deposit`
+    DepositProfile:
+      type: object
+      properties:
+        opened_on:
+          type: string
+          format: date
+        target_amount:
+          type: integer
+          nullable: true
+          description: Цель, копейки
+        target_date:
+          type: string
+          format: date
+          nullable: true
+        interest_rate:
+          type: number
+          nullable: true
+          description: Годовая ставка, `12` = 12%
+        interest_period:
+          type: string
+          enum: [day, work_day, week, month, year]
+          nullable: true
+        interest_anchor:
+          type: string
+          enum: [opened_on, calendar]
+          nullable: true
+        interest_time_local:
+          type: string
+          nullable: true
+        alert_at_percent:
+          type: integer
+          nullable: true
+        progress_percent:
+          type: number
+          nullable: true
+        remaining:
+          type: integer
+          nullable: true
+        remaining_display:
+          type: string
+          nullable: true
+        interest_received:
+          type: integer
+          description: Сумма полученных процентов, копейки. Удалённые начисления не входят
+        accrued_ranges:
+          type: array
+          items:
+            type: object
+            properties:
+              from:
+                type: string
+                format: date
+              to:
+                type: string
+                format: date
+    WalletCreate:
       type: object
       required: [name, type]
       properties:
@@ -6684,14 +6931,14 @@ components:
           type: string
         type:
           type: string
-          enum: [cash, bank, credit_card]
+          enum: [cash, bank, credit_card, deposit]
         bank_id:
           type: string
-          description: Обязателен для `bank` и `credit_card`
+          description: Обязателен для `bank` и `credit_card`; для `deposit` необязателен, пустое значение — наличные
         credit_limit:
           type: string
           description: Лимит карты, рубли (`"65000.00"`); обязателен для `credit_card`
-        payment_account_id:
+        payment_wallet_id:
           type: string
           nullable: true
           description: Счёт `cash`/`bank` для переводов на карту; той же валюты, что карта, иначе `ERR_CURRENCY_MISMATCH`
@@ -6704,23 +6951,45 @@ components:
         shared:
           type: boolean
           description: |
-            Создать счёт у принципала семьи. Без группы — 409 `ERR_HOUSEHOLD_NOT_MEMBER`.
+            Создать счёт у принципала семьи. Без группы — 409 `ERR_FAMILY_NOT_MEMBER`.
             Семейный счёт не бывает основным.
-    AccountUpdate:
+        opened_on:
+          type: string
+          format: date
+          description: Обязателен для `deposit`; не в будущем
+        target_amount:
+          type: string
+          description: Цель накопления, рубли
+        target_date:
+          type: string
+          format: date
+        interest_rate:
+          type: number
+        interest_period:
+          type: string
+          enum: [day, work_day, week, month, year]
+        interest_anchor:
+          type: string
+          enum: [opened_on, calendar]
+        interest_time_local:
+          type: string
+        alert_at_percent:
+          type: integer
+    WalletUpdate:
       type: object
       properties:
         name:
           type: string
         bank_id:
           type: string
-          description: Для `bank` и `credit_card`
+          description: Для `bank`, `credit_card` и `deposit`; у `deposit` пустое значение — наличные
         credit_limit:
           type: string
           deprecated: true
           description: |
-            Устарело. Смена лимита через `PUT /accounts/{id}` запрещена (`ERR_ACCOUNT_CREDIT_LIMIT_IMMUTABLE`).
-            Используйте `PUT /accounts/{id}/credit-limit`. То же значение, что уже на счёте, допускается.
-        payment_account_id:
+            Устарело. Смена лимита через `PUT /wallets/{id}` запрещена (`ERR_WALLET_CREDIT_LIMIT_IMMUTABLE`).
+            Используйте `PUT /wallets/{id}/credit-limit`. То же значение, что уже на счёте, допускается.
+        payment_wallet_id:
           type: string
           nullable: true
           description: Той же валюты, что карта (с учётом новой `currency`), иначе `ERR_CURRENCY_MISMATCH`
@@ -6731,7 +7000,7 @@ components:
           description: Рубли; только bank
         auto_topup_target:
           type: string
-        auto_topup_source_account_id:
+        auto_topup_source_wallet_id:
           type: string
           description: Источник автопополнения той же валюты, что счёт-получатель, иначе `ERR_CURRENCY_MISMATCH`
         initial_balance:
@@ -6741,15 +7010,42 @@ components:
           type: string
           description: |
             Код из `GET /currencies`. Без поля валюта не меняется. Смена — только у неиспользуемого
-            счёта, иначе `ERR_ACCOUNT_CURRENCY_LOCKED`
-    AccountCreditLimitChange:
+            счёта, иначе `ERR_WALLET_CURRENCY_LOCKED`
+        opened_on:
+          type: string
+          format: date
+          description: Дата открытия накопления и начало действия ставки
+        target_amount:
+          type: string
+        target_date:
+          type: string
+          format: date
+        interest_rate:
+          type: number
+        interest_period:
+          type: string
+          enum: [day, work_day, week, month, year]
+        interest_anchor:
+          type: string
+          enum: [opened_on, calendar]
+        interest_time_local:
+          type: string
+        alert_at_percent:
+          type: integer
+        rate_effective_from:
+          type: string
+          format: date
+          description: Необязательно. Если не передано при смене ставки, новая строка истории начинается с сегодня
+        clear_target:
+          type: boolean
+    WalletCreditLimitChange:
       type: object
       required: [credit_limit]
       properties:
         credit_limit:
           type: string
           description: Новый лимит карты, рубли (`"100000.00"`)
-    AccountBalanceSummary:
+    WalletBalanceSummary:
       type: object
       properties:
         id:
@@ -6758,11 +7054,11 @@ components:
           type: string
         type:
           type: string
-          enum: [cash, bank, credit_card]
-          description: Для иконки на главной (`AccountIcon`)
+          enum: [cash, bank, credit_card, deposit]
+          description: Для иконки на главной (`WalletIcon`)
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
           description: Личный или семейный счёт (для бейджа и группировки на главной)
         bank_icon:
           type: string
@@ -6781,7 +7077,7 @@ components:
             (прогоны с `next_run_at` в текущем месяце по TZ пользователя; у периодических
             доход увеличивает прогноз, расход — уменьшает),
             а также неоплаченных `scheduled`-платежей активных кредитов
-            (`payment_date` в текущем месяце, счёт `debit_account_id`).
+            (`payment_date` в текущем месяце, счёт `debit_wallet_id`).
         forecast_display:
           type: string
         has_future_this_month:
@@ -6824,12 +7120,15 @@ components:
         auto_topup_target_display:
           type: string
           nullable: true
-        auto_topup_source_account_id:
+        auto_topup_source_wallet_id:
           type: string
           nullable: true
         currency:
           type: string
           description: Валюта счёта (ISO-код из allowlist)
+        deposit:
+          $ref: '#/components/schemas/DepositProfile'
+          nullable: true
     CreditCardsSummary:
       type: object
       properties:
@@ -6869,13 +7168,13 @@ components:
           properties:
             currency:
               type: string
-    AccountsSummary:
+    WalletsSummary:
       type: object
       properties:
-        accounts:
+        wallets:
           type: array
           items:
-            $ref: '#/components/schemas/AccountBalanceSummary'
+            $ref: '#/components/schemas/WalletBalanceSummary'
         total_balance:
           type: integer
           description: Итог только по активным не-кредитным счетам валюты профиля
@@ -6893,6 +7192,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CreditCardsByCurrency'
+        deposits_summary:
+          $ref: '#/components/schemas/DepositsSummary'
+          nullable: true
+        deposits_by_currency:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepositsByCurrency'
+    DepositsSummary:
+      type: object
+      properties:
+        total_balance:
+          type: integer
+        total_forecast:
+          type: integer
+        count:
+          type: integer
+        total_balance_display:
+          type: string
+        total_forecast_display:
+          type: string
+    DepositsByCurrency:
+      allOf:
+        - $ref: '#/components/schemas/DepositsSummary'
+        - type: object
+          required: [currency]
+          properties:
+            currency:
+              type: string
     Dashboard:
       type: object
       properties:
@@ -6915,10 +7242,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CreditCardsByCurrency'
-        accounts:
+        deposits_summary:
+          $ref: '#/components/schemas/DepositsSummary'
+          nullable: true
+        deposits_by_currency:
           type: array
           items:
-            $ref: '#/components/schemas/AccountBalanceSummary'
+            $ref: '#/components/schemas/DepositsByCurrency'
+        wallets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WalletBalanceSummary'
         recent_transactions:
           type: array
           items:
@@ -6969,10 +7303,10 @@ components:
       properties:
         store_id:
           type: string
-          description: Id магазина из каталога (`merchants.id`)
+          description: Id магазина из каталога (`shops.id`)
         store_name:
           type: string
-          description: Основное имя магазина (`merchants.name`)
+          description: Основное имя магазина (`shops.name`)
         total:
           type: integer
         percentage:
@@ -7057,6 +7391,10 @@ components:
           type: integer
         cash_bank_display:
           type: string
+        deposits:
+          type: integer
+        deposits_display:
+          type: string
         owed_to_me:
           type: integer
         owed_to_me_display:
@@ -7097,7 +7435,7 @@ components:
           properties:
             scope:
               type: string
-              description: default, account, debtor, credit, debts
+              description: default, wallet, debtor, credit, debts
             scope_id:
               type: string
             lent_total:
@@ -7156,7 +7494,7 @@ components:
           type: string
         scope:
           type: string
-          enum: [personal, household]
+          enum: [personal, family]
         name:
           type: string
         created_at:
@@ -7216,14 +7554,14 @@ components:
           nullable: true
         is_overdue:
           type: boolean
-        account_id:
+        wallet_id:
           type: string
           nullable: true
           description: Счёт начальной (`open`) операции; null при «без баланса»
         currency:
           type: string
           description: Валюта долга — валюта счёта открытия, без счёта — валюта профиля
-        account_name:
+        wallet_name:
           type: string
           nullable: true
           description: Имя счёта начальной операции
@@ -7247,7 +7585,7 @@ components:
           description: |
             true — создать обратную операцию на счёте; false — закрыть/уменьшить долг без операции.
             Не зависит от `affects_balance` долга при создании.
-        account_id:
+        wallet_id:
           type: string
           description: Счёт для обратной операции; обязателен при `affects_balance=true`
     Credit:
@@ -7306,9 +7644,9 @@ components:
           type: integer
         remaining_amount:
           type: integer
-        debit_account_id:
+        debit_wallet_id:
           type: string
-        debit_account_name:
+        debit_wallet_name:
           type: string
         debit_time_local:
           type: string
@@ -7372,7 +7710,7 @@ components:
         payment_date:
           type: string
           description: UTC, YYYY-MM-DD HH:MM:SS; обязателен без `transaction_id`
-        account_id:
+        wallet_id:
           type: string
           description: Счёт для данной оплаты; если не указан — основной счёт кредита или счёт операции
         transaction_id:
@@ -7409,7 +7747,7 @@ components:
           description: Дата завершения; обязательна при remaining_amount > 0
     CreateCreditRequest:
       type: object
-      required: [principal_amount, issue_date, term_months, debit_account_id]
+      required: [principal_amount, issue_date, term_months, debit_wallet_id]
       properties:
         name:
           type: string
@@ -7436,10 +7774,10 @@ components:
         down_payment_affects_balance:
           type: boolean
           description: Если true, при создании создаётся расход на сумму взноса
-        down_payment_account_id:
+        down_payment_wallet_id:
           type: string
           nullable: true
-          description: Счёт для списания первоначального взноса; используется только если down_payment_affects_balance=true. Если не указан, используется debit_account_id. Должен быть в валюте debit_account_id, иначе `ERR_CURRENCY_MISMATCH`
+          description: Счёт для списания первоначального взноса; используется только если down_payment_affects_balance=true. Если не указан, используется debit_wallet_id. Должен быть в валюте debit_wallet_id, иначе `ERR_CURRENCY_MISMATCH`
         issue_date:
           type: string
         term_months:
@@ -7463,7 +7801,7 @@ components:
             Опциональный ежемесячный платёж (копейки). Для consumer — override расчётного с проверкой
             min/max; для mortgage — сумма из договора банка без отклонения «слишком высокий».
             Без override — точное совпадение с расчётом или целые рубли, совпадающие с усечённым расчётом.
-        debit_account_id:
+        debit_wallet_id:
           type: string
         debit_time_local:
           type: string
@@ -7480,13 +7818,13 @@ components:
           minimum: 0
           description: >
             Число последних ретроактивных платежей (дата &lt; сегодня), для которых при создании
-            списать расход со счёта `debit_account_id`. Только при `added_retroactively=true`.
+            списать расход со счёта `debit_wallet_id`. Только при `added_retroactively=true`.
             Не больше числа прошлых платежей в графике.
         principal_affects_balance:
           type: boolean
           description: >
             Только для consumer с interest_rate &gt; 0. Если true — доход на сумму кредита
-            на `debit_account_id` в дату выдачи. Недоступно, если в графике есть платёж
+            на `debit_wallet_id` в дату выдачи. Недоступно, если в графике есть платёж
             с датой раньше начала текущих суток (TZ пользователя).
         first_payment_today:
           type: boolean
@@ -7522,7 +7860,7 @@ components:
           oneOf:
             - type: string
             - type: integer
-        debit_account_id:
+        debit_wallet_id:
           type: string
           nullable: true
           description: Новый счёт списания должен быть в валюте текущего, иначе `ERR_CURRENCY_MISMATCH`
@@ -7560,10 +7898,10 @@ components:
         subcategory_name:
           type: string
           nullable: true
-        account_id:
+        wallet_id:
           type: string
           nullable: true
-        account_name:
+        wallet_name:
           type: string
           nullable: true
         amount:
@@ -7669,7 +8007,7 @@ components:
           type: string
         subcategory_id:
           type: string
-        account_id:
+        wallet_id:
           type: string
         amount:
           type: string
@@ -7689,13 +8027,13 @@ components:
           type: string
           description: |
             Create: необязательно; код из `GET /currencies` (иначе `ERR_CURRENCY`). Без поля — валюта
-            `account_id`, без счёта — валюта профиля. Валюта, отличная от валюты `account_id`, —
+            `wallet_id`, без счёта — валюта профиля. Валюта, отличная от валюты `wallet_id`, —
             `ERR_CURRENCY_MISMATCH`. Update: без поля — без изменений; другая валюта —
             `ERR_BUDGET_CURRENCY_IMMUTABLE`. Копии в следующий месяц сохраняют валюту источника
 
     Subscription:
       type: object
-      required: [id, name, amount, amount_display, account_id, period, start_date, time_local, next_run_at, upcoming_run_ats, active, created_at, updated_at]
+      required: [id, name, amount, amount_display, wallet_id, period, start_date, time_local, next_run_at, upcoming_run_ats, active, created_at, updated_at]
       properties:
         id: { type: string }
         name: { type: string }
@@ -7704,8 +8042,8 @@ components:
         website_url: { type: string, nullable: true }
         amount: { type: integer }
         amount_display: { type: string }
-        account_id: { type: string }
-        account_name: { type: string }
+        wallet_id: { type: string }
+        wallet_name: { type: string }
         subcategory_id: { type: string, nullable: true }
         subcategory_name: { type: string, nullable: true }
         subcategory_icon: { type: string, nullable: true }
@@ -7731,7 +8069,7 @@ components:
         updated_at: { type: string }
     SubscriptionUpsertRequest:
       type: object
-      required: [name, amount, account_id, period, start_date]
+      required: [name, amount, wallet_id, period, start_date]
       properties:
         name: { type: string }
         amount:
@@ -7740,7 +8078,7 @@ components:
         description: { type: string, nullable: true }
         icon: { type: string, nullable: true }
         website_url: { type: string, nullable: true }
-        account_id: { type: string }
+        wallet_id: { type: string }
         period:
           type: string
           enum: [week, two_weeks, month, quarter, half_year, year]
@@ -7814,8 +8152,8 @@ components:
       type: object
       properties:
         id: { type: string }
-        account_id: { type: string }
-        account_name: { type: string }
+        wallet_id: { type: string }
+        wallet_name: { type: string }
         amount: { type: integer }
         amount_display: { type: string }
         description: { type: string, nullable: true }
@@ -7856,9 +8194,9 @@ components:
         description:
           type: string
           nullable: true
-        account_id:
+        wallet_id:
           type: string
-        account_name:
+        wallet_name:
           type: string
         category_id:
           type: string
@@ -7911,7 +8249,7 @@ components:
           format: date-time
     RecurringOperationUpsertRequest:
       type: object
-      required: [type, amount, account_id, category_id, period, start_date]
+      required: [type, amount, wallet_id, category_id, period, start_date]
       properties:
         type:
           type: string
@@ -7923,7 +8261,7 @@ components:
         description:
           type: string
           nullable: true
-        account_id:
+        wallet_id:
           type: string
         category_id:
           type: string
@@ -8083,17 +8421,19 @@ components:
                 type: integer
               action:
                 type: string
-              account:
+              wallet:
+                type: string
+              to_wallet:
                 type: string
               amount:
                 type: integer
               date:
                 type: string
-        accounts_to_create:
+        wallets_to_create:
           type: array
           items:
             type: string
-        account_mappings:
+        wallet_mappings:
           type: array
           items:
             type: object
@@ -8103,23 +8443,23 @@ components:
               mode:
                 type: string
                 enum: [create, existing]
-              account_id:
+              wallet_id:
                 type: string
-              account_name:
+              wallet_name:
                 type: string
-              account_type:
+              wallet_type:
                 type: string
-                enum: [cash, bank, credit_card]
+                enum: [cash, bank, credit_card, deposit]
                 description: Предлагаемый тип при mode=create
               bank_id:
                 type: string
-                description: ID банка при account_type=bank или credit_card
+                description: ID банка при wallet_type=bank или credit_card
               credit_limit:
                 type: string
-                description: Лимит карты, рубли; обязателен при account_type=credit_card и mode=create
+                description: Лимит карты, рубли; обязателен при wallet_type=credit_card и mode=create
               initial_balance:
                 type: string
-                description: Начальный остаток при mode=create (из секции accounts нативного CSV)
+                description: Начальный остаток при mode=create (из секции wallets нативного CSV)
         categories_to_create:
           type: array
           items:
@@ -8160,6 +8500,55 @@ components:
                 type: string
               subcategory_name:
                 type: string
+    RestoreJob:
+      type: object
+      required: [id, status, source, created_at]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, done, failed]
+        source:
+          type: string
+          enum: [admin, setup]
+        filename:
+          type: string
+        configured:
+          type: boolean
+        error_message:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+        started_at:
+          type: string
+          nullable: true
+        finished_at:
+          type: string
+          nullable: true
+    BackupJob:
+      type: object
+      required: [id, status, created_at]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, done, failed]
+        filename:
+          type: string
+        error_message:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+        started_at:
+          type: string
+          nullable: true
+        finished_at:
+          type: string
+          nullable: true
     ImportJob:
       type: object
       required: [id, filename, status, created_at]
@@ -8176,28 +8565,6 @@ components:
           nullable: true
         report:
           $ref: '#/components/schemas/ImportReport'
-        created_at:
-          type: string
-        started_at:
-          type: string
-          nullable: true
-        finished_at:
-          type: string
-          nullable: true
-    ReceiptScanJob:
-      type: object
-      required: [id, status, created_at]
-      properties:
-        id:
-          type: string
-        status:
-          type: string
-          enum: [queued, running, done, failed]
-        error_message:
-          type: string
-          nullable: true
-        result:
-          $ref: '#/components/schemas/ParsedReceipt'
         created_at:
           type: string
         started_at:
@@ -8253,7 +8620,7 @@ components:
             never_expires:
               type: boolean
               description: "true, если токен бессрочный"
-    Household:
+    Family:
       type: object
       required: [id, name, kind, created_at]
       properties:
@@ -8266,7 +8633,7 @@ components:
           enum: [family, team]
         created_at:
           type: string
-    HouseholdMember:
+    FamilyMember:
       type: object
       required: [user_id, display_name, login, role, joined_at]
       properties:
@@ -8281,13 +8648,13 @@ components:
           enum: [owner, member]
         joined_at:
           type: string
-    HouseholdMe:
+    FamilyMe:
       type: object
-      required: [household]
+      required: [family]
       properties:
-        household:
+        family:
           allOf:
-            - $ref: '#/components/schemas/Household'
+            - $ref: '#/components/schemas/Family'
           nullable: true
         role:
           type: string
@@ -8295,8 +8662,8 @@ components:
         members:
           type: array
           items:
-            $ref: '#/components/schemas/HouseholdMember'
-    HouseholdInvite:
+            $ref: '#/components/schemas/FamilyMember'
+    FamilyInvite:
       type: object
       required: [id, code, expires_at]
       properties:
@@ -8311,11 +8678,11 @@ components:
           type: string
         expires_at:
           type: string
-    HouseholdInvitePreview:
+    FamilyInvitePreview:
       type: object
-      required: [household_name, owner_display_name, expires_at]
+      required: [family_name, owner_display_name, expires_at]
       properties:
-        household_name:
+        family_name:
           type: string
         owner_display_name:
           type: string

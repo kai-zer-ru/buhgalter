@@ -7,11 +7,11 @@ describe('exportCSVUrl', () => {
 			exportCSVUrl({
 				from: '2025-01-01',
 				to: '2026-09-18',
-				account_id: 'acc-1',
+				wallet_id: 'acc-1',
 				category_id: 'cat-1',
 				format: 'buhgalter'
 			})
-		).toBe('/api/v1/export?format=buhgalter');
+		).toBe('/api/v2/export?format=buhgalter');
 	});
 
 	it('treats a missing format as buhgalter and drops filters', () => {
@@ -19,10 +19,10 @@ describe('exportCSVUrl', () => {
 			exportCSVUrl({
 				from: '2025-01-01',
 				to: '2025-12-31',
-				account_id: 'acc-1',
+				wallet_id: 'acc-1',
 				category_id: 'cat-1'
 			})
-		).toBe('/api/v1/export?format=buhgalter');
+		).toBe('/api/v2/export?format=buhgalter');
 	});
 
 	it('keeps Cubux range filters', () => {
@@ -32,6 +32,6 @@ describe('exportCSVUrl', () => {
 				to: '2025-12-31',
 				format: 'cubux'
 			})
-		).toBe('/api/v1/export?from=2025-01-01&to=2025-12-31&format=cubux');
+		).toBe('/api/v2/export?from=2025-01-01&to=2025-12-31&format=cubux');
 	});
 });

@@ -15,7 +15,7 @@ function expectTruncatedList(list: string, tags: string) {
 	expect(tags).toContain('flex-wrap');
 }
 
-describe('transaction merchant name stays inside the row', () => {
+describe('transaction shop name stays inside the row', () => {
 	it('clips the description column on web and Android and keeps tags wrapping', () => {
 		expectTruncatedList(
 			readFileSync(join(dir, 'TransactionList.svelte'), 'utf8'),

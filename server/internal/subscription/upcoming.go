@@ -11,7 +11,7 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/schedule"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 const UpcomingCount = 3
@@ -24,7 +24,6 @@ func init() {
 	db.RegisterOpenHook(BackfillUpcomingRunAts)
 }
 
-// SeedUpcoming returns UpcomingCount successive run-at times from schedule rules.
 func SeedUpcoming(in schedule.Input, tz string, ref time.Time) ([]string, error) {
 	out := make([]string, 0, UpcomingCount)
 	cur := ref
@@ -34,7 +33,7 @@ func SeedUpcoming(in schedule.Input, tz string, ref time.Time) ([]string, error)
 			return nil, err
 		}
 		out = append(out, next)
-		t, err := timeutil.ParseUTC(next)
+		t, err := time_util.ParseUTC(next)
 		if err != nil {
 			return nil, err
 		}
@@ -43,14 +42,13 @@ func SeedUpcoming(in schedule.Input, tz string, ref time.Time) ([]string, error)
 	return out, nil
 }
 
-// ValidateUpcoming checks exactly UpcomingCount strictly ascending UTC datetimes.
 func ValidateUpcoming(dates []string) error {
 	if len(dates) != UpcomingCount {
 		return ErrInvalidUpcoming
 	}
 	var prev time.Time
 	for i, raw := range dates {
-		t, err := timeutil.ParseUTC(strings.TrimSpace(raw))
+		t, err := time_util.ParseUTC(strings.TrimSpace(raw))
 		if err != nil {
 			return ErrInvalidUpcoming
 		}
@@ -62,7 +60,7 @@ func ValidateUpcoming(dates []string) error {
 	return nil
 }
 
-// NormalizeUpcoming applies time_local in tz to each date (calendar day preserved).
+// Calendar day is preserved.
 func NormalizeUpcoming(dates []string, timeLocal, tz string) ([]string, error) {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -74,13 +72,13 @@ func NormalizeUpcoming(dates []string, timeLocal, tz string) ([]string, error) {
 	}
 	out := make([]string, len(dates))
 	for i, raw := range dates {
-		t, err := timeutil.ParseUTC(strings.TrimSpace(raw))
+		t, err := time_util.ParseUTC(strings.TrimSpace(raw))
 		if err != nil {
 			return nil, ErrInvalidUpcoming
 		}
 		local := t.In(loc)
 		normalized := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, loc)
-		out[i] = timeutil.FormatUTC(normalized.UTC())
+		out[i] = time_util.FormatUTC(normalized.UTC())
 	}
 	return out, nil
 }
@@ -103,23 +101,22 @@ func AdvanceUpcoming(current []string, in schedule.Input, tz string) ([]string, 
 	return out, nil
 }
 
-// coversNextRun reports whether txDate should consume upcoming[0] (nearest charge).
 // Window: after last_run_at (or one period before next), and before upcoming[1].
 func coversNextRun(txDate time.Time, upcoming []string, lastRunAt *string, period string) bool {
 	if err := ValidateUpcoming(upcoming); err != nil {
 		return false
 	}
-	next, err := timeutil.ParseUTC(upcoming[0])
+	next, err := time_util.ParseUTC(upcoming[0])
 	if err != nil {
 		return false
 	}
-	second, err := timeutil.ParseUTC(upcoming[1])
+	second, err := time_util.ParseUTC(upcoming[1])
 	if err != nil {
 		return false
 	}
 	var earliest time.Time
 	if lastRunAt != nil && strings.TrimSpace(*lastRunAt) != "" {
-		last, err := timeutil.ParseUTC(*lastRunAt)
+		last, err := time_util.ParseUTC(*lastRunAt)
 		if err != nil {
 			return false
 		}
@@ -155,17 +152,17 @@ func periodLookback(period string) time.Duration {
 }
 
 func appendNextUpcoming(prev, last string, in schedule.Input, tz string) (string, error) {
-	prevT, err := timeutil.ParseUTC(prev)
+	prevT, err := time_util.ParseUTC(prev)
 	if err != nil {
 		return "", ErrInvalidUpcoming
 	}
-	lastT, err := timeutil.ParseUTC(last)
+	lastT, err := time_util.ParseUTC(last)
 	if err != nil {
 		return "", ErrInvalidUpcoming
 	}
 	delta := lastT.Sub(prevT)
 	if delta > 0 {
-		return timeutil.FormatUTC(lastT.Add(delta)), nil
+		return time_util.FormatUTC(lastT.Add(delta)), nil
 	}
 	return schedule.NextRunAt(in, tz, lastT.Add(time.Second))
 }
@@ -234,7 +231,7 @@ func BackfillUpcomingRunAts(ctx context.Context, database *sql.DB) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	now := timeutil.FormatUTC(timeutil.NowUTC())
+	now := time_util.FormatUTC(time_util.NowUTC())
 	for _, row := range rows {
 		tz, err := userTimezone(ctx, database, row.UserID)
 		if err != nil {
@@ -246,7 +243,7 @@ func BackfillUpcomingRunAts(ctx context.Context, database *sql.DB) error {
 		}
 		dates, err := seedFromStoredNext(sched, tz, row.NextRunAt)
 		if err != nil {
-			dates, err = SeedUpcoming(sched, tz, timeutil.NowUTC())
+			dates, err = SeedUpcoming(sched, tz, time_util.NowUTC())
 			if err != nil {
 				continue
 			}
@@ -263,11 +260,11 @@ func BackfillUpcomingRunAts(ctx context.Context, database *sql.DB) error {
 }
 
 func seedFromStoredNext(in schedule.Input, tz, nextRunAt string) ([]string, error) {
-	first, err := timeutil.ParseUTC(nextRunAt)
+	first, err := time_util.ParseUTC(nextRunAt)
 	if err != nil {
 		return nil, err
 	}
-	out := []string{timeutil.FormatUTC(first)}
+	out := []string{time_util.FormatUTC(first)}
 	cur := first.Add(time.Second)
 	for i := 1; i < UpcomingCount; i++ {
 		next, err := schedule.NextRunAt(in, tz, cur)
@@ -275,7 +272,7 @@ func seedFromStoredNext(in schedule.Input, tz, nextRunAt string) ([]string, erro
 			return nil, err
 		}
 		out = append(out, next)
-		t, err := timeutil.ParseUTC(next)
+		t, err := time_util.ParseUTC(next)
 		if err != nil {
 			return nil, err
 		}
@@ -284,7 +281,6 @@ func seedFromStoredNext(in schedule.Input, tz, nextRunAt string) ([]string, erro
 	return out, ValidateUpcoming(out)
 }
 
-// ComputeUpcomingPreview seeds upcoming dates from schedule fields without persisting.
 func ComputeUpcomingPreview(in Input, tz string, ref time.Time) ([]string, error) {
 	if err := schedule.ValidatePeriodFields(schedule.Input{
 		Period: in.Period, Weekday: in.Weekday, DayOfMonth: in.DayOfMonth,

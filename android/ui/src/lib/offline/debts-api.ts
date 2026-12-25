@@ -68,7 +68,7 @@ function localDebt(id: string, payload: DebtPayload): Debt {
 		settled_at: null,
 		is_overdue: false,
 		created_at: ts,
-		account_id: payload.account_id ?? null
+		wallet_id: payload.wallet_id ?? null
 	};
 }
 
@@ -144,7 +144,7 @@ export async function settleDebt(
 		amount?: string;
 		settled_at: string;
 		affects_balance: boolean;
-		account_id?: string;
+		wallet_id?: string;
 	}
 ): Promise<Debt> {
 	const payload: DebtSettlePayload = { action: 'settle', ...body };
@@ -191,8 +191,8 @@ export async function settleDebt(
 
 	enqueueDebtSettle(id, payload);
 	const cached =
-		readRefCache<Debt[]>('/api/v1/debts?settled=false')?.find((d) => d.id === id) ??
-		readRefCache<Debt[]>('/api/v1/debts?settled=true')?.find((d) => d.id === id);
+		readRefCache<Debt[]>('/api/v2/debts?settled=false')?.find((d) => d.id === id) ??
+		readRefCache<Debt[]>('/api/v2/debts?settled=true')?.find((d) => d.id === id);
 	const optimistic = cached
 		? settledOptimistic(cached, payload)
 		: ({
@@ -211,7 +211,7 @@ export async function settleDebt(
 				settled_at: body.settled_at,
 				is_overdue: false,
 				created_at: new Date().toISOString(),
-				account_id: body.account_id ?? null
+				wallet_id: body.wallet_id ?? null
 			} satisfies Debt);
 	onDebtUpdated(optimistic);
 	return optimistic;

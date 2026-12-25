@@ -1,29 +1,29 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import type { Account, Category, Merchant, Tag } from '$lib/api/client';
+	import type { Wallet, Category, Shop, Tag } from '$lib/api/client';
 	import { categorySelectLabel } from '$lib/category-label';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
 	import { dateOnlyPicker } from '$lib/datetime-picker-standards';
 	import FilterPanel from '$lib/components/FilterPanel.svelte';
 	import Select from '$lib/components/Select.svelte';
-	import { accountSelectOptions, categorySelectOptions } from '$lib/select-options';
-	import { refsForAccount } from '$lib/household/refs-for-account';
+	import { walletSelectOptions, categorySelectOptions } from '$lib/select-options';
+	import { refsForWallet } from '$lib/family/refs-for-wallet';
 
 	type Props = {
 		fromLocal: string;
 		toLocal: string;
 		type: string;
 		categoryId: string;
-		accountId: string;
+		walletId: string;
 		kind: string;
 		search: string;
-		merchantId: string;
+		shopId: string;
 		tagId: string;
-		accounts?: Account[];
+		wallets?: Wallet[];
 		categories?: Category[];
-		merchants?: Merchant[];
+		shops?: Shop[];
 		tags?: Tag[];
-		showAccount?: boolean;
+		showWallet?: boolean;
 		showCategory?: boolean;
 		showType?: boolean;
 		showKind?: boolean;
@@ -36,16 +36,16 @@
 		toLocal = $bindable(),
 		type = $bindable(),
 		categoryId = $bindable(),
-		accountId = $bindable(),
+		walletId = $bindable(),
 		kind = $bindable(),
 		search = $bindable(),
-		merchantId = $bindable(''),
+		shopId = $bindable(''),
 		tagId = $bindable(''),
-		accounts = [],
+		wallets = [],
 		categories = [],
-		merchants = [],
+		shops = [],
 		tags = [],
-		showAccount = true,
+		showWallet = true,
 		showCategory = true,
 		showType = true,
 		showKind = true,
@@ -59,17 +59,17 @@
 		{ value: 'income', label: $_('transactions.type.income') }
 	]);
 
-	const accountOptions = $derived([
-		{ value: '', label: $_('import.export.all_accounts') },
-		...accountSelectOptions(accounts)
+	const walletOptions = $derived([
+		{ value: '', label: $_('import.export.all_wallets') },
+		...walletSelectOptions(wallets)
 	]);
 
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === accountId));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
 	const scopedCategories = $derived(
-		accountId ? refsForAccount(selectedAcc, categories) : categories
+		walletId ? refsForWallet(selectedAcc, categories) : categories
 	);
-	const scopedMerchants = $derived(accountId ? refsForAccount(selectedAcc, merchants) : merchants);
-	const scopedTags = $derived(accountId ? refsForAccount(selectedAcc, tags) : tags);
+	const scopedMerchants = $derived(walletId ? refsForWallet(selectedAcc, shops) : shops);
+	const scopedTags = $derived(walletId ? refsForWallet(selectedAcc, tags) : tags);
 	const filteredCategories = $derived(
 		type === 'income' || type === 'expense'
 			? scopedCategories.filter((cat) => cat.type === type)
@@ -138,12 +138,12 @@
 			/>
 		{/if}
 
-		{#if showAccount}
+		{#if showWallet}
 			<Select
-				id="tx-filter-account"
-				label={$_('transactions.filters.account')}
-				bind:value={accountId}
-				options={accountOptions}
+				id="tx-filter-wallet"
+				label={$_('transactions.filters.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
 				usePortal
 			/>
 		{/if}
@@ -169,9 +169,9 @@
 		{/if}
 
 		<Select
-			id="tx-filter-merchant"
-			label={$_('transactions.filters.merchant')}
-			bind:value={merchantId}
+			id="tx-filter-shop"
+			label={$_('transactions.filters.shop')}
+			bind:value={shopId}
 			options={merchantOptions}
 			usePortal
 			searchable

@@ -49,7 +49,7 @@ const CANCEL_RE =
 const PURCHASE_HINT_RE =
 	/(покупк|оплат|списал|списан|трата|платёж|платеж|purchase|payment|spent|оплата|\bpaid\b)/i;
 
-/** Titles that are bank/card chrome, not a merchant (Yandex cancel uses «Карта Пэй»). */
+/** Titles that are bank/card chrome, not a shop (Yandex cancel uses «Карта Пэй»). */
 const GENERIC_TITLE_RE =
 	/^(карта(\s+пэй)?|card(\s+pay)?|пэй|pay|яндекс(\s+пэй)?|yandex(\s+pay)?|тинькофф|т-?банк|сбер(банк)?|втб(\s+онлайн)?|vtb(\s+online)?|wb\s*(банк|кошел[её]к)|ozon\s*банк|кошел[её]к|mir(\s*pay)?|мир(\s*пэй|\s*pay)?|samsung(\s*(pay|wallet))?|google(\s*(pay|wallet))?|сбпэй|сбп|huawei(\s*(pay|wallet))?|mi(\s*pay)?|xiaomi(\s*(pay|wallet))?|юmoney|юмани|yoomoney|уведомление|notification)$/i;
 
@@ -86,7 +86,7 @@ const ORPHAN_CURRENCY_RE = new RegExp(
 	'gi'
 );
 
-/** Card / account chrome words — Cyrillic-safe (Latin \b ok for MIR/Visa). */
+/** Card / wallet chrome words — Cyrillic-safe (Latin \b ok for MIR/Visa). */
 const CARD_CHROME_RE = new RegExp(
 	`${TOKEN_BOUND_L}(карта|card|счёт|счет|на)${TOKEN_BOUND_R}|\\b(MIR|Visa|MasterCard)\\b`,
 	'gi'
@@ -178,7 +178,7 @@ function titleMerchant(raw: RawBankNotification): string {
 }
 
 /**
- * Merchant / counterparty label: prefer notification title when it looks like a store name
+ * Shop / counterparty label: prefer notification title when it looks like a store name
  * (Yandex Pay puts the shop in EXTRA_TITLE and purchase details in EXTRA_TEXT).
  * Cancel pushes often use a generic title («Карта Пэй») and put the shop in the body.
  */
@@ -266,7 +266,7 @@ function passesMarketplaceGate(raw: RawBankNotification, text: string): boolean 
 	return MARKETPLACE_OP_RE.test(text);
 }
 
-/** Merchant after «сумма RUB. shop» (Yandex refund: «Возврат на 1143.00 RUB. slvx.»). */
+/** Shop after «сумма RUB. shop» (Yandex refund: «Возврат на 1143.00 RUB. slvx.»). */
 function extractIncomeTailMerchant(text: string): string {
 	const scoped = text.replace(BALANCE_TAIL_RE, ' ').replace(/\s+/g, ' ').trim();
 	const m = scoped.match(

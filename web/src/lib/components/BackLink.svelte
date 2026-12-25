@@ -3,12 +3,12 @@
 
 	export type BackLinkHref =
 		| '/'
-		| '/accounts'
+		| '/wallets'
 		| '/settings'
 		| '/settings/password'
 		| '/settings/server'
 		| '/settings/tokens'
-		| '/settings/household'
+		| '/settings/family'
 		| '/settings/notifications'
 		| '/settings/import'
 		| '/transaction-templates'
@@ -24,11 +24,11 @@
 		| '/transactions'
 		| '/stats'
 		| '/debtors'
-		| '/accounts/new'
+		| '/wallets/new'
 		| '/budget'
 		| '/subscriptions'
 		| '/categories'
-		| '/merchants'
+		| '/shops'
 		| '/tags'
 		| '/recurring-operations';
 

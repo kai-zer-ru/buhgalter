@@ -10,7 +10,7 @@ import (
 )
 
 const countAdminUsers = `-- name: CountAdminUsers :one
-SELECT COUNT(*) FROM users WHERE is_admin = 1 AND kind = 'person'
+SELECT COUNT(*) FROM users WHERE is_admin = TRUE AND kind = 'person'
 `
 
 func (q *Queries) CountAdminUsers(ctx context.Context) (int64, error) {
@@ -32,7 +32,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const deleteUser = `-- name: DeleteUser :exec
-DELETE FROM users WHERE id = ?
+DELETE FROM users WHERE id = $1
 `
 
 func (q *Queries) DeleteUser(ctx context.Context, id string) error {
@@ -42,14 +42,14 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 
 const getUserAdminItem = `-- name: GetUserAdminItem :one
 SELECT id, login, COALESCE(display_name, '') AS display_name, is_admin, status, created_at
-FROM users WHERE id = ? AND kind = 'person'
+FROM users WHERE id = $1 AND kind = 'person'
 `
 
 type GetUserAdminItemRow struct {
 	ID          string `json:"id"`
 	Login       string `json:"login"`
 	DisplayName string `json:"display_name"`
-	IsAdmin     int64  `json:"is_admin"`
+	IsAdmin     bool   `json:"is_admin"`
 	Status      string `json:"status"`
 	CreatedAt   string `json:"created_at"`
 }
@@ -70,14 +70,14 @@ func (q *Queries) GetUserAdminItem(ctx context.Context, id string) (GetUserAdmin
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, login, COALESCE(display_name, '') AS display_name, is_admin, status, language, currency, timezone, theme
-FROM users WHERE id = ?
+FROM users WHERE id = $1
 `
 
 type GetUserByIDRow struct {
 	ID          string `json:"id"`
 	Login       string `json:"login"`
 	DisplayName string `json:"display_name"`
-	IsAdmin     int64  `json:"is_admin"`
+	IsAdmin     bool   `json:"is_admin"`
 	Status      string `json:"status"`
 	Language    string `json:"language"`
 	Currency    string `json:"currency"`
@@ -104,14 +104,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (GetUserByIDRow, e
 
 const getUserByLogin = `-- name: GetUserByLogin :one
 SELECT id, login, COALESCE(display_name, '') AS display_name, is_admin, status, language, currency, timezone, theme, password_hash
-FROM users WHERE login = ? AND kind = 'person'
+FROM users WHERE login = $1 AND kind = 'person'
 `
 
 type GetUserByLoginRow struct {
 	ID           string `json:"id"`
 	Login        string `json:"login"`
 	DisplayName  string `json:"display_name"`
-	IsAdmin      int64  `json:"is_admin"`
+	IsAdmin      bool   `json:"is_admin"`
 	Status       string `json:"status"`
 	Language     string `json:"language"`
 	Currency     string `json:"currency"`
@@ -139,7 +139,7 @@ func (q *Queries) GetUserByLogin(ctx context.Context, login string) (GetUserByLo
 }
 
 const getUserCreatedAtAndStatus = `-- name: GetUserCreatedAtAndStatus :one
-SELECT created_at, status FROM users WHERE id = ?
+SELECT created_at, status FROM users WHERE id = $1
 `
 
 type GetUserCreatedAtAndStatusRow struct {
@@ -155,7 +155,7 @@ func (q *Queries) GetUserCreatedAtAndStatus(ctx context.Context, id string) (Get
 }
 
 const getUserFormatting = `-- name: GetUserFormatting :one
-SELECT language, timezone, currency FROM users WHERE id = ?
+SELECT language, timezone, currency FROM users WHERE id = $1
 `
 
 type GetUserFormattingRow struct {
@@ -172,18 +172,18 @@ func (q *Queries) GetUserFormatting(ctx context.Context, id string) (GetUserForm
 }
 
 const getUserIsAdmin = `-- name: GetUserIsAdmin :one
-SELECT is_admin FROM users WHERE id = ?
+SELECT is_admin FROM users WHERE id = $1
 `
 
-func (q *Queries) GetUserIsAdmin(ctx context.Context, id string) (int64, error) {
+func (q *Queries) GetUserIsAdmin(ctx context.Context, id string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, getUserIsAdmin, id)
-	var is_admin int64
+	var is_admin bool
 	err := row.Scan(&is_admin)
 	return is_admin, err
 }
 
 const getUserLanguage = `-- name: GetUserLanguage :one
-SELECT language FROM users WHERE id = ?
+SELECT language FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserLanguage(ctx context.Context, id string) (string, error) {
@@ -194,7 +194,7 @@ func (q *Queries) GetUserLanguage(ctx context.Context, id string) (string, error
 }
 
 const getUserLogin = `-- name: GetUserLogin :one
-SELECT login FROM users WHERE id = ? AND kind = 'person'
+SELECT login FROM users WHERE id = $1 AND kind = 'person'
 `
 
 func (q *Queries) GetUserLogin(ctx context.Context, id string) (string, error) {
@@ -205,7 +205,7 @@ func (q *Queries) GetUserLogin(ctx context.Context, id string) (string, error) {
 }
 
 const getUserLoginAndStatus = `-- name: GetUserLoginAndStatus :one
-SELECT login, status FROM users WHERE id = ? AND kind = 'person'
+SELECT login, status FROM users WHERE id = $1 AND kind = 'person'
 `
 
 type GetUserLoginAndStatusRow struct {
@@ -220,12 +220,12 @@ func (q *Queries) GetUserLoginAndStatus(ctx context.Context, id string) (GetUser
 	return i, err
 }
 
-const insertHouseholdPrincipal = `-- name: InsertHouseholdPrincipal :exec
+const insertFamilyPrincipal = `-- name: InsertFamilyPrincipal :exec
 INSERT INTO users (id, login, password_hash, display_name, is_admin, status, theme, kind, language, currency, timezone)
-VALUES (?, ?, '!', ?, 0, 'active', 'system', 'household', ?, ?, ?)
+VALUES ($1, $2, '!', $3, FALSE, 'active', 'system', 'family', $4, $5, $6)
 `
 
-type InsertHouseholdPrincipalParams struct {
+type InsertFamilyPrincipalParams struct {
 	ID          string  `json:"id"`
 	Login       string  `json:"login"`
 	DisplayName *string `json:"display_name"`
@@ -234,8 +234,8 @@ type InsertHouseholdPrincipalParams struct {
 	Timezone    string  `json:"timezone"`
 }
 
-func (q *Queries) InsertHouseholdPrincipal(ctx context.Context, arg InsertHouseholdPrincipalParams) error {
-	_, err := q.db.ExecContext(ctx, insertHouseholdPrincipal,
+func (q *Queries) InsertFamilyPrincipal(ctx context.Context, arg InsertFamilyPrincipalParams) error {
+	_, err := q.db.ExecContext(ctx, insertFamilyPrincipal,
 		arg.ID,
 		arg.Login,
 		arg.DisplayName,
@@ -248,7 +248,7 @@ func (q *Queries) InsertHouseholdPrincipal(ctx context.Context, arg InsertHouseh
 
 const insertUser = `-- name: InsertUser :exec
 INSERT INTO users (id, login, password_hash, display_name, is_admin, status, theme)
-VALUES (?, ?, ?, ?, ?, ?, 'system')
+VALUES ($1, $2, $3, $4, $5, $6, 'system')
 `
 
 type InsertUserParams struct {
@@ -256,7 +256,7 @@ type InsertUserParams struct {
 	Login        string  `json:"login"`
 	PasswordHash string  `json:"password_hash"`
 	DisplayName  *string `json:"display_name"`
-	IsAdmin      int64   `json:"is_admin"`
+	IsAdmin      bool    `json:"is_admin"`
 	Status       string  `json:"status"`
 }
 
@@ -273,7 +273,7 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 }
 
 const listAdminUserIDs = `-- name: ListAdminUserIDs :many
-SELECT id FROM users WHERE is_admin = 1 AND kind = 'person'
+SELECT id FROM users WHERE is_admin = TRUE AND kind = 'person'
 `
 
 func (q *Queries) ListAdminUserIDs(ctx context.Context) ([]string, error) {
@@ -335,7 +335,7 @@ type ListUsersRow struct {
 	ID          string `json:"id"`
 	Login       string `json:"login"`
 	DisplayName string `json:"display_name"`
-	IsAdmin     int64  `json:"is_admin"`
+	IsAdmin     bool   `json:"is_admin"`
 	Status      string `json:"status"`
 	CreatedAt   string `json:"created_at"`
 }
@@ -405,8 +405,8 @@ func (q *Queries) ListUsersWithTimezone(ctx context.Context) ([]ListUsersWithTim
 
 const updatePrincipalLocale = `-- name: UpdatePrincipalLocale :exec
 UPDATE users
-SET language = ?, timezone = ?, currency = ?, updated_at = datetime('now')
-WHERE id = ? AND kind = 'household'
+SET language = $1, timezone = $2, currency = $3, updated_at = utc_now_text()
+WHERE id = $4 AND kind = 'family'
 `
 
 type UpdatePrincipalLocaleParams struct {
@@ -427,7 +427,7 @@ func (q *Queries) UpdatePrincipalLocale(ctx context.Context, arg UpdatePrincipal
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows
-UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
+UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3
 `
 
 type UpdateUserPasswordParams struct {
@@ -446,8 +446,8 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 UPDATE users
-SET display_name = ?, language = ?, currency = ?, timezone = ?, theme = ?, updated_at = datetime('now')
-WHERE id = ?
+SET display_name = $1, language = $2, currency = $3, timezone = $4, theme = $5, updated_at = utc_now_text()
+WHERE id = $6
 `
 
 type UpdateUserProfileParams struct {
@@ -472,7 +472,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 }
 
 const updateUserStatus = `-- name: UpdateUserStatus :exec
-UPDATE users SET status = ?, updated_at = datetime('now') WHERE id = ?
+UPDATE users SET status = $1, updated_at = utc_now_text() WHERE id = $2
 `
 
 type UpdateUserStatusParams struct {

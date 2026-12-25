@@ -7,20 +7,12 @@ import (
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-func CountInbox(ctx context.Context, db *sql.DB, userID string) (int64, error) {
-	return CountInboxOwned(ctx, db, []string{userID})
-}
-
 func CountInboxOwned(ctx context.Context, db *sql.DB, ownerIDs []string) (int64, error) {
 	n, err := queries(db).CountInboxTransactions(ctx, ownerIDs)
 	if err != nil {
 		return 0, err
 	}
 	return n, nil
-}
-
-func ListInbox(ctx context.Context, db *sql.DB, userID string, page, limit int, sort string) (ListResult, error) {
-	return ListInboxOwned(ctx, db, []string{userID}, page, limit, sort)
 }
 
 func ListInboxOwned(ctx context.Context, db *sql.DB, ownerIDs []string, page, limit int, sort string) (ListResult, error) {

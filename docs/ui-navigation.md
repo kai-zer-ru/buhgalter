@@ -15,7 +15,7 @@
 2. **Не внизу** — не дублировать ссылку «назад» под таблицами и формами.
 3. **Цепочка от главной** — первый элемент всегда «Главная» (`nav.home`, `href: '/'`); далее разделы и подразделы; последний элемент — текущая страница (без ссылки).
 4. **Родительские маршруты** — промежуточные элементы ведут на логического «родителя»:
-   - `/accounts/new`, `/accounts/[id]` → `/accounts`
+   - `/wallets/new`, `/wallets/[id]` → `/wallets`
    - `/transactions` → `/` (главная) + «Все операции»
    - `/settings/password`, … → `/` + «Настройки» + подраздел
    - `/admin/users` → `/` + «Админка» + «Пользователи»
@@ -36,8 +36,8 @@
 	<BackLink
 		items={[
 			{ href: '/', label: $_('nav.home') },
-			{ href: '/accounts', label: $_('accounts.title') },
-			{ href: '/accounts/new', label: $_('accounts.new') }
+			{ href: '/wallets', label: $_('wallets.title') },
+			{ href: '/wallets/new', label: $_('wallets.new') }
 		]}
 	/>
 
@@ -52,10 +52,10 @@
 
 | Маршрут | Цепочка |
 |---------|---------|
-| `/accounts` | Главная → Счета |
-| `/accounts/new`, `/accounts/[id]` | Главная → Счета → … |
+| `/wallets` | Главная → Счета |
+| `/wallets/new`, `/wallets/[id]` | Главная → Счета → … |
 | `/transactions` | Главная → Все операции |
-| `/debts`, `/credits`, `/stats`, `/budget`, `/subscriptions`, `/categories`, `/merchants`, `/tags`, `/recurring-operations`, `/transaction-templates` | Главная → раздел |
+| `/debts`, `/credits`, `/stats`, `/budget`, `/subscriptions`, `/categories`, `/shops`, `/tags`, `/recurring-operations`, `/transaction-templates` | Главная → раздел |
 | `/debtors/[id]` | Главная → Долги → должник |
 | `/credits/[id]` | Главная → Кредиты → кредит |
 | `/settings` | Главная → Настройки |
@@ -76,7 +76,7 @@ Badge-метки и спойлеры графика на `/credits` — [ui-cred
 | «Админка ▼» | Только для `is_admin`: Система, Пользователи, Бэкапы, Диагностика |
 | Десктоп | `NavDropdown` + `.popover-panel` |
 | Мобилка | Гамбургер; панель `.nav-mobile-panel` под шапкой (не на всю высоту экрана); **drill-down** для «Прочее», «Настройки» и «Админка» — отдельный экран подменю с кнопкой «Назад», без длинного accordion |
-| Активный пункт | `.nav-link-active` по pathname; для групп — любой путь внутри группы («Прочее»: `/accounts`, `/debts`, `/debtors`, `/credits`, `/categories`, `/merchants`, `/tags`, `/recurring-operations`, `/subscriptions`, `/transaction-templates`; `/settings/*`; `/admin/*`) |
+| Активный пункт | `.nav-link-active` по pathname; для групп — любой путь внутри группы («Прочее»: `/wallets`, `/debts`, `/debtors`, `/credits`, `/categories`, `/shops`, `/tags`, `/recurring-operations`, `/subscriptions`, `/transaction-templates`; `/settings/*`; `/admin/*`) |
 | Закрытие | `afterNavigate` сбрасывает меню; backdrop по тапу вне меню |
 
 Канонические URL основных разделов (вне настроек):
@@ -84,7 +84,7 @@ Badge-метки и спойлеры графика на `/credits` — [ui-cred
 | URL | Раздел |
 |-----|--------|
 | `/categories` | Категории (`?type=income` — фильтр доход/расход) |
-| `/merchants` | Магазины |
+| `/shops` | Магазины |
 | `/tags` | Теги |
 | `/recurring-operations` | Периодические операции (`?from_tx=` — префилл из операции) |
 | `/subscriptions` | Подписки |
@@ -138,7 +138,7 @@ Touch-targets и карточки таблиц — [ui-stable-layout.md](ui-stab
 |---------|------------|
 | `/categories` | Расходы / Доходы |
 | `/settings/import` | Импорт / Экспорт |
-| `/accounts` | Активные / Архивные / Удалённые |
+| `/wallets` | Активные / Архивные / Удалённые |
 | `/debts` | Активные / Закрытые |
 | `/debtors/[id]` (секция долгов) | Активные / Закрытые |
 | `/credits` | Активные / Завершённые |
@@ -152,7 +152,7 @@ Touch-targets и карточки таблиц — [ui-stable-layout.md](ui-stab
 - Нажатие «Изменить» открывает inline-форму редактирования внутри блока списка.
 - Одновременно открыта только одна форма редактирования; при открытии другой предыдущая закрывается.
 - Время выполнения по умолчанию — **08:00** в часовом поясе пользователя (поле в блоке «Время выполнения»); в API пустое `time_local` трактуется так же.
-- Планировщик backend создаёт операции по `next_run_at` и **пересчитывает баланс** затронутых счетов (`accounts.current_balance`).
+- Планировщик backend создаёт операции по `next_run_at` и **пересчитывает баланс** затронутых счетов (`wallets.current_balance`).
 - Ещё не исполненные прогоны активного recurring в текущем месяце входят в `forecast_balance` вместе с `kind=future`, [подписками](subscriptions.md) и неоплаченными платежами [кредитов](ui-credits.md); подпись «С учётом …» — по флагам, см. [transactions-display.md](transactions-display.md).
 
 ### `/budget` (v1.3)
@@ -168,7 +168,7 @@ Touch-targets и карточки таблиц — [ui-stable-layout.md](ui-stab
 
 | Сущность | Куда ведёт | Примеры мест |
 |----------|------------|--------------|
-| Счёт (кошелёк) | `/accounts/{id}` | операции, переводы, dashboard, кредиты, **списки долгов**, статистика |
+| Счёт (кошелёк) | `/wallets/{id}` | операции, переводы, dashboard, кредиты, **списки долгов**, статистика |
 | Кредит | `/credits/{id}` | график платежей, операции, уведомления, статистика |
 | Должник | `/debtors/{id}` | список долгов, операции по человеку, виджет на главной |
 
@@ -184,8 +184,8 @@ Touch-targets и карточки таблиц — [ui-stable-layout.md](ui-stab
 
 | Раздел | Что |
 |------|-----|
-| Счета | список `/accounts`: два блока с заголовками (без спойлеров) — [ui-credit-cards.md](ui-credit-cards.md); клик по карточке → `/accounts/{id}`; меню «⋯» на карточке — [ui-row-actions.md](ui-row-actions.md) |
+| Счета | список `/wallets`: два блока с заголовками (без спойлеров) — [ui-credit-cards.md](ui-credit-cards.md); клик по карточке → `/wallets/{id}`; меню «⋯» на карточке — [ui-row-actions.md](ui-row-actions.md) |
 | Долги | должник → `/debtors/{id}`, страница `/debtors/[id]`, порядок колонок — [ui-table-columns.md](ui-table-columns.md); дата операции — optional (время свёрнуто), плановый возврат — только дата — [date-time-display.md](date-time-display.md) |
 | Кредиты | кредит → `/credits/{id}` |
 | Статистика | счёт, кредит, должник в поиске и drill-down |
-| Главная и операции | счёт на главной, `/transactions`, `/accounts/[id]` |
+| Главная и операции | счёт на главной, `/transactions`, `/wallets/[id]` |

@@ -5,52 +5,52 @@ import { test, expect } from '@playwright/test';
 import { selectCombobox, selectLabeledCombobox, fillTransactionForm } from './helpers/transactions';
 import { waitAppReady, apiJSON, formatUTCDateTime, restoreAdminSession } from './helpers/auth';
 import { expandCollapsibleSection, expectToast } from './helpers/ui';
-import { createCashAccount, createExpense } from './helpers/setup-data';
+import { createCashWallet, createExpense } from './helpers/setup-data';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appVersion = readFileSync(path.join(__dirname, '..', '..', 'VERSION'), 'utf8').trim();
 
 test.describe.configure({ mode: 'serial' });
 
-let cashAccountName = '';
+let cashWalletName = '';
 
-test('create account → add expense → see balance', async ({ page }) => {
-	cashAccountName = `E2E Cash ${Date.now()}`;
-	await page.goto('/accounts/new');
+test('create wallet → add expense → see balance', async ({ page }) => {
+	cashWalletName = `E2E Cash ${Date.now()}`;
+	await page.goto('/wallets/new');
 	await waitAppReady(page);
-	await page.getByLabel('Название').fill(cashAccountName);
+	await page.getByLabel('Название').fill(cashWalletName);
 	await page.getByRole('button', { name: 'Наличные' }).click();
 	await page.getByLabel('Начальный баланс').fill('1000');
 	await page.getByRole('button', { name: 'Создать' }).click();
-	await expect(page).not.toHaveURL(/\/accounts\/new/, { timeout: 15_000 });
-	await expect(page).toHaveURL(/\/accounts\/?$/);
+	await expect(page).not.toHaveURL(/\/wallets\/new/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/wallets\/?$/);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
 	await page.getByRole('button', { name: 'Расход', exact: true }).click();
-	await fillTransactionForm(page, { amount: '250', account: cashAccountName });
+	await fillTransactionForm(page, { amount: '250', wallet: cashWalletName });
 	await expect(page.getByText('250.00').first()).toBeVisible({ timeout: 10_000 });
 
-	await page.goto('/accounts');
+	await page.goto('/wallets');
 	await waitAppReady(page);
-	await expect(page.getByRole('link', { name: new RegExp(`${cashAccountName}.*750`) })).toBeVisible(
-		{ timeout: 10_000 }
-	);
+	await expect(page.getByRole('link', { name: new RegExp(`${cashWalletName}.*750`) })).toBeVisible({
+		timeout: 10_000
+	});
 });
 
 test('create income on dashboard', async ({ page }) => {
 	await page.goto('/');
 	await waitAppReady(page);
 	await page.getByRole('button', { name: 'Доход', exact: true }).click();
-	await fillTransactionForm(page, { amount: '100', account: cashAccountName });
+	await fillTransactionForm(page, { amount: '100', wallet: cashWalletName });
 	await expect(page.getByText('100.00').first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('create transfer', async ({ page }) => {
-	const bankAccountName = `E2E Bank ${Date.now()}`;
-	await page.goto('/accounts/new');
+	const bankWalletName = `E2E Bank ${Date.now()}`;
+	await page.goto('/wallets/new');
 	await waitAppReady(page);
-	await page.getByLabel('Название').fill(bankAccountName);
+	await page.getByLabel('Название').fill(bankWalletName);
 	await page.getByRole('button', { name: 'Банковский' }).click();
 	await page.getByPlaceholder('Поиск банка…').fill('Сбер');
 	await page
@@ -59,14 +59,14 @@ test('create transfer', async ({ page }) => {
 		.click();
 	await page.getByLabel('Начальный баланс').fill('500');
 	await page.getByRole('button', { name: 'Создать' }).click();
-	await expect(page).not.toHaveURL(/\/accounts\/new/, { timeout: 15_000 });
-	await expect(page).toHaveURL(/\/accounts\/?$/);
+	await expect(page).not.toHaveURL(/\/wallets\/new/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/wallets\/?$/);
 
 	await page.goto('/');
 	await waitAppReady(page);
 	await page.getByRole('button', { name: 'Перевод', exact: true }).click();
-	await selectCombobox(page, 'from-acc', { label: cashAccountName });
-	await selectCombobox(page, 'to-acc', { label: bankAccountName });
+	await selectCombobox(page, 'from-acc', { label: cashWalletName });
+	await selectCombobox(page, 'to-acc', { label: bankWalletName });
 	await page.locator('#tr-amount').fill('100');
 	await page.getByRole('button', { name: 'Сохранить' }).click();
 	await expect(page.getByText('100.00').first()).toBeVisible({ timeout: 10_000 });
@@ -181,17 +181,24 @@ test('admin create user and manual backup', async ({ page }) => {
 	await page.goto('/admin/backups');
 	await waitAppReady(page);
 	await page.getByRole('button', { name: 'Запустить сейчас' }).click();
-	await expect(page.locator('table td.font-mono').filter({ hasText: /\.db$/ }).first()).toBeVisible(
-		{
-			timeout: 15_000
-		}
-	);
+	await expect(page.getByRole('button', { name: 'Создаётся бэкап…' })).toBeVisible({
+		timeout: 5_000
+	});
+	await expect(page.getByText('Бэкап создан').first()).toBeVisible({ timeout: 15_000 });
+	await expect(
+		page
+			.locator('table td.font-mono')
+			.filter({ hasText: /\.dump$/ })
+			.first()
+	).toBeVisible({
+		timeout: 15_000
+	});
 });
 
 test('stats page shows summary and category sections', async ({ page }) => {
 	const marker = `E2E stats marker ${Date.now()}`;
-	const account = await createCashAccount(page, `E2E Stats ${Date.now()}`);
-	await createExpense(page, account.id, '250.00', marker);
+	const wallet = await createCashWallet(page, `E2E Stats ${Date.now()}`);
+	await createExpense(page, wallet.id, '250.00', marker);
 
 	await page.goto('/stats');
 	await waitAppReady(page);
@@ -218,17 +225,17 @@ test('add expense category', async ({ page }) => {
 });
 
 test('create credit and pay first installment', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const creditName = `E2E UI Credit ${Date.now()}`;
 	const now = new Date();
-	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/credits', {
+	const credit = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/credits', {
 		name: creditName,
 		principal_amount: '6000.00',
 		issue_date: formatUTCDateTime(new Date(now.getTime() - 24 * 60 * 60 * 1000)),
 		term_months: 3,
 		interest_rate: 0,
 		payment_interval: 'month',
-		debit_account_id: account.id,
+		debit_wallet_id: wallet.id,
 		added_retroactively: false,
 		create_transactions: true
 	});
@@ -272,7 +279,7 @@ test('create recurring operation', async ({ page }) => {
 	await page.getByRole('button', { name: 'Добавить' }).click();
 	await page.locator('#recurring-amount-create').fill('99');
 	await page.locator('#recurring-description-create').fill(description);
-	await selectLabeledCombobox(page, 'Счёт', { label: cashAccountName });
+	await selectLabeledCombobox(page, 'Счёт', { label: cashWalletName });
 	await selectLabeledCombobox(page, 'Категория', { index: 0 });
 	await page.getByRole('button', { name: 'Создать' }).click();
 	await expect(page.getByRole('row', { name: new RegExp(description) })).toBeVisible({
@@ -287,13 +294,13 @@ test('notifications settings load', async ({ page }) => {
 	await expect(
 		page
 			.getByRole('heading', { name: 'Ключ шифрования не настроен' })
-			.or(page.locator('summary.account-group-summary').filter({ hasText: /^Telegram/ }))
+			.or(page.locator('summary.wallet-group-summary').filter({ hasText: /^Telegram/ }))
 	).toBeVisible();
 });
 
 test('notifications negative balance toggle locks template', async ({ page }) => {
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/settings/notification-secret', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/settings/notification-secret', {
 		notification_secret_key: '12345678901234567890123456789012'
 	});
 
@@ -324,7 +331,7 @@ test('notifications negative balance toggle locks template', async ({ page }) =>
 
 test('notifications debt toggle locks template', async ({ page }) => {
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/settings/notification-secret', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/settings/notification-secret', {
 		notification_secret_key: '12345678901234567890123456789012'
 	});
 
@@ -352,6 +359,29 @@ test('notifications debt toggle locks template', async ({ page }) => {
 	await expect(page.locator('#tpl-debt_overdue')).toBeDisabled();
 });
 
+test('notifications savings template labels are translated', async ({ page }) => {
+	await restoreAdminSession(page);
+	await apiJSON(page, 'PUT', '/api/v2/admin/settings/notification-secret', {
+		notification_secret_key: '12345678901234567890123456789012'
+	});
+
+	await page.goto('/settings/notifications');
+	await waitAppReady(page);
+
+	const labels: Record<string, string> = {
+		savings_goal_near: 'Приближение к цели накопления',
+		savings_goal_reached: 'Цель накопления достигнута',
+		savings_deadline_soon: 'Срок накопления скоро',
+		savings_deadline_passed: 'Срок накопления прошёл'
+	};
+	for (const [trigger, label] of Object.entries(labels)) {
+		const card = page.getByTestId(`notifications-template-${trigger}`);
+		await expect(card).toBeVisible();
+		await expect(card.getByText(label, { exact: true })).toBeVisible();
+		await expect(card.getByText(`settings.notifications.trigger.${trigger}`)).toHaveCount(0);
+	}
+});
+
 test('admin diagnostics loads', async ({ page }) => {
 	await page.goto('/admin/diagnostics');
 	await waitAppReady(page);
@@ -376,9 +406,9 @@ test('password reset request on login page', async ({ page }) => {
 	const pending = await apiJSON<{ id: string }[]>(
 		page,
 		'GET',
-		'/api/v1/admin/password-reset-requests'
+		'/api/v2/admin/password-reset-requests'
 	);
 	for (const req of pending) {
-		await apiJSON(page, 'POST', `/api/v1/admin/password-reset-requests/${req.id}/ack`);
+		await apiJSON(page, 'POST', `/api/v2/admin/password-reset-requests/${req.id}/ack`);
 	}
 });

@@ -36,29 +36,33 @@ vi.mock('$lib/platform/server-profile', () => ({
 
 describe('shouldPersistRefCache', () => {
 	it('caches credit detail and list paths; skips health, setup/status, version/check', () => {
-		expect(shouldPersistRefCache('/api/v1/credits/abc-123')).toBe(true);
-		expect(shouldPersistRefCache('/api/v1/credits?status=active')).toBe(true);
-		expect(shouldPersistRefCache('/api/v1/credits/abc-123/payments')).toBe(true);
-		expect(shouldPersistRefCache('/api/v1/banks')).toBe(true);
-		expect(shouldPersistRefCache('/api/v1/health')).toBe(false);
-		expect(shouldPersistRefCache('/api/v1/setup/status')).toBe(false);
-		expect(shouldPersistRefCache('/api/v1/version/check')).toBe(false);
-		expect(shouldPersistRefCache('/api/v1/receipts/scan-jobs/abc')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/credits/abc-123')).toBe(true);
+		expect(shouldPersistRefCache('/api/v2/credits?status=active')).toBe(true);
+		expect(shouldPersistRefCache('/api/v2/credits/abc-123/payments')).toBe(true);
+		expect(shouldPersistRefCache('/api/v2/banks')).toBe(true);
+		expect(shouldPersistRefCache('/api/v2/health')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/setup/status')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/version/check')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/receipts/scan-jobs/abc')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/admin/backups/jobs/abc')).toBe(false);
+		expect(shouldPersistRefCache('/api/v2/restore/jobs/abc')).toBe(false);
 	});
 });
 
 describe('shouldInvalidateRefCacheOnWrite', () => {
 	it('does not bust cache when queuing a background import job', () => {
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/import/jobs')).toBe(false);
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/import')).toBe(true);
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/transactions')).toBe(true);
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/category-rules/evaluate')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/import/jobs')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/admin/backups/run')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/admin/backups/restore')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/import')).toBe(true);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/transactions')).toBe(true);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/category-rules/evaluate')).toBe(false);
 	});
 
 	it('does not soft-reload after auth endpoints (logout must not 401 open screens)', () => {
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/auth/logout')).toBe(false);
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/auth/login')).toBe(false);
-		expect(shouldInvalidateRefCacheOnWrite('/api/v1/auth/register')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/auth/logout')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/auth/login')).toBe(false);
+		expect(shouldInvalidateRefCacheOnWrite('/api/v2/auth/register')).toBe(false);
 	});
 });
 
@@ -76,7 +80,7 @@ describe('fetchWithRefCache SWR', () => {
 	});
 
 	it('returns cached data immediately when online and revalidates in background', async () => {
-		writeRefCache('/api/v1/dashboard', { total_balance: 100 });
+		writeRefCache('/api/v2/dashboard', { total_balance: 100 });
 		let resolveFetch!: (value: { total_balance: number }) => void;
 		const fetcher = vi.fn(
 			() =>
@@ -85,54 +89,54 @@ describe('fetchWithRefCache SWR', () => {
 				})
 		);
 
-		const first = await fetchWithRefCache('/api/v1/dashboard', fetcher);
+		const first = await fetchWithRefCache('/api/v2/dashboard', fetcher);
 		expect(first).toEqual({ total_balance: 100 });
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
 
 		resolveFetch({ total_balance: 200 });
 		await vi.waitFor(() =>
-			expect(readRefCache('/api/v1/dashboard')).toEqual({ total_balance: 200 })
+			expect(readRefCache('/api/v2/dashboard')).toEqual({ total_balance: 200 })
 		);
 	});
 
-	it('household membership is network-first online (left on web → phone sees it)', async () => {
-		writeRefCache('/api/v1/households/me', { household: { id: 'h1' } });
-		const fetcher = vi.fn().mockResolvedValue({ household: null });
-		await expect(fetchWithRefCache('/api/v1/households/me', fetcher)).resolves.toEqual({
-			household: null
+	it('family membership is network-first online (left on web → phone sees it)', async () => {
+		writeRefCache('/api/v2/family/me', { family: { id: 'h1' } });
+		const fetcher = vi.fn().mockResolvedValue({ family: null });
+		await expect(fetchWithRefCache('/api/v2/family/me', fetcher)).resolves.toEqual({
+			family: null
 		});
 		expect(fetcher).toHaveBeenCalledOnce();
-		expect(readRefCache('/api/v1/households/me')).toEqual({ household: null });
+		expect(readRefCache('/api/v2/family/me')).toEqual({ family: null });
 	});
 
-	it('household invites are network-first online (accepted invite disappears)', async () => {
-		writeRefCache('/api/v1/households/me/invites', [{ id: 'i1' }]);
+	it('family invites are network-first online (accepted invite disappears)', async () => {
+		writeRefCache('/api/v2/family/me/invites', [{ id: 'i1' }]);
 		const fetcher = vi.fn().mockResolvedValue([]);
-		await expect(fetchWithRefCache('/api/v1/households/me/invites', fetcher)).resolves.toEqual([]);
+		await expect(fetchWithRefCache('/api/v2/family/me/invites', fetcher)).resolves.toEqual([]);
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
-	it('household membership falls back to cache on connection error', async () => {
-		writeRefCache('/api/v1/households/me', { household: { id: 'h1' } });
+	it('family membership falls back to cache on connection error', async () => {
+		writeRefCache('/api/v2/family/me', { family: { id: 'h1' } });
 		const fetcher = vi.fn().mockRejectedValue(Object.assign(new Error('x'), { status: 503 }));
-		await expect(fetchWithRefCache('/api/v1/households/me', fetcher)).resolves.toEqual({
-			household: { id: 'h1' }
+		await expect(fetchWithRefCache('/api/v2/family/me', fetcher)).resolves.toEqual({
+			family: { id: 'h1' }
 		});
 	});
 
 	it('does not rewrite cache or notify when revalidate payload is identical', async () => {
 		const dash = {
 			total_balance: 100,
-			accounts: [],
+			wallets: [],
 			debts_summary: { i_owe: 0 },
 			recent_transactions: []
 		};
-		writeRefCache('/api/v1/dashboard', dash);
+		writeRefCache('/api/v2/dashboard', dash);
 		let notified = false;
 		let ignoreInitial = true;
 		const unsub = refCacheUpdate.subscribe((v) => {
 			if (ignoreInitial) return;
-			if (v?.path === '/api/v1/dashboard') notified = true;
+			if (v?.path === '/api/v2/dashboard') notified = true;
 		});
 		ignoreInitial = false;
 
@@ -143,14 +147,14 @@ describe('fetchWithRefCache SWR', () => {
 					resolveFetch = resolve;
 				})
 		);
-		await fetchWithRefCache('/api/v1/dashboard', fetcher);
+		await fetchWithRefCache('/api/v2/dashboard', fetcher);
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
 		resolveFetch({ ...dash });
 		await vi.waitFor(() => expect(fetcher.mock.results[0]?.type).toBe('return'));
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(notified).toBe(false);
-		expect(readRefCache('/api/v1/dashboard')).toEqual(dash);
+		expect(readRefCache('/api/v2/dashboard')).toEqual(dash);
 		unsub();
 	});
 
@@ -158,54 +162,54 @@ describe('fetchWithRefCache SWR', () => {
 		const prev = {
 			total_balance: 50,
 			total_forecast: 50,
-			accounts: [{ id: 'a1', balance: 50, balance_display: '50,00 ₽' }],
+			wallets: [{ id: 'a1', balance: 50, balance_display: '50,00 ₽' }],
 			debts_summary: { i_owe: 0 },
 			recent_transactions: []
 		};
-		writeRefCache('/api/v1/dashboard', prev);
+		writeRefCache('/api/v2/dashboard', prev);
 		expect(
-			writeRefCache('/api/v1/dashboard', {
+			writeRefCache('/api/v2/dashboard', {
 				...prev,
-				accounts: [{ id: 'a1', balance: 50, balance_display: '50.00 RUB' }]
+				wallets: [{ id: 'a1', balance: 50, balance_display: '50.00 RUB' }]
 			})
 		).toBe(false);
-		expect(readRefCache('/api/v1/dashboard')).toEqual(prev);
+		expect(readRefCache('/api/v2/dashboard')).toEqual(prev);
 	});
 
 	it('emits refCacheUpdate with path when background revalidate changes data', async () => {
-		writeRefCache('/api/v1/accounts', [{ id: 'a1' }]);
+		writeRefCache('/api/v2/wallets', [{ id: 'a1' }]);
 		let last: { path: string; seq: number } | null = null;
 		const unsub = refCacheUpdate.subscribe((v) => (last = v));
 
-		await fetchWithRefCache('/api/v1/accounts', async () => [{ id: 'a1' }, { id: 'a2' }]);
-		await vi.waitFor(() => expect(last?.path).toBe('/api/v1/accounts'));
+		await fetchWithRefCache('/api/v2/wallets', async () => [{ id: 'a1' }, { id: 'a2' }]);
+		await vi.waitFor(() => expect(last?.path).toBe('/api/v2/wallets'));
 		unsub();
 	});
 
 	it('emits refCacheUpdate when background revalidate changes data', async () => {
-		writeRefCache('/api/v1/accounts', [{ id: 'a1' }]);
+		writeRefCache('/api/v2/wallets', [{ id: 'a1' }]);
 		let tick = 0;
 		const unsub = refCacheTick.subscribe((n) => (tick = n));
 
-		await fetchWithRefCache('/api/v1/accounts', async () => [{ id: 'a1' }, { id: 'a2' }]);
+		await fetchWithRefCache('/api/v2/wallets', async () => [{ id: 'a1' }, { id: 'a2' }]);
 		await vi.waitFor(() => expect(tick).toBe(0));
 		unsub();
 	});
 
 	it('blocks on network when cache is empty', async () => {
 		const fetcher = vi.fn().mockResolvedValue({ ok: true });
-		const value = await fetchWithRefCache('/api/v1/dashboard', fetcher);
+		const value = await fetchWithRefCache('/api/v2/dashboard', fetcher);
 		expect(value).toEqual({ ok: true });
 		expect(fetcher).toHaveBeenCalledOnce();
-		expect(refCacheReady('/api/v1/dashboard')).toBe(true);
+		expect(refCacheReady('/api/v2/dashboard')).toBe(true);
 	});
 
 	it('serves cache only when offline mode', async () => {
 		vi.spyOn(connectivity, 'isServerOfflineMode').mockReturnValue(true);
-		writeRefCache('/api/v1/credits?status=active', [{ id: 'c1' }]);
+		writeRefCache('/api/v2/credits?status=active', [{ id: 'c1' }]);
 		const fetcher = vi.fn();
 
-		const value = await fetchWithRefCache('/api/v1/credits?status=active', fetcher);
+		const value = await fetchWithRefCache('/api/v2/credits?status=active', fetcher);
 		expect(value).toEqual([{ id: 'c1' }]);
 		expect(fetcher).not.toHaveBeenCalled();
 	});
@@ -213,25 +217,25 @@ describe('fetchWithRefCache SWR', () => {
 	it('serves credit detail from cache when offline', async () => {
 		vi.spyOn(connectivity, 'isServerOfflineMode').mockReturnValue(true);
 		const detail = { id: 'c1', schedule: [{ id: 'p1', amount: 100 }] };
-		writeRefCache('/api/v1/credits/c1', detail);
+		writeRefCache('/api/v2/credits/c1', detail);
 		const fetcher = vi.fn();
 
-		const value = await fetchWithRefCache('/api/v1/credits/c1', fetcher);
+		const value = await fetchWithRefCache('/api/v2/credits/c1', fetcher);
 		expect(value).toEqual(detail);
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
 	it('forced network refresh overwrites a poisoned list cache', async () => {
-		writeRefCache('/api/v1/credits?status=active', [{ id: 'c1' }]);
+		writeRefCache('/api/v2/credits?status=active', [{ id: 'c1' }]);
 		const fetcher = vi.fn().mockResolvedValue([{ id: 'c1' }, { id: 'c2' }]);
 
 		const value = await runWithForcedRefCacheNetwork(() =>
-			fetchWithRefCache('/api/v1/credits?status=active', fetcher)
+			fetchWithRefCache('/api/v2/credits?status=active', fetcher)
 		);
 
 		expect(fetcher).toHaveBeenCalledOnce();
 		expect(value).toEqual([{ id: 'c1' }, { id: 'c2' }]);
-		expect(readRefCache('/api/v1/credits?status=active')).toEqual([{ id: 'c1' }, { id: 'c2' }]);
+		expect(readRefCache('/api/v2/credits?status=active')).toEqual([{ id: 'c1' }, { id: 'c2' }]);
 	});
 
 	it('clearRefCache discards in-flight stale body and retries network', async () => {
@@ -243,18 +247,18 @@ describe('fetchWithRefCache SWR', () => {
 				})
 		);
 
-		const inflight = fetchWithRefCache('/api/v1/transactions', fetcher);
+		const inflight = fetchWithRefCache('/api/v2/transactions', fetcher);
 		clearRefCache();
 		resolvers[0]!([{ id: 'stale' }]);
 		await Promise.resolve();
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		resolvers[1]!([{ id: 'fresh' }]);
 		await expect(inflight).resolves.toEqual([{ id: 'fresh' }]);
-		expect(readRefCache('/api/v1/transactions')).toEqual([{ id: 'fresh' }]);
+		expect(readRefCache('/api/v2/transactions')).toEqual([{ id: 'fresh' }]);
 	});
 
 	it('clearRefCache resets SWR cooldown so a list can refetch after a write', async () => {
-		const path = '/api/v1/credits?status=active';
+		const path = '/api/v2/credits?status=active';
 		writeRefCache(path, [{ id: 'c1' }]);
 		const first = vi.fn().mockResolvedValue([{ id: 'c1' }]);
 		await fetchWithRefCache(path, first);
@@ -276,11 +280,11 @@ describe('fetchWithRefCache SWR', () => {
 	it('reuses cached data from another configured origin after active url switch', async () => {
 		currentServerUrl = 'http://lan.local:8765';
 		const cached = { total_balance: 321 };
-		writeRefCache('/api/v1/dashboard', cached);
+		writeRefCache('/api/v2/dashboard', cached);
 
 		currentServerUrl = 'http://test.local:8765';
-		expect(readRefCache('/api/v1/dashboard')).toEqual(cached);
-		expect(refCacheReady('/api/v1/dashboard')).toBe(true);
+		expect(readRefCache('/api/v2/dashboard')).toEqual(cached);
+		expect(refCacheReady('/api/v2/dashboard')).toBe(true);
 	});
 });
 
@@ -289,34 +293,34 @@ describe('clearRefCache preserveAuthMe', () => {
 		resetRefCacheForTests();
 	});
 
-	it('keeps /auth/me, account lists and section snapshots when preserveAuthMe is set', async () => {
+	it('keeps /auth/me, wallet lists and section snapshots when preserveAuthMe is set', async () => {
 		const { clearRefCache, readRefCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/auth/me', { id: 'u1' });
-		writeRefCache('/api/v1/accounts', [{ id: 'a1' }]);
-		writeRefCache('/api/v1/accounts?status=active', [{ id: 'a1' }]);
-		writeRefCache('/api/v1/dashboard', { total: 1 });
-		writeRefCache('/api/v1/debtors/d1', { id: 'd1', name: 'Иван' });
+		writeRefCache('/api/v2/auth/me', { id: 'u1' });
+		writeRefCache('/api/v2/wallets', [{ id: 'a1' }]);
+		writeRefCache('/api/v2/wallets?status=active', [{ id: 'a1' }]);
+		writeRefCache('/api/v2/dashboard', { total: 1 });
+		writeRefCache('/api/v2/debtors/d1', { id: 'd1', name: 'Иван' });
 		clearRefCache({ preserveAuthMe: true });
-		expect(readRefCache('/api/v1/auth/me')).toEqual({ id: 'u1' });
-		expect(readRefCache('/api/v1/accounts')).toEqual([{ id: 'a1' }]);
-		expect(readRefCache('/api/v1/accounts?status=active')).toEqual([{ id: 'a1' }]);
-		expect(readRefCache('/api/v1/dashboard')).toEqual({ total: 1 });
-		expect(readRefCache('/api/v1/debtors/d1')).toEqual({ id: 'd1', name: 'Иван' });
+		expect(readRefCache('/api/v2/auth/me')).toEqual({ id: 'u1' });
+		expect(readRefCache('/api/v2/wallets')).toEqual([{ id: 'a1' }]);
+		expect(readRefCache('/api/v2/wallets?status=active')).toEqual([{ id: 'a1' }]);
+		expect(readRefCache('/api/v2/dashboard')).toEqual({ total: 1 });
+		expect(readRefCache('/api/v2/debtors/d1')).toEqual({ id: 'd1', name: 'Иван' });
 	});
 
 	it('forces the next online GET after a mutation clear instead of serving SWR', async () => {
 		const { clearRefCache, fetchWithRefCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/dashboard', { total: 1 });
+		writeRefCache('/api/v2/dashboard', { total: 1 });
 		clearRefCache({ preserveAuthMe: true });
 		const fetcher = vi.fn().mockResolvedValue({ total: 2 });
-		await expect(fetchWithRefCache('/api/v1/dashboard', fetcher)).resolves.toEqual({ total: 2 });
+		await expect(fetchWithRefCache('/api/v2/dashboard', fetcher)).resolves.toEqual({ total: 2 });
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
 	it('preserveAuthMe clear discards in-flight force GET and retries', async () => {
 		const { clearRefCache, fetchWithRefCache, readRefCache, writeRefCache } =
 			await import('./ref-cache');
-		writeRefCache('/api/v1/dashboard', { total: 1 });
+		writeRefCache('/api/v2/dashboard', { total: 1 });
 		clearRefCache({ preserveAuthMe: true });
 		const resolvers: Array<(value: unknown) => void> = [];
 		const fetcher = vi.fn(
@@ -325,94 +329,94 @@ describe('clearRefCache preserveAuthMe', () => {
 					resolvers.push(resolve);
 				})
 		);
-		const inflight = fetchWithRefCache('/api/v1/dashboard', fetcher);
+		const inflight = fetchWithRefCache('/api/v2/dashboard', fetcher);
 		clearRefCache({ preserveAuthMe: true });
 		resolvers[0]!({ total: 99 });
 		await Promise.resolve();
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		resolvers[1]!({ total: 2 });
 		await expect(inflight).resolves.toEqual({ total: 2 });
-		expect(readRefCache('/api/v1/dashboard')).toEqual({ total: 2 });
+		expect(readRefCache('/api/v2/dashboard')).toEqual({ total: 2 });
 	});
 
 	it('keeps category dictionaries so offline forms survive a write', async () => {
 		const { clearRefCache, readRefCache, writeRefCache } = await import('./ref-cache');
 		const cats = [{ id: 'c1', name: 'Еда' }];
 		const subs = [{ id: 's1', name: 'Кафе' }];
-		writeRefCache('/api/v1/categories?type=expense', cats);
-		writeRefCache('/api/v1/categories/c1/subcategories', subs);
-		writeRefCache('/api/v1/ui/meta', { expense_categories: cats });
-		writeRefCache('/api/v1/merchants', [{ id: 'm1' }]);
-		writeRefCache('/api/v1/dashboard', { total: 1 });
+		writeRefCache('/api/v2/categories?type=expense', cats);
+		writeRefCache('/api/v2/categories/c1/subcategories', subs);
+		writeRefCache('/api/v2/ui/meta', { expense_categories: cats });
+		writeRefCache('/api/v2/shops', [{ id: 'm1' }]);
+		writeRefCache('/api/v2/dashboard', { total: 1 });
 		clearRefCache({ preserveAuthMe: true });
-		expect(readRefCache('/api/v1/categories?type=expense')).toEqual(cats);
-		expect(readRefCache('/api/v1/categories/c1/subcategories')).toEqual(subs);
-		expect(readRefCache('/api/v1/ui/meta')).toEqual({ expense_categories: cats });
-		expect(readRefCache('/api/v1/merchants')).toEqual([{ id: 'm1' }]);
-		expect(readRefCache('/api/v1/dashboard')).toEqual({ total: 1 });
+		expect(readRefCache('/api/v2/categories?type=expense')).toEqual(cats);
+		expect(readRefCache('/api/v2/categories/c1/subcategories')).toEqual(subs);
+		expect(readRefCache('/api/v2/ui/meta')).toEqual({ expense_categories: cats });
+		expect(readRefCache('/api/v2/shops')).toEqual([{ id: 'm1' }]);
+		expect(readRefCache('/api/v2/dashboard')).toEqual({ total: 1 });
 	});
 
 	it('seedDictionariesFromUIMeta overwrites dictionaries without clearing other keys', async () => {
 		const { readRefCache, seedDictionariesFromUIMeta, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/dashboard', { total: 1 });
-		writeRefCache('/api/v1/merchants', [{ id: 'old' }]);
+		writeRefCache('/api/v2/dashboard', { total: 1 });
+		writeRefCache('/api/v2/shops', [{ id: 'old' }]);
 		seedDictionariesFromUIMeta({
 			expense_categories: [{ id: 'c1' }],
 			income_categories: [],
-			merchants: [{ id: 'm1' }],
+			shops: [{ id: 'm1' }],
 			tags: [{ id: 't1' }],
 			banks: [{ id: 'b1' }],
 			transaction_templates: [{ id: 'tpl1' }],
 			debtors: [{ id: 'd1' }]
 		});
-		expect(readRefCache('/api/v1/merchants')).toEqual([{ id: 'm1' }]);
-		expect(readRefCache('/api/v1/tags')).toEqual([{ id: 't1' }]);
-		expect(readRefCache('/api/v1/banks')).toEqual([{ id: 'b1' }]);
-		expect(readRefCache('/api/v1/transaction-templates')).toEqual([{ id: 'tpl1' }]);
-		expect(readRefCache('/api/v1/debtors')).toEqual([{ id: 'd1' }]);
-		expect(readRefCache('/api/v1/categories?type=expense')).toEqual([{ id: 'c1' }]);
-		expect(readRefCache('/api/v1/dashboard')).toEqual({ total: 1 });
+		expect(readRefCache('/api/v2/shops')).toEqual([{ id: 'm1' }]);
+		expect(readRefCache('/api/v2/tags')).toEqual([{ id: 't1' }]);
+		expect(readRefCache('/api/v2/banks')).toEqual([{ id: 'b1' }]);
+		expect(readRefCache('/api/v2/transaction-templates')).toEqual([{ id: 'tpl1' }]);
+		expect(readRefCache('/api/v2/debtors')).toEqual([{ id: 'd1' }]);
+		expect(readRefCache('/api/v2/categories?type=expense')).toEqual([{ id: 'c1' }]);
+		expect(readRefCache('/api/v2/dashboard')).toEqual({ total: 1 });
 	});
 
-	it('seeds empty account lists from ui/meta after a mutation clear', async () => {
+	it('seeds empty wallet lists from ui/meta after a mutation clear', async () => {
 		const { clearRefCache, readRefCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/ui/meta', {
-			accounts: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
+		writeRefCache('/api/v2/ui/meta', {
+			wallets: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
 			banks: [],
 			expense_categories: [{ id: 'c1', name: 'Еда' }],
 			income_categories: [],
 			debtors: [],
-			merchants: [],
+			shops: [],
 			tags: [],
 			active_credits: [],
 			closed_credits: []
 		});
-		writeRefCache('/api/v1/dashboard', { total: 1, accounts: [] });
+		writeRefCache('/api/v2/dashboard', { total: 1, wallets: [] });
 		clearRefCache({ preserveAuthMe: true });
-		expect(readRefCache('/api/v1/dashboard')).toEqual({ total: 1, accounts: [] });
-		expect(readRefCache('/api/v1/accounts?status=active')).toMatchObject([
+		expect(readRefCache('/api/v2/dashboard')).toEqual({ total: 1, wallets: [] });
+		expect(readRefCache('/api/v2/wallets?status=active')).toMatchObject([
 			{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }
 		]);
 	});
 
 	it('full clear still removes dictionaries', async () => {
 		const { clearRefCache, readRefCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/categories?type=expense', [{ id: 'c1' }]);
-		writeRefCache('/api/v1/auth/me', { id: 'u1' });
+		writeRefCache('/api/v2/categories?type=expense', [{ id: 'c1' }]);
+		writeRefCache('/api/v2/auth/me', { id: 'u1' });
 		clearRefCache();
-		expect(readRefCache('/api/v1/categories?type=expense')).toBeNull();
-		expect(readRefCache('/api/v1/auth/me')).toBeNull();
+		expect(readRefCache('/api/v2/categories?type=expense')).toBeNull();
+		expect(readRefCache('/api/v2/auth/me')).toBeNull();
 	});
 });
 
-describe('readAccountsFromOfflineCache', () => {
+describe('readWalletsFromOfflineCache', () => {
 	beforeEach(() => {
 		resetRefCacheForTests();
 		currentServerUrl = 'http://test.local:8765';
 	});
 
-	it('returns cached active accounts list', async () => {
-		const { readAccountsFromOfflineCache, writeRefCache } = await import('./ref-cache');
+	it('returns cached active wallets list', async () => {
+		const { readWalletsFromOfflineCache, writeRefCache } = await import('./ref-cache');
 		const rows = [
 			{
 				id: 'a1',
@@ -428,58 +432,58 @@ describe('readAccountsFromOfflineCache', () => {
 				updated_at: ''
 			}
 		];
-		writeRefCache('/api/v1/accounts?status=active', rows);
-		expect(readAccountsFromOfflineCache('active')).toEqual(rows);
+		writeRefCache('/api/v2/wallets?status=active', rows);
+		expect(readWalletsFromOfflineCache('active')).toEqual(rows);
 	});
 
-	it('falls back to ui/meta when accounts list was cleared on write', async () => {
-		const { readAccountsFromOfflineCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/ui/meta', {
-			accounts: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
+	it('falls back to ui/meta when wallets list was cleared on write', async () => {
+		const { readWalletsFromOfflineCache, writeRefCache } = await import('./ref-cache');
+		writeRefCache('/api/v2/ui/meta', {
+			wallets: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
 			banks: [],
 			expense_categories: [],
 			income_categories: [],
 			debtors: [],
-			merchants: [],
+			shops: [],
 			tags: [],
 			active_credits: [],
 			closed_credits: []
 		});
-		expect(readAccountsFromOfflineCache('active')).toMatchObject([
+		expect(readWalletsFromOfflineCache('active')).toMatchObject([
 			{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }
 		]);
 	});
 
-	it('ignores empty cached accounts list and falls back to ui/meta', async () => {
-		const { readAccountsFromOfflineCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/ui/meta', {
-			accounts: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
+	it('ignores empty cached wallets list and falls back to ui/meta', async () => {
+		const { readWalletsFromOfflineCache, writeRefCache } = await import('./ref-cache');
+		writeRefCache('/api/v2/ui/meta', {
+			wallets: [{ id: 'a1', name: 'Наличные', type: 'cash', status: 'active' }],
 			banks: [],
 			expense_categories: [],
 			income_categories: [],
 			debtors: [],
-			merchants: [],
+			shops: [],
 			tags: [],
 			active_credits: [],
 			closed_credits: []
 		});
-		writeRefCache('/api/v1/accounts?status=active', []);
-		expect(readAccountsFromOfflineCache('active')).toMatchObject([{ id: 'a1' }]);
+		writeRefCache('/api/v2/wallets?status=active', []);
+		expect(readWalletsFromOfflineCache('active')).toMatchObject([{ id: 'a1' }]);
 	});
 
 	it('readCategoriesFromOfflineCache ignores empty list cache', async () => {
 		const { readCategoriesFromOfflineCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/ui/meta', {
+		writeRefCache('/api/v2/ui/meta', {
 			expense_categories: [{ id: 'c1', name: 'Еда' }],
 			income_categories: []
 		});
-		writeRefCache('/api/v1/categories?type=expense', []);
+		writeRefCache('/api/v2/categories?type=expense', []);
 		expect(readCategoriesFromOfflineCache('expense')).toMatchObject([{ id: 'c1', name: 'Еда' }]);
 	});
 
-	it('adds household dashboard accounts missing from the stale accounts list', async () => {
+	it('adds family dashboard wallets missing from the stale wallets list', async () => {
 		const { readRefCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/accounts?status=active', [
+		writeRefCache('/api/v2/wallets?status=active', [
 			{
 				id: 'personal',
 				name: 'Мой',
@@ -494,15 +498,15 @@ describe('readAccountsFromOfflineCache', () => {
 				updated_at: ''
 			}
 		]);
-		writeRefCache('/api/v1/dashboard?scope=household', {
+		writeRefCache('/api/v2/dashboard?scope=family', {
 			total_balance: 0,
 			total_forecast: 0,
-			accounts: [
+			wallets: [
 				{
 					id: 'hh-cash',
 					name: 'Наличка',
 					type: 'cash',
-					scope: 'household',
+					scope: 'family',
 					balance: 0,
 					balance_display: '0.00',
 					forecast_balance: 0,
@@ -514,29 +518,29 @@ describe('readAccountsFromOfflineCache', () => {
 			debts_summary: { i_owe: 0, owed_to_me: 0 }
 		});
 		const rows = readRefCache<Array<{ id: string; scope?: string }>>(
-			'/api/v1/accounts?status=active'
+			'/api/v2/wallets?status=active'
 		);
 		expect(rows?.map((row) => row.id).sort()).toEqual(['hh-cash', 'personal']);
-		expect(rows?.find((row) => row.id === 'hh-cash')?.scope).toBe('household');
+		expect(rows?.find((row) => row.id === 'hh-cash')?.scope).toBe('family');
 	});
 
-	it('merges dashboard balances into ui/meta accounts', async () => {
-		const { readAccountsFromOfflineCache, writeRefCache } = await import('./ref-cache');
-		writeRefCache('/api/v1/ui/meta', {
-			accounts: [{ id: 'a1', name: 'Карта', type: 'bank', status: 'active' }],
+	it('merges dashboard balances into ui/meta wallets', async () => {
+		const { readWalletsFromOfflineCache, writeRefCache } = await import('./ref-cache');
+		writeRefCache('/api/v2/ui/meta', {
+			wallets: [{ id: 'a1', name: 'Карта', type: 'bank', status: 'active' }],
 			banks: [],
 			expense_categories: [],
 			income_categories: [],
 			debtors: [],
-			merchants: [],
+			shops: [],
 			tags: [],
 			active_credits: [],
 			closed_credits: []
 		});
-		writeRefCache('/api/v1/dashboard', {
+		writeRefCache('/api/v2/dashboard', {
 			total_balance: 500,
 			total_forecast: 500,
-			accounts: [
+			wallets: [
 				{
 					id: 'a1',
 					name: 'Карта',
@@ -552,7 +556,7 @@ describe('readAccountsFromOfflineCache', () => {
 			recent_transactions: [],
 			debts_summary: { i_owe: 0 }
 		});
-		expect(readAccountsFromOfflineCache('active')?.[0]).toMatchObject({
+		expect(readWalletsFromOfflineCache('active')?.[0]).toMatchObject({
 			id: 'a1',
 			balance: 500,
 			is_primary: true
@@ -560,10 +564,10 @@ describe('readAccountsFromOfflineCache', () => {
 	});
 });
 
-describe('enrichAccountsWithCachedBalances', () => {
-	it('overlays dashboard balances onto account list rows', async () => {
-		const { enrichAccountsWithCachedBalances } = await import('./ref-cache');
-		const rows = enrichAccountsWithCachedBalances(
+describe('enrichWalletsWithCachedBalances', () => {
+	it('overlays dashboard balances onto wallet list rows', async () => {
+		const { enrichWalletsWithCachedBalances } = await import('./ref-cache');
+		const rows = enrichWalletsWithCachedBalances(
 			[
 				{
 					id: 'a1',
@@ -582,7 +586,7 @@ describe('enrichAccountsWithCachedBalances', () => {
 			{
 				total_balance: 500,
 				total_forecast: 500,
-				accounts: [
+				wallets: [
 					{
 						id: 'a1',
 						name: 'Карта',
@@ -608,10 +612,10 @@ describe('enrichAccountsWithCachedBalances', () => {
 		expect(rows[0]).toMatchObject({ balance: 500, balance_display: '5.00', is_primary: true });
 	});
 
-	it('patches preserved account list caches when dashboard is written', async () => {
+	it('patches preserved wallet list caches when dashboard is written', async () => {
 		const { writeRefCache, readRefCache, resetRefCacheForTests } = await import('./ref-cache');
 		resetRefCacheForTests();
-		writeRefCache('/api/v1/accounts?status=active', [
+		writeRefCache('/api/v2/wallets?status=active', [
 			{
 				id: 'a1',
 				name: 'Карта',
@@ -626,10 +630,10 @@ describe('enrichAccountsWithCachedBalances', () => {
 				updated_at: ''
 			}
 		]);
-		writeRefCache('/api/v1/dashboard', {
+		writeRefCache('/api/v2/dashboard', {
 			total_balance: 500,
 			total_forecast: 500,
-			accounts: [
+			wallets: [
 				{
 					id: 'a1',
 					name: 'Карта',
@@ -651,7 +655,7 @@ describe('enrichAccountsWithCachedBalances', () => {
 				active_count: 0
 			}
 		});
-		expect(readRefCache('/api/v1/accounts?status=active')?.[0]).toMatchObject({
+		expect(readRefCache('/api/v2/wallets?status=active')?.[0]).toMatchObject({
 			balance: 500,
 			balance_display: '5.00'
 		});
@@ -661,17 +665,17 @@ describe('enrichAccountsWithCachedBalances', () => {
 describe('isPreservedOfflineRefPath', () => {
 	it('matches dictionary paths used by offline forms', async () => {
 		const { isPreservedOfflineRefPath } = await import('./ref-cache');
-		expect(isPreservedOfflineRefPath('/api/v1/auth/me')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/categories?type=income')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/categories/abc/subcategories')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/transaction-templates')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/dashboard')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/accounts?status=active')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/accounts')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/transactions')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/debtors/abc')).toBe(true);
-		expect(isPreservedOfflineRefPath('/api/v1/setup/status')).toBe(false);
-		expect(isPreservedOfflineRefPath('/api/v1/sync/transaction-changes')).toBe(false);
+		expect(isPreservedOfflineRefPath('/api/v2/auth/me')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/categories?type=income')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/categories/abc/subcategories')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/transaction-templates')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/dashboard')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/wallets?status=active')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/wallets')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/transactions')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/debtors/abc')).toBe(true);
+		expect(isPreservedOfflineRefPath('/api/v2/setup/status')).toBe(false);
+		expect(isPreservedOfflineRefPath('/api/v2/sync/transaction-changes')).toBe(false);
 	});
 });
 
@@ -685,12 +689,12 @@ describe('ref-cache catalog scope', () => {
 		resetRefCacheForTests();
 	});
 
-	it('stores scope on catalog rows for offline refsForAccount', () => {
-		writeRefCache('/api/v1/categories?type=expense&scope=household', [
-			{ id: 'c1', name: 'Food', scope: 'household' }
+	it('stores scope on catalog rows for offline refsForWallet', () => {
+		writeRefCache('/api/v2/categories?type=expense&scope=family', [
+			{ id: 'c1', name: 'Food', scope: 'family' }
 		]);
-		expect(readRefCache('/api/v1/categories?type=expense&scope=household')).toEqual([
-			{ id: 'c1', name: 'Food', scope: 'household' }
+		expect(readRefCache('/api/v2/categories?type=expense&scope=family')).toEqual([
+			{ id: 'c1', name: 'Food', scope: 'family' }
 		]);
 	});
 });
@@ -706,11 +710,11 @@ describe('dashboard snapshot seq', () => {
 	});
 
 	it('moves the counter when dashboard is written inside suppressed notifications without refCacheUpdate', async () => {
-		const dash = { total_balance: 10, accounts: [], debts_summary: { i_owe: 0 } };
+		const dash = { total_balance: 10, wallets: [], debts_summary: { i_owe: 0 } };
 		await runWithSuppressedRefCacheNotifications(async () => {
-			expect(writeRefCache('/api/v1/dashboard', dash)).toBe(true);
-			expect(writeRefCache('/api/v1/dashboard', dash)).toBe(false);
-			expect(writeRefCache('/api/v1/accounts', [{ id: 'a1' }])).toBe(true);
+			expect(writeRefCache('/api/v2/dashboard', dash)).toBe(true);
+			expect(writeRefCache('/api/v2/dashboard', dash)).toBe(false);
+			expect(writeRefCache('/api/v2/wallets', [{ id: 'a1' }])).toBe(true);
 		});
 		expect(get(dashboardSnapshotSeq)).toBe(1);
 		expect(get(refCacheUpdate)).toBeNull();
@@ -718,9 +722,9 @@ describe('dashboard snapshot seq', () => {
 		setWarmRefCacheActive(true);
 		setWarmRefCacheActive(false);
 		expect(
-			writeRefCache('/api/v1/dashboard', {
+			writeRefCache('/api/v2/dashboard', {
 				total_balance: 11,
-				accounts: [],
+				wallets: [],
 				debts_summary: { i_owe: 0 }
 			})
 		).toBe(true);

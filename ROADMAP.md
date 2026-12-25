@@ -34,8 +34,8 @@
 - [v1.10.0](#v1100)
 - [v1.10.1](#v1101)
 - [v1.11.0](#v1110)
-- [v1.12.0](#v1120)
-- [v1.13.0](#v1130)
+- [v2.0.0](#v200)
+- [v2.1.0](#v210)
 - [Общие планы](#общие-планы)
 - [На подумать](#на-подумать)
 
@@ -63,7 +63,7 @@
 
 - [x] Поддержка `.env`; `BUHGALTER_ALLOWED_HOSTS` для доступа без reverse proxy
 - [x] OpenAPI (`/docs`, `/docs/openapi.yaml`) без авторизации
-- [x] «Счета» в верхнем меню; страница `/accounts` — список счетов
+- [x] «Счета» в верхнем меню; страница `/wallets` — список счетов
 - [x] Мелкие правки UI: курсор на кнопках, подсветка активного раздела меню
 
 ## v1.2.0
@@ -144,14 +144,14 @@
 - [x] Во все шаблоны сообщений добавить URL. Тут немного посложнее, потому что нужно формировать ссылку в зависимости от уведомления (ссылка на кредит, ссылка на долг и т.д.)
 - [x] Баг. При удалении операции "Взял в долг", "Дал в долг" - операция удаляется. Долг остаётся. Если это была единственная операция - обнулять и удалять долг. Если это была не единственная операвция - пересчитывать балансы и долг. Нельзя удалять первую операцию (взятие или дача в долг), если есть ещё операции по этому долгу.
 - [x] [Бюджет](roadmap/budget.md) — помесячные лимиты (`month`, `copy_forward`), план vs факт, копирование между месяцами, уведомления `budget_threshold`, страница `/budget`, колонки в `/stats`, виджет на главной · [budget.md](docs/budget.md) · [ui-budget.md](docs/ui-budget.md)
-- [x] [Архивация и удаление счётов](docs/accounts-archive-delete.md) — soft-delete, автоперевод остатка (`cash`/`bank`), правила для `credit_card`, вкладка «Удалённые»
+- [x] [Архивация и удаление счётов](docs/wallets-archive-delete.md) — soft-delete, автоперевод остатка (`cash`/`bank`), правила для `credit_card`, вкладка «Удалённые»
 - [x] Везде, где выводятся суммы - добавить форматирование. Все суммы (отображение) должны проходить через компонент форматирования (пробелы, точка, знак валюты). Сделать это универсальным компонентом и использовать везде. Записать в документацию
 - [x] В мобике меню слишком длинное получается, если раскрыть подменю, надо подумать. Надо наверное в мобилке при нажатии на меню - выводить его чуть нижже. В общем надо тестировать
 - [x] В мобилке на главной счета скрыть под спойлер
 - [x] [Поддержание баланса](roadmap/maintaining-balance.md)
 - [x] переверстать /stats, блоки горизонтальными сделать
 - [x] основной контейнер на страницах сделать шире на десктопе
-- [x] [Release notes](docs/release-notes-v1.3.0.md) · [budget.md](docs/budget.md) · [ui-credit-cards.md](docs/ui-credit-cards.md) · [accounts-archive-delete.md](docs/accounts-archive-delete.md) · [balance-maintenance.md](docs/balance-maintenance.md) · [api/user-status.md](docs/api/user-status.md) · [sql-access.md](docs/sql-access.md)
+- [x] [Release notes](docs/release-notes-v1.3.0.md) · [budget.md](docs/budget.md) · [ui-credit-cards.md](docs/ui-credit-cards.md) · [accounts-archive-delete.md](docs/wallets-archive-delete.md) · [balance-maintenance.md](docs/balance-maintenance.md) · [api/user-status.md](docs/api/user-status.md) · [sql-access.md](docs/sql-access.md)
 
 ## v1.3.1
 
@@ -210,7 +210,7 @@
 - [x] Вернуть «Главная» в верхнее меню (в самое начало)
 - [x] Периодические операции - кнопка добавить - перенести наверх (как везде)
 - [x] [Release notes](docs/release-notes-v1.4.0.md) · [ui-api-cache.md](docs/ui-api-cache.md) · [ui-dialogs.md](docs/ui-dialogs.md) · [ui-budget.md](docs/ui-budget.md) · [ui-credit-cards.md](docs/ui-credit-cards.md) · [budget.md](docs/budget.md)
-- [x] Сортировка «Мои средства» на главной и `/accounts`: `cash` → `bank`, внутри типа основной счёт первым ([ui-credit-cards.md](docs/ui-credit-cards.md))
+- [x] Сортировка «Мои средства» на главной и `/wallets`: `cash` → `bank`, внутри типа основной счёт первым ([ui-credit-cards.md](docs/ui-credit-cards.md))
 - [x] Кредитную карту нельзя сделать основным счётом (API + UI web/Android; миграция снимает ошибочный primary)
 - [x] Бюджет. Добавление/редактирование. При выборе категории/подкатегории (в зависимости от типа, включая выбор общего бюджета) выводить уже потраченую сумму, если это текущий или прошлый месяц, согласно фильтру. Веб и Android
 
@@ -236,7 +236,7 @@
 
 - [x] [Подписки](roadmap/subscriptions.md) — отдельный экран поверх периодических операций (сводка «в месяц», очередь из 3 дат `upcoming_run_ats`)
 - [x] [Перехват уведомлений банка](roadmap/notification-intercept.md) — Android, push → черновик операции (last4/банк→счёт)
-- [x] [Магазины, теги](roadmap/merchants-tags.md) — справочник + теги; магазин из чека — follow-up после сканера
+- [x] [Магазины, теги](roadmap/shops-tags.md) — справочник + теги; магазин из чека — follow-up после сканера
 - [x] [Включение/отключение функционала в админке](docs/feature-toggles.md) — флаги модулей + правило для новых фич ([план](roadmap/feature-toggles.md))
 - [x] [Шаблоны операций](roadmap/transaction-templates.md) — именованные пресеты для быстрого ручного добавления
 - [x] Учёт подписок и периодических операций текущего месяца в плановом остатке (`forecast_balance`); подпись «С учётом плановых / подписок / обоих»
@@ -247,16 +247,16 @@
 - [x] Исправление работы при клонировании Android-приложения
 - [x] Исправление тормозов в UI на Android
 - [x] БАГ. Перехват уведомлений: привязка банк→счёт — один банк нельзя выбрать у нескольких счетов (сбрасывает предыдущий). Нужно many-to-one: несколько счетов одного банка (напр. 3 в Т-Банке, 2 в Сбере)
-- [x] Android виджеты: суммы скрывались при включённом PIN даже после разблокировки — скрытие только пока нужен lock screen (`shouldHideWidgetAmounts`); опция **«Показывать виджеты при блокировке»** в Настройки → Безопасность (по умолчанию выкл.). «Мои средства» → `/accounts`; «Скоро» — кредит, долг, плановые, подписки, периодические (до 5 ближайших)
+- [x] Android виджеты: суммы скрывались при включённом PIN даже после разблокировки — скрытие только пока нужен lock screen (`shouldHideWidgetAmounts`); опция **«Показывать виджеты при блокировке»** в Настройки → Безопасность (по умолчанию выкл.). «Мои средства» → `/wallets`; «Скоро» — кредит, долг, плановые, подписки, периодические (до 5 ближайших)
 - [x] БАГ. Android: экран выбора счёта для виджета «Счёт» — тема DayNight (палитра виджетов) и отступ под status bar
 - [x] БАГ. Android виджеты: форматирование сумм везде как в UI (`1 500.00 ₽`), не только в «Мои средства»
 - [x] Android виджет «Мои средства»: подпись строки кредитных карт — «Кредитные средства» (не «Карты»). Три строки — наличные, банковские карты, кредитные средства
 - [x] Android: SMS-перехват покупок банка — после push MVP ([notification-intercept.md](roadmap/notification-intercept.md))
-- [x] БАГ. Android: офлайн-добавление операций — после онлайн-write форма без счёта/категории. Списки `/accounts` сохраняются; пустые — seed из `ui/meta`; регресс-тесты `offline-form-after-write`
+- [x] БАГ. Android: офлайн-добавление операций — после онлайн-write форма без счёта/категории. Списки `/wallets` сохраняются; пустые — seed из `ui/meta`; регресс-тесты `offline-form-after-write`
 - [x] БАГ. Android: подкатегории — устаревший ref-cache после создания (UUID вместо имени; «имя занято» при повторном добавлении)
 - [x] БАГ. Web: категории и справочники — устаревший ref-cache после записи (список не обновлялся до фоновой revalidate; e2e categories)
 - [x] БАГ. Android: SMS банка через приложение «Сообщения» не попадали в черновики (allowlist только bank app; заголовок «Ваш Т-Банк»)
-- [x] БАГ. Android: перевод — кнопка «Вся сумма» неактивна после смены исходящего счёта (устаревший баланс в кэше /accounts)
+- [x] БАГ. Android: перевод — кнопка «Вся сумма» неактивна после смены исходящего счёта (устаревший баланс в кэше /wallets)
 - [x] Android: единый источник балансов — `GET /dashboard` обогащает `listAccounts`/`getAccount` и патчит сохранённые списки счетов при обновлении dashboard
 - [x] БАГ. Плановый остаток: еженедельные подписки учитывали только одно списание в текущем месяце вместо всех оставшихся (`forecast_balance` / `upcoming_run_ats`)
 - [x] [Release notes](docs/release-notes-v1.5.1.md) · [android-client-platform.md](docs/android-client-platform.md) · [android-client.md](docs/android-client.md) · [ui-navigation.md](docs/ui-navigation.md) · [notification-intercept.md](roadmap/notification-intercept.md)
@@ -330,14 +330,14 @@
 - [x] БАГ. Уже привязанная к подписке операция в меню строки всё ещё предлагала «Сделать подпиской» / «Прикрепить к подписке» — скрыты при наличии `subscription_id` (web и Android)
 - [x] БАГ. Android: SMS «Ваш Т-Банк» (и др.) не попадали в историю / скан шторки — Messages пишет тело в MessagingStyle `EXTRA_MESSAGES`, а не в `EXTRA_TEXT`; пустые extras отбрасывались. Фикс: разбор MessagingStyle + Unicode-дефисы в нормализации отправителя + расширенный allowlist SMS-приложений ([notification-intercept.md](roadmap/notification-intercept.md))
 - [x] БАГ. Привязка операции к подписке не сдвигала очередь `upcoming_run_ats`: раннее списание банка оставалось «лишним», а ближайший платёж (завтра) всё ещё планировался. Фикс: attach закрывает ближайший слот, если дата операции в его окне; история вне окна только линкуется
-- [x] БАГ. Веб: после создания операции `/accounts` показывал балансы `0.00` (e2e `create account → add expense → see balance`). Причина: `preserveAuthMe` + seed счетов из `ui/meta` без балансов в SWR при живом WebSocket (revalidate выключен). Фикс: полный `clearRefCache` на мутациях веба; seed `/accounts*` из meta отключён ([ui-api-cache.md](docs/ui-api-cache.md))
+- [x] БАГ. Веб: после создания операции `/wallets` показывал балансы `0.00` (e2e `create account → add expense → see balance`). Причина: `preserveAuthMe` + seed счетов из `ui/meta` без балансов в SWR при живом WebSocket (revalidate выключен). Фикс: полный `clearRefCache` на мутациях веба; seed `/wallets*` из meta отключён ([ui-api-cache.md](docs/ui-api-cache.md))
 - [x] [Release notes](docs/release-notes-v1.7.0.md) · [realtime-updates.md](roadmap/realtime-updates.md) · [ui-api-cache.md](docs/ui-api-cache.md) · [install/nginx.md](docs/install/nginx.md)
 
 ## v1.7.1
 
 - [x] CI/release: `goreleaser` ждёт и `android-apk`, и `docker`; на теге не гоняем повторный `test` / `ci.yml` (только сборка релиза)
 - [x] CI: push в ветки снова запускает `ci.yml` (`branches` + `tags-ignore`, иначе GitHub не шлёт workflow на branch push)
-- [x] БАГ. Веб: главная могла показывать устаревшие балансы (`0.00`), страница счёта — актуальные. При живом WebSocket SWR не revalidate; первый connect не сбрасывал ledger-кеш. Фикс: invalidate ledger на первом `onopen`, грубый invalidate чистит ref-cache, dashboard патчит `/accounts*`+`/balance`, `listAccounts`/`getAccount` обогащают из dashboard; `hint_paths` для `/transfers` ([ui-api-cache.md](docs/ui-api-cache.md))
+- [x] БАГ. Веб: главная могла показывать устаревшие балансы (`0.00`), страница счёта — актуальные. При живом WebSocket SWR не revalidate; первый connect не сбрасывал ledger-кеш. Фикс: invalidate ledger на первом `onopen`, грубый invalidate чистит ref-cache, dashboard патчит `/wallets*`+`/balance`, `listAccounts`/`getAccount` обогащают из dashboard; `hint_paths` для `/transfers` ([ui-api-cache.md](docs/ui-api-cache.md))
 - [x] Сервер: Host `localhost` / `127.0.0.1` / `::1` не обходит ExternalAccess, если клиент не loopback
 - [x] Сервер: ExternalAccess не доверяет `X-Forwarded-Host`; host берётся из `Host` (как ставит nginx) ([install/nginx.md](docs/install/nginx.md))
 - [x] Сервер: бан пользователя удаляет не только сессии, но и API-токены ([user-status.md](docs/api/user-status.md))
@@ -345,7 +345,7 @@
 - [x] БАГ. Плановый остаток: просроченная подписка прошлого месяца плюс списание текущего учитывались оба (`forecast_balance`)
 - [x] Сервер: битый `expires_at` у API-токена считается истёкшим (fail-closed), а не бессрочным ([authentication.md](docs/api/authentication.md))
 - [x] Сервер: смена пароля отзывает чужие сессии (текущая сохраняется; через API-токен — все сессии) ([authentication.md](docs/api/authentication.md))
-- [x] Сервер: архивация/удаление cash/bank переводит остаток и меняет статус в одной транзакции ([accounts-archive-delete.md](docs/accounts-archive-delete.md))
+- [x] Сервер: архивация/удаление cash/bank переводит остаток и меняет статус в одной транзакции ([accounts-archive-delete.md](docs/wallets-archive-delete.md))
 - [x] Сервер: Create/Update/Transfer пишут операцию, теги и current_balance в одной транзакции
 - [x] Сервер: платёж на кредитку проверяет лимит под блокировкой строки счёта
 - [x] Сервер: списание подписки/периодики и сдвиг next_run — в одной транзакции (нет двойного списания при ошибке Mark)
@@ -362,7 +362,7 @@
 - [x] Сервер: долги и каталоги (merchant/tag/шаблоны операций) — несмапленная ошибка домена → **500**, не 200/201 с пустым телом
 - [x] Сервер: бюджет — auto-copy на GET без 500 при гонке UNIQUE; создание бюджета и `budget_period` в одной транзакции
 - [x] Сервер: apicache — инвалидация GET-кеша только после **успешных** мутаций (2xx), не после 4xx/5xx ([ui-api-cache.md](docs/ui-api-cache.md))
-- [x] Сервер: `PUT /accounts/{id}` — некорректные суммы автопополнения (threshold/target) → 400, а не тихий 0
+- [x] Сервер: `PUT /wallets/{id}` — некорректные суммы автопополнения (threshold/target) → 400, а не тихий 0
 - [x] **Docs:** [Release notes](docs/release-notes-v1.7.1.md) · [CHANGELOG.md](CHANGELOG.md) · [ui-api-cache.md](docs/ui-api-cache.md) · [install/nginx.md](docs/install/nginx.md) · [android-client-platform.md](docs/android-client-platform.md)
 
 ## v1.8.0
@@ -469,16 +469,27 @@
 - [x] БАГ. Веб и Android: длинное название магазина в списке операций раздвигает строку и меню «⋯» — имя и комментарий обрезаются многоточием
 - [x] **Docs:** [Release notes](docs/release-notes-v1.11.5.md) · [CHANGELOG.md](CHANGELOG.md) · [receipt-scanner.md](docs/receipt-scanner.md) · [transactions-display.md](docs/transactions-display.md) · [android-client-platform.md](docs/android-client-platform.md) · [README.md](README.md)
 
-## v1.12.0
 
-- [ ] [Цели накопления](roadmap/savings-goals.md) — копилки, прогресс, напоминания (`savings_goals`)
+## v2.0.0
+
+- [x] Полный переход на PostgreSQL. Бэкапы переведены в фон
+- [x] Переписана большая часть Go-движка, изменены наименования сущностей
+- [x] Улучшены логи
+- [x] Убраны запросы, функционал которых отключён в админке
+- [x] Первая настройка после миграции на PostgreSQL: ненастроенный сервер открывает `/setup`, после импорта или восстановления — страница входа
+- [x] API `/api/v2`: клиенты, кеш, OpenAPI
+- [x] Восстановление из бэкапа (админка и мастер настройки) — фоновая задача и WebSocket; во время restore повторный запуск недоступен, в том числе после обновления страницы
+- [x] Docker-сборка и CI на Go 1.27.5, как в `server/go.mod`
+- [x] [Цели накопления](roadmap/deposit.md) — счета `deposit`, опциональная цель, проценты, прогресс, напоминания; не входят в общий баланс
+
+## v2.1.0
+
 - [ ] [Улучшение импорта](roadmap/import-improve.md) — универсальный CSV / выгрузки РФ; dedup; связка с правилами и inbox
 - [ ] [Бюджет: rollover, прогноз, конверты](roadmap/budget-post-mvp.md) — перенос остатка; прогноз всех ожидаемых расходов в scope; доступно = лимит + перенос − spent; «к распределению» из доходов; статус от лимит+перенос
 - [ ] [Будущие обязательства при архивации/удалении счёта](roadmap/account-inactive-future-flows.md) — диалог: rebind на счёт-приёмник (default) или pause; кредиты только rebind; ApplyDue не пишет на inactive
 - [ ] [Разбивка операции на несколько счетов](roadmap/transaction-split-accounts.md)
 - [ ] [PDF-отчёты](roadmap/savings-reports-import.md) — месячная сводка (server-side)
 - [ ] [Синхронизация с выпиской банка](roadmap/bank-sync.md) — РФ: файл выписки → normalize → dedup (не скрейпинг ЛК)
-
 
 ## Общие планы
 
@@ -492,7 +503,6 @@
 - [ ] [Открытие приложения через ссылку](roadmap/app-open-links.md) — https **и локальные** (`http` LAN / `:8765`, localhost) при совпадении с профилем сервера в APK; custom scheme для виджетов; единый builder (notify / Telegram)
 - [ ] [Внутренняя ссылка в уведомлениях](roadmap/app-open-links.md#cap-6--внутренний-base-когда-external_url-пуст) — fallback вместо текста «настройте внешний URL»; LAN / scheme / опциональный internal base
 - [ ] Приложение для часов Zepp
-- [ ] [PostgreSQL](roadmap/postgresql.md) — опциональный драйвер вместо SQLite (K8s / managed DB / нагрузка после team)
 
 ## На подумать
 

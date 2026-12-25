@@ -51,10 +51,10 @@ describe('getDebtor / getDebt offline fallbacks', () => {
 
 	it('opens a debtor card from cached debt lists when GET /debtors/{id} was never warmed', async () => {
 		const { writeRefCache } = await import('$lib/offline/ref-cache');
-		writeRefCache('/api/v1/debtors', [
+		writeRefCache('/api/v2/debtors', [
 			{ id: 'person-1', name: 'Иван', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/debts?settled=false', [
+		writeRefCache('/api/v2/debts?settled=false', [
 			{
 				id: 'debt-1',
 				debtor_id: 'person-1',
@@ -73,7 +73,7 @@ describe('getDebtor / getDebt offline fallbacks', () => {
 				created_at: '2026-07-08T07:00:00Z'
 			}
 		]);
-		writeRefCache('/api/v1/debts?settled=true', []);
+		writeRefCache('/api/v2/debts?settled=true', []);
 
 		const { getDebtor, getDebt } = await import('./client');
 		await expect(getDebtor('person-1')).resolves.toMatchObject({
@@ -89,9 +89,9 @@ describe('getDebtor / getDebt offline fallbacks', () => {
 		});
 	});
 
-	it('opens an account from the list cache when GET /accounts/{id} is missing', async () => {
+	it('opens a wallet from the list cache when GET /wallets/{id} is missing', async () => {
 		const { writeRefCache } = await import('$lib/offline/ref-cache');
-		writeRefCache('/api/v1/accounts?status=active', [
+		writeRefCache('/api/v2/wallets?status=active', [
 			{
 				id: 'a1',
 				name: 'Наличные',
@@ -106,10 +106,10 @@ describe('getDebtor / getDebt offline fallbacks', () => {
 				updated_at: ''
 			}
 		]);
-		writeRefCache('/api/v1/dashboard', {
+		writeRefCache('/api/v2/dashboard', {
 			total_balance: 100,
 			total_forecast: 100,
-			accounts: [
+			wallets: [
 				{
 					id: 'a1',
 					name: 'Наличные',
@@ -132,8 +132,8 @@ describe('getDebtor / getDebt offline fallbacks', () => {
 			}
 		});
 
-		const { getAccount, getAccountBalance } = await import('./client');
-		await expect(getAccount('a1')).resolves.toMatchObject({ id: 'a1', name: 'Наличные' });
-		await expect(getAccountBalance('a1')).resolves.toMatchObject({ id: 'a1', balance: 100 });
+		const { getWallet, getWalletBalance } = await import('./client');
+		await expect(getWallet('a1')).resolves.toMatchObject({ id: 'a1', name: 'Наличные' });
+		await expect(getWalletBalance('a1')).resolves.toMatchObject({ id: 'a1', balance: 100 });
 	});
 });

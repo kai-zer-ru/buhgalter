@@ -59,22 +59,22 @@ public class WidgetRefreshWorker extends Worker {
         boolean lock = WidgetSnapshotStore.isLockEnabled(ctx);
         try {
             OkHttpClient client = buildClient(ctx, base);
-            JSONObject dashboard = getJson(client, base + "/api/v1/dashboard", token);
-            JSONArray accounts = getJsonArray(client, base + "/api/v1/accounts?status=active", token);
-            JSONObject budget = getJson(client, base + "/api/v1/budgets/summary", token);
-            JSONArray credits = getJsonArray(client, base + "/api/v1/credits?status=active", token);
-            JSONArray debts = getJsonArray(client, base + "/api/v1/debts?settled=false", token);
+            JSONObject dashboard = getJson(client, base + "/api/v2/dashboard", token);
+            JSONArray wallets = getJsonArray(client, base + "/api/v2/wallets?status=active", token);
+            JSONObject budget = getJson(client, base + "/api/v2/budgets/summary", token);
+            JSONArray credits = getJsonArray(client, base + "/api/v2/credits?status=active", token);
+            JSONArray debts = getJsonArray(client, base + "/api/v2/debts?settled=false", token);
             JSONObject futurePage =
                     getJson(
                             client,
-                            base + "/api/v1/transactions?kind=future&sort=date_asc&page=1&limit=10",
+                            base + "/api/v2/transactions?kind=future&sort=date_asc&page=1&limit=10",
                             token);
             JSONArray future = futurePage.optJSONArray("data");
             if (future == null) future = new JSONArray();
             // Optional modules — empty if feature is off or endpoint fails.
-            JSONArray subscriptions = getJsonArrayOptional(client, base + "/api/v1/subscriptions", token);
+            JSONArray subscriptions = getJsonArrayOptional(client, base + "/api/v2/subscriptions", token);
             JSONArray recurring =
-                    getJsonArrayOptional(client, base + "/api/v1/recurring-operations", token);
+                    getJsonArrayOptional(client, base + "/api/v2/recurring-operations", token);
 
             String currency = "RUB";
             JSONObject prevSnap = WidgetSnapshotStore.getSnapshot(ctx);
@@ -84,7 +84,7 @@ public class WidgetRefreshWorker extends Worker {
             JSONObject snapshot =
                     buildSnapshot(
                             dashboard,
-                            accounts,
+                            wallets,
                             budget,
                             credits,
                             debts,
@@ -105,7 +105,7 @@ public class WidgetRefreshWorker extends Worker {
 
     static JSONObject buildSnapshot(
             JSONObject dashboard,
-            JSONArray accounts,
+            JSONArray wallets,
             JSONObject budget,
             JSONArray credits,
             JSONArray debts,
@@ -125,12 +125,12 @@ public class WidgetRefreshWorker extends Worker {
         snap.put("total_forecast_display", formatMoney(forecast, currency));
         snap.put("show_forecast", total != forecast);
         JSONObject cards = dashboard.optJSONObject("credit_cards_summary");
-        long cashCents = sumBalanceByType(accounts, "cash", currency);
-        long bankCents = sumBalanceByType(accounts, "bank", currency);
+        long cashCents = sumBalanceByType(wallets, "cash", currency);
+        long bankCents = sumBalanceByType(wallets, "bank", currency);
         long creditCents =
                 cards != null
                         ? cards.optLong("total_balance", 0)
-                        : sumBalanceByType(accounts, "credit_card", currency);
+                        : sumBalanceByType(wallets, "credit_card", currency);
         String cashDisplay = formatMoney(cashCents, currency);
         String bankDisplay = formatMoney(bankCents, currency);
         String creditDisplay = formatMoney(creditCents, currency);
@@ -144,21 +144,21 @@ public class WidgetRefreshWorker extends Worker {
         }
         snap.put("budget", pickBudget(budget.optJSONArray("items"), currency));
         snap.put("upcoming", buildUpcoming(credits, debts, future, subscriptions, recurring, currency));
-        JSONArray accountsOut = new JSONArray();
-        if (accounts != null) {
-            for (int i = 0; i < accounts.length(); i++) {
-                JSONObject a = accounts.getJSONObject(i);
+        JSONArray walletsOut = new JSONArray();
+        if (wallets != null) {
+            for (int i = 0; i < wallets.length(); i++) {
+                JSONObject a = wallets.getJSONObject(i);
                 if (!"active".equals(a.optString("status", "active"))) continue;
                 JSONObject item = new JSONObject();
                 item.put("id", a.optString("id"));
                 item.put("name", a.optString("name"));
                 item.put("balance_display", formatMoney(a.optLong("balance", 0), currency));
                 item.put("is_primary", a.optBoolean("is_primary", false));
-                accountsOut.put(item);
+                walletsOut.put(item);
             }
         }
-        snap.put("accounts", accountsOut);
-        if (hasOtherCurrencies(accounts, currency)) {
+        snap.put("wallets", walletsOut);
+        if (hasOtherCurrencies(wallets, currency)) {
             snap.put(
                     "other_currencies_display",
                     "en".equalsIgnoreCase(language) ? "+ other currencies" : "+ другие валюты");
@@ -168,16 +168,16 @@ public class WidgetRefreshWorker extends Worker {
         return snap;
     }
 
-    private static boolean matchesProfileCurrency(JSONObject account, String profileCurrency) {
-        String code = account.optString("currency", "");
+    private static boolean matchesProfileCurrency(JSONObject wallet, String profileCurrency) {
+        String code = wallet.optString("currency", "");
         if (code == null || code.isEmpty()) return true;
         return code.equals(profileCurrency);
     }
 
-    private static boolean hasOtherCurrencies(JSONArray accounts, String profileCurrency) {
-        if (accounts == null) return false;
-        for (int i = 0; i < accounts.length(); i++) {
-            JSONObject a = accounts.optJSONObject(i);
+    private static boolean hasOtherCurrencies(JSONArray wallets, String profileCurrency) {
+        if (wallets == null) return false;
+        for (int i = 0; i < wallets.length(); i++) {
+            JSONObject a = wallets.optJSONObject(i);
             if (a == null) continue;
             String code = a.optString("currency", "");
             if (code != null && !code.isEmpty() && !code.equals(profileCurrency)) return true;
@@ -185,11 +185,11 @@ public class WidgetRefreshWorker extends Worker {
         return false;
     }
 
-    private static long sumBalanceByType(JSONArray accounts, String type, String profileCurrency) {
-        if (accounts == null) return 0;
+    private static long sumBalanceByType(JSONArray wallets, String type, String profileCurrency) {
+        if (wallets == null) return 0;
         long sum = 0;
-        for (int i = 0; i < accounts.length(); i++) {
-            JSONObject a = accounts.optJSONObject(i);
+        for (int i = 0; i < wallets.length(); i++) {
+            JSONObject a = wallets.optJSONObject(i);
             if (a == null) continue;
             if (!"active".equals(a.optString("status", "active"))) continue;
             if (!type.equals(a.optString("type"))) continue;
@@ -249,7 +249,7 @@ public class WidgetRefreshWorker extends Worker {
                 item.put("id", c.optString("id"));
                 String name = c.optString("name", "").trim();
                 item.put("title", name.isEmpty() ? "Credit" : name);
-                item.put("subtitle", c.optString("debit_account_name", ""));
+                item.put("subtitle", c.optString("debit_wallet_name", ""));
                 item.put("date", date);
                 if (c.has("next_payment_amount") && !c.isNull("next_payment_amount")) {
                     item.put("amount_display", formatMoney(c.optLong("next_payment_amount"), currency));
@@ -292,7 +292,7 @@ public class WidgetRefreshWorker extends Worker {
                 String title = tx.optString("description", "").trim();
                 if (title.isEmpty()) title = tx.optString("category_name", "Payment");
                 item.put("title", title);
-                item.put("subtitle", tx.optString("account_name", ""));
+                item.put("subtitle", tx.optString("wallet_name", ""));
                 item.put("date", tx.optString("transaction_date", ""));
                 item.put("amount_display", formatMoney(tx.optLong("amount", 0), currency));
                 item.put("route", "/transactions");
@@ -310,7 +310,7 @@ public class WidgetRefreshWorker extends Worker {
                 item.put("id", s.optString("id"));
                 String name = s.optString("name", "").trim();
                 item.put("title", name.isEmpty() ? "Subscription" : name);
-                item.put("subtitle", s.optString("account_name", ""));
+                item.put("subtitle", s.optString("wallet_name", ""));
                 item.put("date", date);
                 item.put("amount_display", formatMoney(s.optLong("amount", 0), currency));
                 item.put("route", "/subscriptions");
@@ -329,7 +329,7 @@ public class WidgetRefreshWorker extends Worker {
                 String title = r.optString("description", "").trim();
                 if (title.isEmpty()) title = r.optString("category_name", "Recurring");
                 item.put("title", title);
-                item.put("subtitle", r.optString("account_name", ""));
+                item.put("subtitle", r.optString("wallet_name", ""));
                 item.put("date", date);
                 item.put("amount_display", formatMoney(r.optLong("amount", 0), currency));
                 item.put("route", "/recurring-operations");

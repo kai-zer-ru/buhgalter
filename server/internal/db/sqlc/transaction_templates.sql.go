@@ -7,11 +7,12 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const countTransactionTemplatesByUser = `-- name: CountTransactionTemplatesByUser :one
-SELECT COUNT(*) FROM transaction_templates WHERE user_id = ?
+SELECT COUNT(*) FROM transaction_templates WHERE user_id = $1
 `
 
 func (q *Queries) CountTransactionTemplatesByUser(ctx context.Context, userID string) (int64, error) {
@@ -23,7 +24,7 @@ func (q *Queries) CountTransactionTemplatesByUser(ctx context.Context, userID st
 
 const deleteTransactionTemplate = `-- name: DeleteTransactionTemplate :execrows
 DELETE FROM transaction_templates
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteTransactionTemplateParams struct {
@@ -40,7 +41,7 @@ func (q *Queries) DeleteTransactionTemplate(ctx context.Context, arg DeleteTrans
 }
 
 const deleteTransactionTemplateTags = `-- name: DeleteTransactionTemplateTags :exec
-DELETE FROM transaction_template_tags WHERE template_id = ?
+DELETE FROM transaction_template_tags WHERE template_id = $1
 `
 
 func (q *Queries) DeleteTransactionTemplateTags(ctx context.Context, templateID string) error {
@@ -51,11 +52,11 @@ func (q *Queries) DeleteTransactionTemplateTags(ctx context.Context, templateID 
 const getTransactionTemplateByID = `-- name: GetTransactionTemplateByID :one
 SELECT
     id, user_id, name, type,
-    account_id, to_account_id, category_id, subcategory_id,
-    amount, description, merchant_id, icon, sort_order,
+    wallet_id, to_wallet_id, category_id, subcategory_id,
+    amount, description, shop_id, icon, sort_order,
     created_at, updated_at
 FROM transaction_templates
-WHERE id = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id = $1 AND user_id = ANY($2::text[])
 `
 
 type GetTransactionTemplateByIDParams struct {
@@ -64,31 +65,20 @@ type GetTransactionTemplateByIDParams struct {
 }
 
 func (q *Queries) GetTransactionTemplateByID(ctx context.Context, arg GetTransactionTemplateByIDParams) (TransactionTemplate, error) {
-	query := getTransactionTemplateByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getTransactionTemplateByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i TransactionTemplate
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
 		&i.Name,
 		&i.Type,
-		&i.AccountID,
-		&i.ToAccountID,
+		&i.WalletID,
+		&i.ToWalletID,
 		&i.CategoryID,
 		&i.SubcategoryID,
 		&i.Amount,
 		&i.Description,
-		&i.MerchantID,
+		&i.ShopID,
 		&i.Icon,
 		&i.SortOrder,
 		&i.CreatedAt,
@@ -100,14 +90,14 @@ func (q *Queries) GetTransactionTemplateByID(ctx context.Context, arg GetTransac
 const insertTransactionTemplate = `-- name: InsertTransactionTemplate :exec
 INSERT INTO transaction_templates (
     id, user_id, name, type,
-    account_id, to_account_id, category_id, subcategory_id,
-    amount, description, merchant_id, icon, sort_order,
+    wallet_id, to_wallet_id, category_id, subcategory_id,
+    amount, description, shop_id, icon, sort_order,
     created_at, updated_at
 ) VALUES (
-    ?, ?, ?, ?,
-    ?, ?, ?, ?,
-    ?, ?, ?, ?, ?,
-    ?, ?
+    $1, $2, $3, $4,
+    $5, $6, $7, $8,
+    $9, $10, $11, $12, $13,
+    $14, $15
 )
 `
 
@@ -116,13 +106,13 @@ type InsertTransactionTemplateParams struct {
 	UserID        string  `json:"user_id"`
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
-	AccountID     *string `json:"account_id"`
-	ToAccountID   *string `json:"to_account_id"`
+	WalletID      *string `json:"wallet_id"`
+	ToWalletID    *string `json:"to_wallet_id"`
 	CategoryID    *string `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Amount        *int64  `json:"amount"`
 	Description   *string `json:"description"`
-	MerchantID    *string `json:"merchant_id"`
+	ShopID        *string `json:"shop_id"`
 	Icon          *string `json:"icon"`
 	SortOrder     int64   `json:"sort_order"`
 	CreatedAt     string  `json:"created_at"`
@@ -135,13 +125,13 @@ func (q *Queries) InsertTransactionTemplate(ctx context.Context, arg InsertTrans
 		arg.UserID,
 		arg.Name,
 		arg.Type,
-		arg.AccountID,
-		arg.ToAccountID,
+		arg.WalletID,
+		arg.ToWalletID,
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.Amount,
 		arg.Description,
-		arg.MerchantID,
+		arg.ShopID,
 		arg.Icon,
 		arg.SortOrder,
 		arg.CreatedAt,
@@ -152,7 +142,7 @@ func (q *Queries) InsertTransactionTemplate(ctx context.Context, arg InsertTrans
 
 const insertTransactionTemplateTag = `-- name: InsertTransactionTemplateTag :exec
 INSERT INTO transaction_template_tags (template_id, tag_id)
-VALUES (?, ?)
+VALUES ($1, $2)
 `
 
 type InsertTransactionTemplateTagParams struct {
@@ -169,8 +159,8 @@ const listTagsByTemplateID = `-- name: ListTagsByTemplateID :many
 SELECT tg.id, tg.user_id, tg.name, tg.created_at
 FROM transaction_template_tags tt
 JOIN tags tg ON tg.id = tt.tag_id
-WHERE tt.template_id = ?
-ORDER BY tg.name COLLATE NOCASE ASC
+WHERE tt.template_id = $1
+ORDER BY lower(tg.name) ASC
 `
 
 func (q *Queries) ListTagsByTemplateID(ctx context.Context, templateID string) ([]Tag, error) {
@@ -205,8 +195,8 @@ const listTagsForTemplates = `-- name: ListTagsForTemplates :many
 SELECT tt.template_id, tg.id AS tag_id, tg.name AS tag_name
 FROM transaction_template_tags tt
 JOIN tags tg ON tg.id = tt.tag_id
-WHERE tt.template_id IN (/*SLICE:template_ids*/?)
-ORDER BY tg.name COLLATE NOCASE ASC
+WHERE tt.template_id = ANY($1::text[])
+ORDER BY lower(tg.name) ASC
 `
 
 type ListTagsForTemplatesRow struct {
@@ -216,17 +206,7 @@ type ListTagsForTemplatesRow struct {
 }
 
 func (q *Queries) ListTagsForTemplates(ctx context.Context, templateIds []string) ([]ListTagsForTemplatesRow, error) {
-	query := listTagsForTemplates
-	var queryParams []interface{}
-	if len(templateIds) > 0 {
-		for _, v := range templateIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:template_ids*/?", strings.Repeat(",?", len(templateIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:template_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTagsForTemplates, pq.Array(templateIds))
 	if err != nil {
 		return nil, err
 	}
@@ -251,26 +231,16 @@ func (q *Queries) ListTagsForTemplates(ctx context.Context, templateIds []string
 const listTransactionTemplatesByUser = `-- name: ListTransactionTemplatesByUser :many
 SELECT
     id, user_id, name, type,
-    account_id, to_account_id, category_id, subcategory_id,
-    amount, description, merchant_id, icon, sort_order,
+    wallet_id, to_wallet_id, category_id, subcategory_id,
+    amount, description, shop_id, icon, sort_order,
     created_at, updated_at
 FROM transaction_templates
-WHERE user_id IN (/*SLICE:owner_ids*/?)
-ORDER BY sort_order ASC, name COLLATE NOCASE ASC
+WHERE user_id = ANY($1::text[])
+ORDER BY sort_order ASC, name ASC
 `
 
 func (q *Queries) ListTransactionTemplatesByUser(ctx context.Context, ownerIds []string) ([]TransactionTemplate, error) {
-	query := listTransactionTemplatesByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTransactionTemplatesByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -283,13 +253,13 @@ func (q *Queries) ListTransactionTemplatesByUser(ctx context.Context, ownerIds [
 			&i.UserID,
 			&i.Name,
 			&i.Type,
-			&i.AccountID,
-			&i.ToAccountID,
+			&i.WalletID,
+			&i.ToWalletID,
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.Amount,
 			&i.Description,
-			&i.MerchantID,
+			&i.ShopID,
 			&i.Icon,
 			&i.SortOrder,
 			&i.CreatedAt,
@@ -311,7 +281,7 @@ func (q *Queries) ListTransactionTemplatesByUser(ctx context.Context, ownerIds [
 const maxTransactionTemplateSortOrder = `-- name: MaxTransactionTemplateSortOrder :one
 SELECT COALESCE(MAX(sort_order), 0)
 FROM transaction_templates
-WHERE user_id = ?
+WHERE user_id = $1
 `
 
 func (q *Queries) MaxTransactionTemplateSortOrder(ctx context.Context, userID string) (interface{}, error) {
@@ -323,30 +293,30 @@ func (q *Queries) MaxTransactionTemplateSortOrder(ctx context.Context, userID st
 
 const updateTransactionTemplate = `-- name: UpdateTransactionTemplate :execrows
 UPDATE transaction_templates
-SET name = ?,
-    type = ?,
-    account_id = ?,
-    to_account_id = ?,
-    category_id = ?,
-    subcategory_id = ?,
-    amount = ?,
-    description = ?,
-    merchant_id = ?,
-    icon = ?,
-    updated_at = ?
-WHERE id = ? AND user_id = ?
+SET name = $1,
+    type = $2,
+    wallet_id = $3,
+    to_wallet_id = $4,
+    category_id = $5,
+    subcategory_id = $6,
+    amount = $7,
+    description = $8,
+    shop_id = $9,
+    icon = $10,
+    updated_at = $11
+WHERE id = $12 AND user_id = $13
 `
 
 type UpdateTransactionTemplateParams struct {
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
-	AccountID     *string `json:"account_id"`
-	ToAccountID   *string `json:"to_account_id"`
+	WalletID      *string `json:"wallet_id"`
+	ToWalletID    *string `json:"to_wallet_id"`
 	CategoryID    *string `json:"category_id"`
 	SubcategoryID *string `json:"subcategory_id"`
 	Amount        *int64  `json:"amount"`
 	Description   *string `json:"description"`
-	MerchantID    *string `json:"merchant_id"`
+	ShopID        *string `json:"shop_id"`
 	Icon          *string `json:"icon"`
 	UpdatedAt     string  `json:"updated_at"`
 	ID            string  `json:"id"`
@@ -357,13 +327,13 @@ func (q *Queries) UpdateTransactionTemplate(ctx context.Context, arg UpdateTrans
 	result, err := q.db.ExecContext(ctx, updateTransactionTemplate,
 		arg.Name,
 		arg.Type,
-		arg.AccountID,
-		arg.ToAccountID,
+		arg.WalletID,
+		arg.ToWalletID,
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.Amount,
 		arg.Description,
-		arg.MerchantID,
+		arg.ShopID,
 		arg.Icon,
 		arg.UpdatedAt,
 		arg.ID,
@@ -377,8 +347,8 @@ func (q *Queries) UpdateTransactionTemplate(ctx context.Context, arg UpdateTrans
 
 const updateTransactionTemplateSortOrder = `-- name: UpdateTransactionTemplateSortOrder :exec
 UPDATE transaction_templates
-SET sort_order = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET sort_order = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type UpdateTransactionTemplateSortOrderParams struct {

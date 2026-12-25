@@ -7,16 +7,16 @@
 		createImportJob,
 		exportCSVUrl,
 		getImportJob,
-		listAccounts,
+		listWallets,
 		listBanks,
 		listCategories,
 		listSubcategories,
 		peekImportHeaders,
 		previewImport,
-		type Account,
-		type AccountMapEntry,
-		type AccountMappingSuggestion,
-		type AccountType,
+		type Wallet,
+		type WalletMapEntry,
+		type WalletMappingSuggestion,
+		type WalletType,
 		type Bank,
 		type Category,
 		type CategoryMapEntry,
@@ -42,7 +42,7 @@
 	import { toast } from '$lib/toast';
 	import {
 		IMPORT_COLUMN_FIELDS,
-		accountTypeLabel,
+		walletTypeLabel,
 		guessColumnMap,
 		isColumnMapValid,
 		type ImportColumnField
@@ -50,20 +50,23 @@
 	import { tick } from 'svelte';
 	import Select from '$lib/components/Select.svelte';
 	import {
-		accountSelectOptions,
+		walletSelectOptions,
+		bankSelectOptions,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
+	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import { dateOnlyPicker } from '$lib/datetime-picker-standards';
 	import PageTabs from '$lib/components/PageTabs.svelte';
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
+	import { featureFlags, isFeatureEnabled } from '$lib/features';
 
 	type Step =
 		| 'upload'
 		| 'settings'
 		| 'mapping'
-		| 'accounts'
+		| 'wallets'
 		| 'categories'
 		| 'subcategories'
 		| 'preview'
@@ -95,11 +98,11 @@
 	let finalReport = $state<ImportReport | null>(null);
 	let importJob = $state<ImportJob | null>(storedImport ? jobFromSnapshot(storedImport) : null);
 	let importPollingToken = 0;
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let banks = $state<Bank[]>([]);
 	let categories = $state<Category[]>([]);
 	let subcategoriesByCategory = $state<Record<string, Subcategory[]>>({});
-	let accountMap = $state<Record<string, AccountMapEntry>>({});
+	let walletMap = $state<Record<string, WalletMapEntry>>({});
 	let categoryMap = $state<Record<string, CategoryMapEntry>>({});
 	let subcategoryMap = $state<Record<string, SubcategoryMapEntry>>({});
 	let autoSubcategory = $state(true);
@@ -109,7 +112,7 @@
 
 	let exportFrom = $state('2025-01-01');
 	let exportTo = $state(new Date().toISOString().slice(0, 10));
-	let exportAccountId = $state('');
+	let exportWalletId = $state('');
 	let exportCategoryId = $state('');
 	let exportFormat = $state<'buhgalter' | 'cubux'>('buhgalter');
 
@@ -123,7 +126,7 @@
 
 	async function loadExportCatalogs() {
 		try {
-			[accounts, banks] = await Promise.all([listAccounts(), listBanks()]);
+			[wallets, banks] = await Promise.all([listWallets(), listBanks()]);
 			const [expense, income] = await Promise.all([
 				listCategories('expense'),
 				listCategories('income')
@@ -147,8 +150,8 @@
 			errors: [],
 			logs: [],
 			preview: [],
-			accounts_to_create: [],
-			account_mappings: [],
+			wallets_to_create: [],
+			wallet_mappings: [],
 			category_mappings: [],
 			subcategory_mappings: [],
 			categories_to_create: []
@@ -233,7 +236,7 @@
 			preset,
 			deduplicate,
 			column_map: preset === 'custom' ? columnMap : undefined,
-			account_map: accountMap,
+			wallet_map: walletMap,
 			category_map: categoryMap,
 			subcategory_map: subcategoryMap,
 			auto_subcategory: autoSubcategory
@@ -284,8 +287,8 @@
 			errors: r.errors ?? [],
 			logs: r.logs ?? [],
 			preview: r.preview ?? [],
-			accounts_to_create: r.accounts_to_create ?? [],
-			account_mappings: r.account_mappings ?? [],
+			wallets_to_create: r.wallets_to_create ?? [],
+			wallet_mappings: r.wallet_mappings ?? [],
 			category_mappings: r.category_mappings ?? [],
 			subcategory_mappings: r.subcategory_mappings ?? [],
 			categories_to_create: r.categories_to_create ?? []
@@ -293,7 +296,7 @@
 	}
 
 	function wizardStepAfterPreview(raw: ImportReport): Step {
-		if (raw.account_mappings.length > 0) return 'accounts';
+		if (raw.wallet_mappings.length > 0) return 'wallets';
 		if (raw.category_mappings.length > 0) return 'categories';
 		if (!autoSubcategory && raw.subcategory_mappings.length > 0) return 'subcategories';
 		return 'preview';
@@ -308,7 +311,7 @@
 		loading = true;
 		try {
 			const raw = normalizeImportReport(await previewImport(importOpts()));
-			initAccountMapFromReport(raw.account_mappings);
+			initWalletMapFromReport(raw.wallet_mappings);
 			initCategoryMapFromReport(raw.category_mappings);
 			initSubcategoryMapFromReport(raw.subcategory_mappings);
 			loading = false;
@@ -403,30 +406,30 @@
 		await Promise.all(Object.keys(categoryIdSet).map((id) => ensureSubcategoriesLoaded(id)));
 	}
 
-	function initAccountMapFromReport(mappings: AccountMappingSuggestion[]) {
-		const next: Record<string, AccountMapEntry> = {};
+	function initWalletMapFromReport(mappings: WalletMappingSuggestion[]) {
+		const next: Record<string, WalletMapEntry> = {};
 		for (const m of mappings) {
 			next[m.file_name] = {
 				mode: m.mode,
-				account_id: m.account_id,
-				account_type: m.account_type ?? 'cash',
+				wallet_id: m.wallet_id,
+				wallet_type: m.wallet_type ?? 'cash',
 				bank_id: m.bank_id,
 				credit_limit: m.credit_limit,
 				initial_balance: m.initial_balance
 			};
 		}
-		accountMap = next;
+		walletMap = next;
 	}
 
-	function setAccountMapMode(fileName: string, mode: 'create' | 'existing') {
-		const prev = accountMap[fileName];
-		const suggestion = report?.account_mappings?.find((m) => m.file_name === fileName);
+	function setWalletMapMode(fileName: string, mode: 'create' | 'existing') {
+		const prev = walletMap[fileName];
+		const suggestion = report?.wallet_mappings?.find((m) => m.file_name === fileName);
 		if (mode === 'create') {
-			accountMap = {
-				...accountMap,
+			walletMap = {
+				...walletMap,
 				[fileName]: {
 					mode: 'create',
-					account_type: prev?.account_type ?? suggestion?.account_type ?? 'cash',
+					wallet_type: prev?.wallet_type ?? suggestion?.wallet_type ?? 'cash',
 					bank_id: prev?.bank_id ?? suggestion?.bank_id,
 					credit_limit: prev?.credit_limit ?? suggestion?.credit_limit,
 					initial_balance: prev?.initial_balance ?? suggestion?.initial_balance
@@ -434,40 +437,40 @@
 			};
 			return;
 		}
-		const fallbackId = prev?.account_id ?? suggestion?.account_id ?? accounts[0]?.id ?? '';
-		accountMap = { ...accountMap, [fileName]: { mode: 'existing', account_id: fallbackId } };
+		const fallbackId = prev?.wallet_id ?? suggestion?.wallet_id ?? wallets[0]?.id ?? '';
+		walletMap = { ...walletMap, [fileName]: { mode: 'existing', wallet_id: fallbackId } };
 	}
 
-	function setAccountMapExisting(fileName: string, accountId: string) {
-		accountMap = { ...accountMap, [fileName]: { mode: 'existing', account_id: accountId } };
+	function setWalletMapExisting(fileName: string, walletId: string) {
+		walletMap = { ...walletMap, [fileName]: { mode: 'existing', wallet_id: walletId } };
 	}
 
-	function setAccountMapType(fileName: string, accountType: AccountType) {
-		const prev = accountMap[fileName];
-		const suggestion = report?.account_mappings?.find((m) => m.file_name === fileName);
+	function setWalletMapType(fileName: string, walletType: WalletType) {
+		const prev = walletMap[fileName];
+		const suggestion = report?.wallet_mappings?.find((m) => m.file_name === fileName);
 		const bankDefault =
-			accountType === 'bank' || accountType === 'credit_card'
+			walletType === 'bank' || walletType === 'credit_card' || walletType === 'deposit'
 				? (prev?.bank_id ?? suggestion?.bank_id ?? banks[0]?.id ?? '')
 				: undefined;
-		accountMap = {
-			...accountMap,
+		walletMap = {
+			...walletMap,
 			[fileName]: {
 				mode: 'create',
-				account_type: accountType,
+				wallet_type: walletType,
 				bank_id: bankDefault,
-				credit_limit: accountType === 'credit_card' ? prev?.credit_limit : undefined,
+				credit_limit: walletType === 'credit_card' ? prev?.credit_limit : undefined,
 				initial_balance: prev?.initial_balance ?? suggestion?.initial_balance
 			}
 		};
 	}
 
-	function setAccountMapBank(fileName: string, bankId: string) {
-		const prev = accountMap[fileName];
-		accountMap = {
-			...accountMap,
+	function setWalletMapBank(fileName: string, bankId: string) {
+		const prev = walletMap[fileName];
+		walletMap = {
+			...walletMap,
 			[fileName]: {
 				mode: 'create',
-				account_type: prev?.account_type ?? 'bank',
+				wallet_type: prev?.wallet_type ?? 'bank',
 				bank_id: bankId,
 				credit_limit: prev?.credit_limit,
 				initial_balance: prev?.initial_balance
@@ -475,13 +478,13 @@
 		};
 	}
 
-	function setAccountMapCreditLimit(fileName: string, creditLimit: string) {
-		const prev = accountMap[fileName];
-		accountMap = {
-			...accountMap,
+	function setWalletMapCreditLimit(fileName: string, creditLimit: string) {
+		const prev = walletMap[fileName];
+		walletMap = {
+			...walletMap,
 			[fileName]: {
 				mode: 'create',
-				account_type: 'credit_card',
+				wallet_type: 'credit_card',
 				bank_id: prev?.bank_id ?? banks[0]?.id ?? '',
 				credit_limit: creditLimit,
 				initial_balance: prev?.initial_balance
@@ -489,65 +492,73 @@
 		};
 	}
 
-	function mapEntry(m: AccountMappingSuggestion): AccountMapEntry {
-		const entry = accountMap[m.file_name];
+	function mapEntry(m: WalletMappingSuggestion): WalletMapEntry {
+		const entry = walletMap[m.file_name];
 		return {
 			mode: (entry?.mode ?? m.mode) as 'create' | 'existing',
-			account_id: entry?.account_id ?? m.account_id ?? '',
-			account_type: entry?.account_type ?? m.account_type ?? 'cash',
+			wallet_id: entry?.wallet_id ?? m.wallet_id ?? '',
+			wallet_type: entry?.wallet_type ?? m.wallet_type ?? 'cash',
 			bank_id: entry?.bank_id ?? m.bank_id ?? '',
 			credit_limit: entry?.credit_limit ?? m.credit_limit ?? '',
-			initial_balance: entry?.initial_balance ?? m.initial_balance ?? ''
+			initial_balance: entry?.initial_balance ?? m.initial_balance ?? '',
+			opened_on: entry?.opened_on ?? '',
+			target_amount: entry?.target_amount ?? '',
+			interest_rate: entry?.interest_rate
 		};
 	}
 
-	function syncAccountMapFromUI() {
-		const next: Record<string, AccountMapEntry> = {};
-		for (const m of report?.account_mappings ?? []) {
+	function syncWalletMapFromUI() {
+		const next: Record<string, WalletMapEntry> = {};
+		for (const m of report?.wallet_mappings ?? []) {
 			const entry = mapEntry(m);
 			next[m.file_name] =
 				entry.mode === 'create'
 					? {
 							mode: 'create',
-							account_type: entry.account_type ?? 'cash',
+							wallet_type: entry.wallet_type ?? 'cash',
 							bank_id:
-								entry.account_type === 'bank' || entry.account_type === 'credit_card'
+								entry.wallet_type === 'bank' ||
+								entry.wallet_type === 'credit_card' ||
+								entry.wallet_type === 'deposit'
 									? entry.bank_id
 									: undefined,
-							credit_limit: entry.account_type === 'credit_card' ? entry.credit_limit : undefined,
-							initial_balance: entry.initial_balance
+							credit_limit: entry.wallet_type === 'credit_card' ? entry.credit_limit : undefined,
+							initial_balance: entry.initial_balance,
+							opened_on: entry.wallet_type === 'deposit' ? entry.opened_on : undefined,
+							target_amount: entry.wallet_type === 'deposit' ? entry.target_amount : undefined,
+							interest_rate: entry.wallet_type === 'deposit' ? entry.interest_rate : undefined
 						}
-					: { mode: 'existing', account_id: entry.account_id };
+					: { mode: 'existing', wallet_id: entry.wallet_id };
 		}
-		accountMap = next;
+		walletMap = next;
 	}
 
-	function validateAccountMap(): boolean {
-		for (const m of report?.account_mappings ?? []) {
+	function validateWalletMap(): boolean {
+		for (const m of report?.wallet_mappings ?? []) {
 			const entry = mapEntry(m);
-			if (entry.mode === 'existing' && !entry.account_id) {
-				toast.error($_('import.accounts.pick_existing', { values: { name: m.file_name } }));
+			if (entry.mode === 'existing' && !entry.wallet_id) {
+				toast.error($_('import.wallets.pick_existing', { values: { name: m.file_name } }));
 				return false;
 			}
 			if (
 				entry.mode === 'create' &&
-				(entry.account_type === 'bank' || entry.account_type === 'credit_card') &&
+				(entry.wallet_type === 'bank' || entry.wallet_type === 'credit_card') &&
 				!entry.bank_id
 			) {
-				toast.error($_('import.accounts.pick_bank', { values: { name: m.file_name } }));
+				toast.error($_('import.wallets.pick_bank', { values: { name: m.file_name } }));
 				return false;
 			}
-			if (entry.mode === 'create' && entry.account_type === 'credit_card' && !entry.credit_limit) {
-				toast.error($_('import.accounts.pick_credit_limit', { values: { name: m.file_name } }));
+			if (entry.mode === 'create' && entry.wallet_type === 'credit_card' && !entry.credit_limit) {
+				toast.error($_('import.wallets.pick_credit_limit', { values: { name: m.file_name } }));
 				return false;
 			}
 		}
 		return true;
 	}
 
-	function goFromAccounts() {
-		syncAccountMapFromUI();
-		if (!validateAccountMap()) return;
+	function goFromWallets() {
+		syncWalletMapFromUI();
+		if (!validateWalletMap()) return;
 		step = (report?.category_mappings?.length ?? 0) > 0 ? 'categories' : 'preview';
 		if (step === 'preview') {
 			newImportAttemptKey();
@@ -778,7 +789,7 @@
 		clearStoredImportJob();
 		fileHeaders = [];
 		columnMap = {};
-		accountMap = {};
+		walletMap = {};
 		categoryMap = {};
 		subcategoryMap = {};
 		subcategoriesByCategory = {};
@@ -786,8 +797,8 @@
 		importAttemptKey = '';
 	}
 
-	function accountOptionLabel(acc: Account): string {
-		return `${acc.name} (${accountTypeLabel(acc.type, $_)})`;
+	function walletOptionLabel(acc: Wallet): string {
+		return `${acc.name} (${walletTypeLabel(acc.type, $_)})`;
 	}
 
 	function progressPercent(total: number, processed: number): number {
@@ -821,11 +832,11 @@
 		return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
 	}
 
-	const exportAccountOptions = $derived.by(() => {
+	const exportWalletOptions = $derived.by(() => {
 		void $locale;
 		return [
-			{ value: '', label: tr('import.export.all_accounts') },
-			...accountSelectOptions(accounts, accountOptionLabel)
+			{ value: '', label: tr('import.export.all_wallets') },
+			...walletSelectOptions(wallets, walletOptionLabel)
 		];
 	});
 	const exportCategoryOptions = $derived.by(() => {
@@ -846,32 +857,32 @@
 			...fileHeaders.map((header) => ({ value: header, label: header }))
 		];
 	});
-	const accountModeOptions = $derived.by(() => {
+	const walletModeOptions = $derived.by(() => {
 		void $locale;
 		return [
-			{ value: 'create', label: tr('import.accounts.create') },
-			{ value: 'existing', label: tr('import.accounts.map_existing') }
+			{ value: 'create', label: tr('import.wallets.create') },
+			{ value: 'existing', label: tr('import.wallets.map_existing') }
 		];
 	});
-	const bankSelectOptions = $derived.by(() => {
+	const bankSelectItems = $derived.by(() => {
 		void $locale;
 		return [
-			{ value: '', label: tr('import.accounts.pick_bank_short') },
-			...banks.map((bank) => ({ value: bank.id, label: bank.name }))
+			{ value: '', label: tr('import.wallets.pick_bank_short') },
+			...bankSelectOptions(banks)
 		];
 	});
 	const categoryModeOptions = $derived.by(() => {
 		void $locale;
 		return [
-			{ value: 'create', label: tr('import.accounts.create') },
-			{ value: 'existing', label: tr('import.accounts.map_existing') }
+			{ value: 'create', label: tr('import.wallets.create') },
+			{ value: 'existing', label: tr('import.wallets.map_existing') }
 		];
 	});
 	const subcategoryModeOptions = $derived.by(() => {
 		void $locale;
 		return [
-			{ value: 'create', label: tr('import.accounts.create') },
-			{ value: 'existing', label: tr('import.accounts.map_existing') }
+			{ value: 'create', label: tr('import.wallets.create') },
+			{ value: 'existing', label: tr('import.wallets.map_existing') }
 		];
 	});
 </script>
@@ -916,9 +927,9 @@
 					/>
 				</div>
 				<Select
-					label={$_('import.export.account')}
-					bind:value={exportAccountId}
-					options={exportAccountOptions}
+					label={$_('import.export.wallet')}
+					bind:value={exportWalletId}
+					options={exportWalletOptions}
 				/>
 				<Select
 					label={$_('import.export.category')}
@@ -933,7 +944,7 @@
 					window.location.href = exportCSVUrl({
 						from: exportFrom.split('T')[0],
 						to: exportTo.split('T')[0],
-						account_id: exportAccountId || undefined,
+						wallet_id: exportWalletId || undefined,
 						category_id: exportCategoryId || undefined,
 						format: exportFormat
 					});
@@ -1068,25 +1079,25 @@
 					</button>
 				</div>
 			</div>
-		{:else if step === 'accounts' && report}
+		{:else if step === 'wallets' && report}
 			<div class="card space-y-4">
-				<h2 class="font-semibold">{$_('import.accounts.title')}</h2>
-				<p class="text-sm" style:color="var(--text-muted)">{$_('import.accounts.hint')}</p>
+				<h2 class="font-semibold">{$_('import.wallets.title')}</h2>
+				<p class="text-sm" style:color="var(--text-muted)">{$_('import.wallets.hint')}</p>
 				<p class="text-xs" style:color="var(--text-muted)">
-					{$_('import.accounts.unique_note', {
-						values: { count: report.account_mappings?.length ?? 0 }
+					{$_('import.wallets.unique_note', {
+						values: { count: report.wallet_mappings?.length ?? 0 }
 					})}
 				</p>
 				<div
 					class="hidden gap-x-4 px-1 text-xs font-medium tracking-wide sm:grid sm:grid-cols-[minmax(5rem,0.75fr)_minmax(9rem,1fr)_minmax(12rem,2fr)]"
 					style:color="var(--text-muted)"
 				>
-					<span>{$_('import.accounts.file_name')}</span>
-					<span>{$_('import.accounts.action')}</span>
-					<span>{$_('import.accounts.account')}</span>
+					<span>{$_('import.wallets.file_name')}</span>
+					<span>{$_('import.wallets.action')}</span>
+					<span>{$_('import.wallets.wallet')}</span>
 				</div>
 				<div class="divide-y rounded-xl border" style:border-color="var(--border)">
-					{#each report.account_mappings ?? [] as m (m.file_name)}
+					{#each report.wallet_mappings ?? [] as m (m.file_name)}
 						{@const entry = mapEntry(m)}
 						<div
 							class="grid grid-cols-1 gap-3 p-3 sm:grid-cols-[minmax(5rem,0.75fr)_minmax(9rem,1fr)_minmax(12rem,2fr)] sm:items-center sm:gap-x-4 sm:py-3"
@@ -1096,7 +1107,7 @@
 									class="mb-1 block text-xs font-medium sm:hidden"
 									style:color="var(--text-muted)"
 								>
-									{$_('import.accounts.file_name')}
+									{$_('import.wallets.file_name')}
 								</span>
 								<span class="block truncate text-sm font-medium">{m.file_name}</span>
 							</div>
@@ -1105,13 +1116,13 @@
 									class="mb-1 block text-xs font-medium sm:hidden"
 									style:color="var(--text-muted)"
 								>
-									{$_('import.accounts.action')}
+									{$_('import.wallets.action')}
 								</span>
 								<Select
 									controlled
 									value={entry.mode}
-									onchange={(next) => setAccountMapMode(m.file_name, next as 'create' | 'existing')}
-									options={accountModeOptions}
+									onchange={(next) => setWalletMapMode(m.file_name, next as 'create' | 'existing')}
+									options={walletModeOptions}
 									usePortal
 								/>
 							</div>
@@ -1120,16 +1131,16 @@
 									class="mb-1 block text-xs font-medium sm:hidden"
 									style:color="var(--text-muted)"
 								>
-									{$_('import.accounts.account')}
+									{$_('import.wallets.wallet')}
 								</span>
 								{#if entry.mode === 'existing'}
 									<Select
 										controlled
-										value={entry.account_id}
-										onchange={(next) => setAccountMapExisting(m.file_name, next)}
+										value={entry.wallet_id}
+										onchange={(next) => setWalletMapExisting(m.file_name, next)}
 										options={[
 											{ value: '', label: '—' },
-											...accountSelectOptions(accounts, accountOptionLabel)
+											...walletSelectOptions(wallets, walletOptionLabel)
 										]}
 										usePortal
 									/>
@@ -1141,51 +1152,106 @@
 										>
 											<button
 												type="button"
-												class={(entry.account_type ?? 'cash') === 'cash'
+												class={(entry.wallet_type ?? 'cash') === 'cash'
 													? 'tab tab-active !px-3 !py-1.5 text-xs'
 													: 'tab !px-3 !py-1.5 text-xs'}
-												onclick={() => setAccountMapType(m.file_name, 'cash')}
+												onclick={() => setWalletMapType(m.file_name, 'cash')}
 											>
-												{$_('accounts.type.cash')}
+												{$_('wallets.type.cash')}
 											</button>
 											<button
 												type="button"
-												class={(entry.account_type ?? 'cash') === 'bank'
+												class={(entry.wallet_type ?? 'cash') === 'bank'
 													? 'tab tab-active !px-3 !py-1.5 text-xs'
 													: 'tab !px-3 !py-1.5 text-xs'}
-												onclick={() => setAccountMapType(m.file_name, 'bank')}
+												onclick={() => setWalletMapType(m.file_name, 'bank')}
 											>
-												{$_('accounts.type.bank')}
+												{$_('wallets.type.bank')}
 											</button>
 											<button
 												type="button"
-												class={(entry.account_type ?? 'cash') === 'credit_card'
+												class={(entry.wallet_type ?? 'cash') === 'credit_card'
 													? 'tab tab-active !px-3 !py-1.5 text-xs'
 													: 'tab !px-3 !py-1.5 text-xs'}
-												onclick={() => setAccountMapType(m.file_name, 'credit_card')}
+												onclick={() => setWalletMapType(m.file_name, 'credit_card')}
 											>
-												{$_('accounts.type.credit_card')}
+												{$_('wallets.type.credit_card')}
 											</button>
+											{#if isFeatureEnabled('savings_goals', $featureFlags)}
+												<button
+													type="button"
+													class={(entry.wallet_type ?? 'cash') === 'deposit'
+														? 'tab tab-active !px-3 !py-1.5 text-xs'
+														: 'tab !px-3 !py-1.5 text-xs'}
+													onclick={() => setWalletMapType(m.file_name, 'deposit')}
+												>
+													{$_('wallets.type.deposit')}
+												</button>
+											{/if}
 										</div>
-										{#if (entry.account_type ?? 'cash') === 'bank' || (entry.account_type ?? 'cash') === 'credit_card'}
+										{#if (entry.wallet_type ?? 'cash') === 'bank' || (entry.wallet_type ?? 'cash') === 'credit_card' || (entry.wallet_type ?? 'cash') === 'deposit'}
 											<Select
 												controlled
 												value={entry.bank_id}
-												onchange={(next) => setAccountMapBank(m.file_name, next)}
-												options={bankSelectOptions}
+												onchange={(next) => setWalletMapBank(m.file_name, next)}
+												options={bankSelectItems}
 												usePortal
 											/>
 										{/if}
-										{#if (entry.account_type ?? 'cash') === 'credit_card'}
+										{#if (entry.wallet_type ?? 'cash') === 'credit_card'}
 											<input
 												class="input w-full tabular-nums"
 												value={entry.credit_limit ?? ''}
-												placeholder={$_('accounts.field.creditLimit')}
+												placeholder={$_('wallets.field.creditLimit')}
 												oninput={(e) =>
-													setAccountMapCreditLimit(
+													setWalletMapCreditLimit(
 														m.file_name,
 														(e.currentTarget as HTMLInputElement).value
 													)}
+											/>
+										{/if}
+										{#if (entry.wallet_type ?? 'cash') === 'deposit'}
+											<DateTimePicker
+												label={$_('wallets.deposit.openedOn')}
+												bind:value={
+													() => entry.opened_on ?? '',
+													(next) =>
+														(walletMap = {
+															...walletMap,
+															[m.file_name]: {
+																...mapEntry(m),
+																opened_on: next.slice(0, 10)
+															}
+														})
+												}
+												{...dateOnlyPicker}
+											/>
+											<MoneyInput
+												bind:value={
+													() => entry.target_amount ?? '',
+													(next) =>
+														(walletMap = {
+															...walletMap,
+															[m.file_name]: {
+																...mapEntry(m),
+																target_amount: next
+															}
+														})
+												}
+											/>
+											<input
+												class="input w-full"
+												value={entry.interest_rate ?? ''}
+												placeholder={$_('wallets.deposit.rate')}
+												oninput={(e) =>
+													(walletMap = {
+														...walletMap,
+														[m.file_name]: {
+															...mapEntry(m),
+															interest_rate:
+																Number((e.currentTarget as HTMLInputElement).value) || undefined
+														}
+													})}
 											/>
 										{/if}
 									</div>
@@ -1194,7 +1260,7 @@
 						</div>
 					{/each}
 				</div>
-				<button type="button" class="btn-primary" onclick={goFromAccounts}>
+				<button type="button" class="btn-primary" onclick={goFromWallets}>
 					{$_('import.settings.next')}
 				</button>
 			</div>
@@ -1297,7 +1363,7 @@
 						type="button"
 						class="btn-ghost"
 						onclick={() =>
-							(step = (report?.account_mappings?.length ?? 0) > 0 ? 'accounts' : 'settings')}
+							(step = (report?.wallet_mappings?.length ?? 0) > 0 ? 'wallets' : 'settings')}
 					>
 						{$_('import.mapping.back')}
 					</button>
@@ -1446,7 +1512,7 @@
 							if (!autoSubcategory && (report?.subcategory_mappings?.length ?? 0) > 0)
 								step = 'subcategories';
 							else if ((report?.category_mappings?.length ?? 0) > 0) step = 'categories';
-							else if ((report?.account_mappings?.length ?? 0) > 0) step = 'accounts';
+							else if ((report?.wallet_mappings?.length ?? 0) > 0) step = 'wallets';
 							else step = 'settings';
 						}}
 					>

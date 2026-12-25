@@ -10,7 +10,7 @@
 	import { formatMoneyDisplay } from '$lib/money';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
-	import { listAccounts, listBanks, type Account, type Bank } from '$lib/api/client';
+	import { listWallets, listBanks, type Wallet, type Bank } from '$lib/api/client';
 	import {
 		bankOrWalletLabelKey,
 		deleteInterceptDrafts,
@@ -39,7 +39,7 @@
 
 	let scanning = $state(false);
 	let listenerConnected = $state<boolean | null>(null);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let banks = $state<Bank[]>([]);
 	let splitPairIds = $state<string[]>([]);
 
@@ -85,17 +85,17 @@
 
 	async function loadCatalogs() {
 		try {
-			const [acc, bk] = await Promise.all([listAccounts('active'), listBanks()]);
-			accounts = acc;
+			const [acc, bk] = await Promise.all([listWallets('active'), listBanks()]);
+			wallets = acc;
 			banks = bk;
 		} catch {
-			accounts = [];
+			wallets = [];
 			banks = [];
 		}
 	}
 
 	function sideLabel(draft: InterceptDraft): string {
-		const acc = draft.accountId ? accounts.find((a) => a.id === draft.accountId) : undefined;
+		const acc = draft.walletId ? wallets.find((a) => a.id === draft.walletId) : undefined;
 		if (acc?.name) return acc.name;
 		const key = bankOrWalletLabelKey(draft.parsed.bankId);
 		if (key) return $_(key);

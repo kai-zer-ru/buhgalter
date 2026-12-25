@@ -33,11 +33,11 @@ describe('section-fallbacks', () => {
 	});
 
 	it('builds debtor detail from debt lists when the card was never cached', () => {
-		writeRefCache('/api/v1/debtors', [
+		writeRefCache('/api/v2/debtors', [
 			{ id: 'person-1', name: 'Иван', created_at: '2026-01-01T00:00:00Z' }
 		]);
-		writeRefCache('/api/v1/debts?settled=false', [debt()]);
-		writeRefCache('/api/v1/debts?settled=true', [
+		writeRefCache('/api/v2/debts?settled=false', [debt()]);
+		writeRefCache('/api/v2/debts?settled=true', [
 			debt({ id: 'debt-2', direction: 'borrowed', amount: 40_000, is_settled: true })
 		]);
 
@@ -61,7 +61,7 @@ describe('section-fallbacks', () => {
 			transactions: [
 				{
 					id: 'tx-1',
-					account_id: 'a1',
+					wallet_id: 'a1',
 					type: 'expense',
 					kind: 'manual',
 					amount: 150_000,
@@ -72,8 +72,8 @@ describe('section-fallbacks', () => {
 				}
 			]
 		};
-		writeRefCache('/api/v1/debtors/person-1', cached);
-		writeRefCache('/api/v1/debts?settled=false', [debt({ direction: 'borrowed', amount: 80_000 })]);
+		writeRefCache('/api/v2/debtors/person-1', cached);
+		writeRefCache('/api/v2/debts?settled=false', [debt({ direction: 'borrowed', amount: 80_000 })]);
 
 		const next = resolveDebtorDetailOffline('person-1');
 		expect(next?.i_owe).toBe(80_000);
@@ -87,16 +87,16 @@ describe('section-fallbacks', () => {
 	});
 
 	it('finds a debt in either settled list', () => {
-		writeRefCache('/api/v1/debts?settled=true', [debt({ id: 'settled-1', is_settled: true })]);
+		writeRefCache('/api/v2/debts?settled=true', [debt({ id: 'settled-1', is_settled: true })]);
 		expect(findCachedDebt('settled-1')?.id).toBe('settled-1');
 	});
 
 	it('recomputes debts summary from the active list', () => {
-		writeRefCache('/api/v1/debts?settled=false', [
+		writeRefCache('/api/v2/debts?settled=false', [
 			debt({ amount: 100_000, direction: 'lent' }),
 			debt({ id: 'd2', amount: 25_000, direction: 'borrowed', is_overdue: true })
 		]);
-		writeRefCache('/api/v1/debts?settled=true', []);
+		writeRefCache('/api/v2/debts?settled=true', []);
 		expect(recomputeDebtsSummaryFromCache()).toEqual({
 			i_owe: 25_000,
 			owed_to_me: 100_000,
@@ -107,7 +107,7 @@ describe('section-fallbacks', () => {
 	});
 
 	it('finds a credit in the list when the detail key is missing', () => {
-		writeRefCache('/api/v1/credits?status=active', [{ id: 'c1', name: 'Ипотека' }]);
+		writeRefCache('/api/v2/credits?status=active', [{ id: 'c1', name: 'Ипотека' }]);
 		expect(findCachedCredit('c1')).toMatchObject({ id: 'c1', name: 'Ипотека' });
 	});
 });

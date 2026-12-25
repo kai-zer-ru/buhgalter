@@ -9,7 +9,7 @@
 		getUIMeta,
 		listSubscriptionCandidateTransactions,
 		listSubscriptions,
-		type Account,
+		type Wallet,
 		type Subscription,
 		type SubscriptionCandidateTransaction
 	} from '$lib/api/client';
@@ -27,12 +27,12 @@
 	import { toCents } from '$lib/money';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
-	import { accountSelectOptions, accountsFromUIMeta } from '$lib/select-options';
+	import { walletSelectOptions, walletsFromUIMeta } from '$lib/select-options';
 	import { user } from '$lib/stores/auth';
 	import { requireOnline } from '$lib/offline/require-online';
 
 	let subscription = $state<Subscription | null>(null);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let items = $state<SubscriptionCandidateTransaction[]>([]);
 	let total = $state(0);
 	let loading = $state(true);
@@ -44,7 +44,7 @@
 	let mode = $state<'auto' | 'all'>('auto');
 	let nextAfterAttach = $state<'edit' | null>(null);
 	let q = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let amountMin = $state('');
 	let amountMax = $state('');
 	let dateFrom = $state('');
@@ -55,7 +55,7 @@
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const currency = $derived($user?.currency ?? 'RUB');
 	const subscriptionId = $derived($page.params.id ?? '');
-	const accountOptions = $derived([{ value: '', label: '—' }, ...accountSelectOptions(accounts)]);
+	const walletOptions = $derived([{ value: '', label: '—' }, ...walletSelectOptions(wallets)]);
 	const selectedIds = $derived(
 		Object.entries(selected)
 			.filter(([, v]) => v)
@@ -80,12 +80,12 @@
 		try {
 			const [subs, meta] = await Promise.all([listSubscriptions(), getUIMeta()]);
 			subscription = subs.find((item) => item.id === subscriptionId) ?? null;
-			accounts = accountsFromUIMeta(
-				meta.accounts.filter((acc) => acc.status === 'active'),
+			wallets = walletsFromUIMeta(
+				meta.wallets.filter((acc) => acc.status === 'active'),
 				meta.banks
-			) as Account[];
+			) as Wallet[];
 			if (subscription) {
-				accountId = subscription.account_id;
+				walletId = subscription.wallet_id;
 				refDescription = subscription.description ?? subscription.name;
 				q = subscription.name;
 			}
@@ -102,7 +102,7 @@
 	function buildParams(nextMode: 'auto' | 'all'): Record<string, string> {
 		const params: Record<string, string> = { mode: nextMode, limit: '100', offset: '0' };
 		if (q.trim()) params.q = q.trim();
-		if (accountId) params.account_id = accountId;
+		if (walletId) params.wallet_id = walletId;
 		if (amountMin.trim()) {
 			try {
 				params.amount_min = String(toCents(amountMin));
@@ -211,9 +211,9 @@
 					<input id="sub-find-q" class="input w-full" bind:value={q} />
 				</div>
 				<Select
-					label={$_('transactions.field.account')}
-					bind:value={accountId}
-					options={accountOptions}
+					label={$_('transactions.field.wallet')}
+					bind:value={walletId}
+					options={walletOptions}
 					usePortal
 				/>
 				<div>
@@ -333,7 +333,7 @@
 							<tr style:color="var(--text-muted)">
 								<th class="p-3 w-10"></th>
 								<th class="p-3">{$_('transactions.col.date')}</th>
-								<th class="p-3">{$_('transactions.col.account')}</th>
+								<th class="p-3">{$_('transactions.col.wallet')}</th>
 								<th class="p-3">{$_('transactions.col.amount')}</th>
 								<th class="p-3">{$_('transactions.col.description')}</th>
 								<th class="p-3">{$_('subscriptions.find.score')}</th>
@@ -354,7 +354,7 @@
 									<td class="p-3 whitespace-nowrap">
 										{formatAPIOperationDateTimeForDisplay(item.transaction_date, tz)}
 									</td>
-									<td class="p-3">{item.account_name}</td>
+									<td class="p-3">{item.wallet_name}</td>
 									<td class="p-3 tabular-nums">
 										<MoneyDisplay value={item.amount_display} {currency} class="" />
 									</td>
@@ -392,7 +392,7 @@
 											<MoneyDisplay value={item.amount_display} {currency} class="" />
 										</p>
 									</div>
-									<p class="mt-1 text-sm font-medium">{item.account_name}</p>
+									<p class="mt-1 text-sm font-medium">{item.wallet_name}</p>
 									{#if item.description}
 										<p class="mt-1 text-sm" style:color="var(--text-muted)">{item.description}</p>
 									{/if}

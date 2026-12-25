@@ -14,7 +14,7 @@ import {
 	resetOutboxForTests
 } from '$lib/offline/store';
 
-const accounts = [
+const wallets = [
 	{ id: 'cash', name: 'Наличные' },
 	{ id: 'wb', name: 'WB' }
 ];
@@ -40,13 +40,13 @@ describe('pendingTransactions transfer category', () => {
 
 	it('uses system transfer category instead of raw type', () => {
 		enqueueTransferCreate(makeLocalKey(), {
-			from_account_id: 'cash',
-			to_account_id: 'wb',
+			from_wallet_id: 'cash',
+			to_wallet_id: 'wb',
 			amount: '10000.00',
 			transaction_date: '2026-07-09 10:26:00'
 		});
 
-		const [tx] = pendingTransactions(accounts, categories);
+		const [tx] = pendingTransactions(wallets, categories);
 		expect(tx.category_id).toBe('cat-transfer');
 		expect(tx.category_icon).toBe('transfer');
 		expect(tx.type).toBe('transfer');
@@ -61,13 +61,13 @@ describe('lookupPendingTransaction', () => {
 	it('resolves local transaction by entity key', () => {
 		const id = makeLocalKey();
 		enqueueTransactionCreate(id, {
-			account_id: 'cash',
+			wallet_id: 'cash',
 			type: 'expense',
 			amount: '100.00',
 			transaction_date: '2026-07-09 10:00:00'
 		});
 
-		const tx = lookupPendingTransaction(id, accounts, categories);
+		const tx = lookupPendingTransaction(id, wallets, categories);
 		expect(tx?.id).toBe(id);
 		expect(tx?.amount_display).toBe('100.00');
 	});
@@ -75,30 +75,30 @@ describe('lookupPendingTransaction', () => {
 	it('returns null after pending delete', () => {
 		const id = makeLocalKey();
 		enqueueTransactionCreate(id, {
-			account_id: 'cash',
+			wallet_id: 'cash',
 			type: 'expense',
 			amount: '100.00',
 			transaction_date: '2026-07-09 10:00:00'
 		});
 		enqueueTransactionDelete(id);
 
-		expect(lookupPendingTransaction(id, accounts, categories)).toBeNull();
+		expect(lookupPendingTransaction(id, wallets, categories)).toBeNull();
 	});
 
 	it('resolves local transfer legs by group id', () => {
 		const id = makeLocalKey();
 		enqueueTransferCreate(id, {
-			from_account_id: 'cash',
-			to_account_id: 'wb',
+			from_wallet_id: 'cash',
+			to_wallet_id: 'wb',
 			amount: '50.00',
 			transaction_date: '2026-07-09 11:00:00'
 		});
 
-		const legs = lookupPendingTransferLegs(id, accounts, categories);
+		const legs = lookupPendingTransferLegs(id, wallets, categories);
 		expect(legs).toHaveLength(2);
 		expect(legs[0]?.transfer_is_out).toBe(true);
 		expect(legs[1]?.transfer_is_out).toBe(false);
-		expect(lookupPendingTransaction(id, accounts, categories)?.transfer_group_id).toBe(id);
+		expect(lookupPendingTransaction(id, wallets, categories)?.transfer_group_id).toBe(id);
 	});
 });
 
@@ -111,13 +111,13 @@ describe('mergeTransactionLists sort', () => {
 		const older = makeLocalKey();
 		const newer = makeLocalKey();
 		enqueueTransactionCreate(older, {
-			account_id: 'cash',
+			wallet_id: 'cash',
 			type: 'expense',
 			amount: '19.99',
 			transaction_date: '2026-07-18 11:10:00'
 		});
 		enqueueTransactionCreate(newer, {
-			account_id: 'cash',
+			wallet_id: 'cash',
 			type: 'expense',
 			amount: '50.00',
 			transaction_date: '2026-07-18 15:55:00'
@@ -126,9 +126,9 @@ describe('mergeTransactionLists sort', () => {
 		const server = [
 			{
 				id: 'srv-old',
-				account_id: 'cash',
-				account_name: 'Наличные',
-				account_status: 'active' as const,
+				wallet_id: 'cash',
+				wallet_name: 'Наличные',
+				wallet_status: 'active' as const,
 				type: 'expense' as const,
 				kind: 'manual' as const,
 				amount: 22000,
@@ -148,7 +148,7 @@ describe('mergeTransactionLists sort', () => {
 			}
 		];
 
-		const merged = mergeTransactionLists(server, accounts, categories);
+		const merged = mergeTransactionLists(server, wallets, categories);
 		expect(merged.map((t) => t.transaction_date)).toEqual([
 			'2026-07-18 15:55:00',
 			'2026-07-18 11:10:00',

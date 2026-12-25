@@ -50,28 +50,28 @@ Buhgalter поддерживает импорт и экспорт операци
 
 API:
 
-- `POST /api/v1/import/preview` — dry-run (multipart: `file`, `preset=cubux|buhgalter|custom`, `deduplicate`)
-- `POST /api/v1/import` — commit (`confirm=true`, опционально `account_map`, `category_map`, `subcategory_map`, `auto_subcategory`, заголовок `Idempotency-Key`)
-- `POST /api/v1/import/jobs` — фоновый commit (возвращает `job_id`, статус `queued`)
-- `GET /api/v1/import/jobs/{id}` — статус фонового импорта (`queued|running|done|failed`) и итоговый `report`
+- `POST /api/v2/import/preview` — dry-run (multipart: `file`, `preset=cubux|buhgalter|custom`, `deduplicate`)
+- `POST /api/v2/import` — commit (`confirm=true`, опционально `wallet_map`, `category_map`, `subcategory_map`, `auto_subcategory`, заголовок `Idempotency-Key`)
+- `POST /api/v2/import/jobs` — фоновый commit (возвращает `job_id`, статус `queued`)
+- `GET /api/v2/import/jobs/{id}` — статус фонового импорта (`queued|running|done|failed`) и итоговый `report`
 
 ### Async job: прогресс и лог
 
-`GET /api/v1/import/jobs/{id}` в поле `report` возвращает промежуточные данные уже во время выполнения:
+`GET /api/v2/import/jobs/{id}` в поле `report` возвращает промежуточные данные уже во время выполнения:
 
 - `total_rows` — строк в файле;
 - `processed_rows` — сколько уже обработано;
 - `created_transactions`, `skipped_duplicates`, `errors` — текущая сводка;
-- полный `logs[]` — в итоговом report после `done` (промежуточный progress без полного лога, чтобы не блокировать SQLite).
+- полный `logs[]` — в итоговом report после `done` (промежуточный progress без полного лога).
 
 Фронтенд `/settings/import` показывает прогресс-бар и ETA; полный лог — на экране завершения. Опрос статуса при `SQLITE_BUSY` / 5xx не бросает экран прогресса. При уходе со страницы последний снимок job пишется в `localStorage`: возврат сразу показывает прогресс, справочники грузятся параллельно.
 
-`POST /api/v1/import/jobs` не сбрасывает API-кеш (job только ставится в очередь). Кеш пользователя сбрасывается, когда job завершается.
+`POST /api/v2/import/jobs` не сбрасывает API-кеш (job только ставится в очередь). Кеш пользователя сбрасывается, когда job завершается.
 
 ### Устойчивость фонового импорта
 
 - При рестарте сервера старые job в `queued/running` автоматически переводятся в `failed` с причиной `import interrupted: server restarted`.
-- На коротких блокировках SQLite (`SQLITE_BUSY` / `database is locked`) применяется retry с backoff, чтобы импорт не терял пачки строк. То же для записи статуса job `done`. `GET /import/jobs/{id}` при busy отвечает `503 SERVICE_UNAVAILABLE`.
+- Запись статуса job `done` повторяется при кратком сбое. Если статус так и не записался, `GET /import/jobs/{id}` может ответить `503 SERVICE_UNAVAILABLE`.
 - Если после успешного импорта статус `done` всё же не записался, realtime `import.done` и сброс кеша не публикуются; джоба не помечается `failed`.
 - Заголовок `Idempotency-Key` занимает ключ до записи журнала (`UNIQUE (user_id, idempotency_key)`); повтор с тем же ключом ждёт готовый report и не дублирует операции.
 
@@ -81,7 +81,7 @@ UI: `/settings/import` — wizard:
 
 ### Автосоздание
 
-- **Счета** — шаг wizard «Сопоставление счетов»: все уникальные имена из файла; точное совпадение (без учёта регистра) → привязка к существующему, иначе → создать новый. Имена известных банков (ВТБ, Сбер, ВБ, Яндекс и т.д.) предлагаются как банковские счета с выбранным банком; остальные — как наличные. Тип (`cash`, `bank`, `credit_card`) и банк можно изменить перед импортом; для `credit_card` дополнительно указывается лимит. См. [ui-credit-cards.md](../ui-credit-cards.md).
+- **Счета** — шаг wizard «Сопоставление счетов»: все уникальные имена из файла; точное совпадение (без учёта регистра) → привязка к существующему, иначе → создать новый. Имена известных банков (ВТБ, Сбер, ВБ, Яндекс и т.д.) предлагаются как банковские счета с выбранным банком; остальные — как наличные. Тип (`cash`, `bank`, `credit_card`, `deposit`) и банк можно изменить перед импортом; для `credit_card` дополнительно указывается лимит. Тип `deposit` по имени не предлагается: его выбирают вручную. Для нового накопления можно указать дату открытия (по умолчанию дата первой операции счёта в файле), цель и ставку. См. [ui-credit-cards.md](../ui-credit-cards.md).
 - **Категории** — шаг «Сопоставление категорий»: все уникальные пары `{category, type}`; fuzzy match без учёта регистра; при отсутствии — создаётся expense/income категория.
 - Если категория уже существует (гонка или параллельное создание), импорт переиспользует существующую категорию и не падает с `category name already exists`.
 - **Подкатегории**:
@@ -99,7 +99,7 @@ UI: `/settings/import` — wizard:
 
 ## Экспорт
 
-`GET /api/v1/export?format=cubux&from=2025-01-01&to=2025-12-31&account_id=uuid` (регистр не важен: `CUBUX` — то же). Без `format`, пустая строка и пробелы — формат «Бухгалтер». `format=buhgalter` — [полный перенос учёта](buhgalter.md), без фильтров даты/счёта/категории. Неизвестное значение (`format=foo`) остаётся Cubux.
+`GET /api/v2/export?format=cubux&from=2025-01-01&to=2025-12-31&wallet_id=uuid` (регистр не важен: `CUBUX` — то же). Без `format`, пустая строка и пробелы — формат «Бухгалтер». `format=buhgalter` — [полный перенос учёта](buhgalter.md), без фильтров даты/счёта/категории. Неизвестное значение (`format=foo`) остаётся Cubux.
 
 - Content-Type: `text/csv; charset=utf-8`
 - Content-Disposition: `attachment; filename="buhgalter_export_YYYY.csv"`

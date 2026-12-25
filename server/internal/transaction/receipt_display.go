@@ -5,14 +5,14 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/kai-zer-ru/buhgalter/internal/receiptcategory"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt_category"
 )
 
 func enrichReceiptCategoryDisplay(ctx context.Context, db *sql.DB, userID string, tx *Transaction) {
 	if tx == nil || tx.ReceiptImportID == nil || strings.TrimSpace(*tx.ReceiptImportID) == "" {
 		return
 	}
-	cn, ci, sn, si := receiptcategory.DisplayLabels(ctx, db, userID, *tx.ReceiptImportID)
+	cn, ci, sn, si := receipt_category.DisplayLabels(ctx, db, userID, *tx.ReceiptImportID)
 	if cn != nil {
 		tx.CategoryName = cn
 		tx.CategoryIcon = ci
@@ -33,7 +33,7 @@ func enrichReceiptCategoryDisplayBatch(ctx context.Context, db *sql.DB, userID s
 		key := *rid
 		cached, ok := cache[key]
 		if !ok {
-			cn, ci, sn, si := receiptcategory.DisplayLabels(ctx, db, userID, key)
+			cn, ci, sn, si := receipt_category.DisplayLabels(ctx, db, userID, key)
 			cached = struct {
 				cn, ci, sn, si *string
 			}{cn, ci, sn, si}

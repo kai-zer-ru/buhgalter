@@ -11,8 +11,8 @@ import (
 
 const dismissPasswordResetRequest = `-- name: DismissPasswordResetRequest :execrows
 UPDATE password_reset_requests
-SET dismissed_at = ?
-WHERE id = ? AND dismissed_at IS NULL
+SET dismissed_at = $1
+WHERE id = $2 AND dismissed_at IS NULL
 `
 
 type DismissPasswordResetRequestParams struct {
@@ -30,8 +30,8 @@ func (q *Queries) DismissPasswordResetRequest(ctx context.Context, arg DismissPa
 
 const dismissPasswordResetRequestsForUser = `-- name: DismissPasswordResetRequestsForUser :exec
 UPDATE password_reset_requests
-SET dismissed_at = ?
-WHERE user_id = ? AND dismissed_at IS NULL
+SET dismissed_at = $1
+WHERE user_id = $2 AND dismissed_at IS NULL
 `
 
 type DismissPasswordResetRequestsForUserParams struct {
@@ -91,7 +91,7 @@ func (q *Queries) ListPendingPasswordResetRequests(ctx context.Context) ([]ListP
 
 const upsertPasswordResetRequest = `-- name: UpsertPasswordResetRequest :exec
 INSERT INTO password_reset_requests (id, user_id, created_at, dismissed_at)
-VALUES (?, ?, ?, NULL)
+VALUES ($1, $2, $3, NULL)
 ON CONFLICT(user_id) DO UPDATE SET
     created_at = excluded.created_at,
     dismissed_at = NULL

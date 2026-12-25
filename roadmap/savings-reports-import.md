@@ -2,10 +2,10 @@
 
 Цели накопления и улучшение импорта вынесены:
 
-- [savings-goals.md](savings-goals.md) — **v1.10.0**
-- [import-improve.md](import-improve.md) — **v1.10.0**
+- [deposit.md](deposit.md) — **v2.0.0**
+- [import-improve.md](import-improve.md) — **v2.1.0**
 
-**Месячный PDF-отчёт** — [v1.12.0](../ROADMAP.md#v1120).
+**Месячный PDF-отчёт** — [v2.1.0](../ROADMAP.md#v210).
 
 ## PDF / месячный отчёт
 

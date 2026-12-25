@@ -7,13 +7,14 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const attachTransactionToSubscription = `-- name: AttachTransactionToSubscription :execrows
 UPDATE transactions
-SET category_id = ?, subcategory_id = ?, subscription_id = ?, description = ?, updated_at = ?
-WHERE id = ? AND user_id = ? AND type = 'expense' AND subscription_id IS NULL
+SET category_id = $1, subcategory_id = $2, subscription_id = $3, description = $4, updated_at = $5
+WHERE id = $6 AND user_id = $7 AND type = 'expense' AND subscription_id IS NULL
 `
 
 type AttachTransactionToSubscriptionParams struct {
@@ -45,7 +46,7 @@ func (q *Queries) AttachTransactionToSubscription(ctx context.Context, arg Attac
 const countSubscriptionsBySubcategory = `-- name: CountSubscriptionsBySubcategory :one
 SELECT COUNT(*)
 FROM subscriptions
-WHERE user_id = ? AND subcategory_id = ?
+WHERE user_id = $1 AND subcategory_id = $2
 `
 
 type CountSubscriptionsBySubcategoryParams struct {
@@ -62,7 +63,7 @@ func (q *Queries) CountSubscriptionsBySubcategory(ctx context.Context, arg Count
 
 const deleteSubscription = `-- name: DeleteSubscription :execrows
 DELETE FROM subscriptions
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteSubscriptionParams struct {
@@ -82,7 +83,7 @@ const getSubcategoryByCategoryAndName = `-- name: GetSubcategoryByCategoryAndNam
 SELECT s.id, s.category_id, s.name, s.icon, s.sort_order, s.created_at
 FROM subcategories s
 JOIN categories c ON c.id = s.category_id
-WHERE s.category_id = ? AND s.name = ? AND c.user_id = ?
+WHERE s.category_id = $1 AND s.name = $2 AND c.user_id = $3
 `
 
 type GetSubcategoryByCategoryAndNameParams struct {
@@ -114,9 +115,9 @@ SELECT
     s.icon,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.subcategory_id,
     sub.name AS subcategory_name,
     sub.icon AS subcategory_icon,
@@ -132,9 +133,9 @@ SELECT
     s.created_at,
     s.updated_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
+JOIN wallets a ON a.id = s.wallet_id
 LEFT JOIN subcategories sub ON sub.id = s.subcategory_id
-WHERE s.id = ?1 AND s.user_id IN (/*SLICE:owner_ids*/?)
+WHERE s.id = $1 AND s.user_id = ANY($2::text[])
 `
 
 type GetSubscriptionByIDParams struct {
@@ -150,9 +151,9 @@ type GetSubscriptionByIDRow struct {
 	Icon            *string `json:"icon"`
 	WebsiteUrl      *string `json:"website_url"`
 	Amount          int64   `json:"amount"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
-	AccountCurrency string  `json:"account_currency"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name"`
+	WalletCurrency  string  `json:"wallet_currency"`
 	SubcategoryID   *string `json:"subcategory_id"`
 	SubcategoryName *string `json:"subcategory_name"`
 	SubcategoryIcon *string `json:"subcategory_icon"`
@@ -164,24 +165,13 @@ type GetSubscriptionByIDRow struct {
 	NextRunAt       string  `json:"next_run_at"`
 	UpcomingRunAts  string  `json:"upcoming_run_ats"`
 	LastRunAt       *string `json:"last_run_at"`
-	Active          int64   `json:"active"`
+	Active          bool    `json:"active"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) GetSubscriptionByID(ctx context.Context, arg GetSubscriptionByIDParams) (GetSubscriptionByIDRow, error) {
-	query := getSubscriptionByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getSubscriptionByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetSubscriptionByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -191,9 +181,9 @@ func (q *Queries) GetSubscriptionByID(ctx context.Context, arg GetSubscriptionBy
 		&i.Icon,
 		&i.WebsiteUrl,
 		&i.Amount,
-		&i.AccountID,
-		&i.AccountName,
-		&i.AccountCurrency,
+		&i.WalletID,
+		&i.WalletName,
+		&i.WalletCurrency,
 		&i.SubcategoryID,
 		&i.SubcategoryName,
 		&i.SubcategoryIcon,
@@ -215,11 +205,11 @@ func (q *Queries) GetSubscriptionByID(ctx context.Context, arg GetSubscriptionBy
 const insertSubscription = `-- name: InsertSubscription :exec
 INSERT INTO subscriptions (
     id, user_id, name, description, icon, website_url,
-    amount, account_id, subcategory_id,
+    amount, wallet_id, subcategory_id,
     period, weekday, day_of_month,
     start_date, time_local, next_run_at, upcoming_run_ats, last_run_at, active,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 `
 
 type InsertSubscriptionParams struct {
@@ -230,7 +220,7 @@ type InsertSubscriptionParams struct {
 	Icon           *string `json:"icon"`
 	WebsiteUrl     *string `json:"website_url"`
 	Amount         int64   `json:"amount"`
-	AccountID      string  `json:"account_id"`
+	WalletID       string  `json:"wallet_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Period         string  `json:"period"`
 	Weekday        *int64  `json:"weekday"`
@@ -240,7 +230,7 @@ type InsertSubscriptionParams struct {
 	NextRunAt      string  `json:"next_run_at"`
 	UpcomingRunAts string  `json:"upcoming_run_ats"`
 	LastRunAt      *string `json:"last_run_at"`
-	Active         int64   `json:"active"`
+	Active         bool    `json:"active"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
 }
@@ -254,7 +244,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 		arg.Icon,
 		arg.WebsiteUrl,
 		arg.Amount,
-		arg.AccountID,
+		arg.WalletID,
 		arg.SubcategoryID,
 		arg.Period,
 		arg.Weekday,
@@ -274,7 +264,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 const listActiveSubscriptionsForForecast = `-- name: ListActiveSubscriptionsForForecast :many
 SELECT
     amount,
-    account_id,
+    wallet_id,
     period,
     weekday,
     day_of_month,
@@ -283,7 +273,7 @@ SELECT
     next_run_at,
     upcoming_run_ats
 FROM subscriptions
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC
 `
 
@@ -294,7 +284,7 @@ type ListActiveSubscriptionsForForecastParams struct {
 
 type ListActiveSubscriptionsForForecastRow struct {
 	Amount         int64  `json:"amount"`
-	AccountID      string `json:"account_id"`
+	WalletID       string `json:"wallet_id"`
 	Period         string `json:"period"`
 	Weekday        *int64 `json:"weekday"`
 	DayOfMonth     *int64 `json:"day_of_month"`
@@ -315,7 +305,7 @@ func (q *Queries) ListActiveSubscriptionsForForecast(ctx context.Context, arg Li
 		var i ListActiveSubscriptionsForForecastRow
 		if err := rows.Scan(
 			&i.Amount,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Period,
 			&i.Weekday,
 			&i.DayOfMonth,
@@ -344,25 +334,25 @@ SELECT
     s.description,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.next_run_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
-WHERE s.user_id = ? AND s.active = 1
+JOIN wallets a ON a.id = s.wallet_id
+WHERE s.user_id = $1 AND s.active = TRUE
 `
 
 type ListActiveSubscriptionsForNotifyRow struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Description     *string `json:"description"`
-	WebsiteUrl      *string `json:"website_url"`
-	Amount          int64   `json:"amount"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
-	AccountCurrency string  `json:"account_currency"`
-	NextRunAt       string  `json:"next_run_at"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Description    *string `json:"description"`
+	WebsiteUrl     *string `json:"website_url"`
+	Amount         int64   `json:"amount"`
+	WalletID       string  `json:"wallet_id"`
+	WalletName     string  `json:"wallet_name"`
+	WalletCurrency string  `json:"wallet_currency"`
+	NextRunAt      string  `json:"next_run_at"`
 }
 
 func (q *Queries) ListActiveSubscriptionsForNotify(ctx context.Context, userID string) ([]ListActiveSubscriptionsForNotifyRow, error) {
@@ -380,9 +370,9 @@ func (q *Queries) ListActiveSubscriptionsForNotify(ctx context.Context, userID s
 			&i.Description,
 			&i.WebsiteUrl,
 			&i.Amount,
-			&i.AccountID,
-			&i.AccountName,
-			&i.AccountCurrency,
+			&i.WalletID,
+			&i.WalletName,
+			&i.WalletCurrency,
 			&i.NextRunAt,
 		); err != nil {
 			return nil, err
@@ -402,8 +392,8 @@ const listCandidateExpenseTransactions = `-- name: ListCandidateExpenseTransacti
 SELECT
     t.id,
     t.user_id,
-    t.account_id,
-    a.name AS account_name,
+    t.wallet_id,
+    a.name AS wallet_name,
     t.type,
     t.kind,
     t.amount,
@@ -417,23 +407,23 @@ SELECT
     t.created_at,
     t.updated_at
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id
+JOIN wallets a ON a.id = t.wallet_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.user_id = ?
+WHERE t.user_id = $1
   AND t.type = 'expense'
   AND t.subscription_id IS NULL
-  AND (?2 IS NULL OR t.account_id = ?2)
-  AND (?3 IS NULL OR t.amount >= ?3)
-  AND (?4 IS NULL OR t.amount <= ?4)
-  AND (?5 IS NULL OR t.transaction_date >= ?5)
-  AND (?6 IS NULL OR t.transaction_date <= ?6)
+  AND ($2 IS NULL OR t.wallet_id = $2)
+  AND ($3 IS NULL OR t.amount >= $3)
+  AND ($4 IS NULL OR t.amount <= $4)
+  AND ($5 IS NULL OR t.transaction_date >= $5)
+  AND ($6 IS NULL OR t.transaction_date <= $6)
 ORDER BY t.transaction_date DESC, t.created_at DESC
 `
 
 type ListCandidateExpenseTransactionsParams struct {
 	UserID    string      `json:"user_id"`
-	AccountID interface{} `json:"account_id"`
+	WalletID  interface{} `json:"wallet_id"`
 	AmountMin interface{} `json:"amount_min"`
 	AmountMax interface{} `json:"amount_max"`
 	DateFrom  interface{} `json:"date_from"`
@@ -443,15 +433,15 @@ type ListCandidateExpenseTransactionsParams struct {
 type ListCandidateExpenseTransactionsRow struct {
 	ID               string  `json:"id"`
 	UserID           string  `json:"user_id"`
-	AccountID        string  `json:"account_id"`
-	AccountName      string  `json:"account_name"`
+	WalletID         string  `json:"wallet_id"`
+	WalletName       string  `json:"wallet_name"`
 	Type             string  `json:"type"`
 	Kind             string  `json:"kind"`
 	Amount           int64   `json:"amount"`
 	Description      *string `json:"description"`
 	CategoryID       *string `json:"category_id"`
 	CategoryName     *string `json:"category_name"`
-	CategoryIsSystem *int64  `json:"category_is_system"`
+	CategoryIsSystem *bool   `json:"category_is_system"`
 	SubcategoryID    *string `json:"subcategory_id"`
 	SubcategoryName  *string `json:"subcategory_name"`
 	TransactionDate  string  `json:"transaction_date"`
@@ -462,7 +452,7 @@ type ListCandidateExpenseTransactionsRow struct {
 func (q *Queries) ListCandidateExpenseTransactions(ctx context.Context, arg ListCandidateExpenseTransactionsParams) ([]ListCandidateExpenseTransactionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCandidateExpenseTransactions,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.AmountMin,
 		arg.AmountMax,
 		arg.DateFrom,
@@ -478,8 +468,8 @@ func (q *Queries) ListCandidateExpenseTransactions(ctx context.Context, arg List
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
-			&i.AccountID,
-			&i.AccountName,
+			&i.WalletID,
+			&i.WalletName,
 			&i.Type,
 			&i.Kind,
 			&i.Amount,
@@ -515,7 +505,7 @@ SELECT
     icon,
     website_url,
     amount,
-    account_id,
+    wallet_id,
     subcategory_id,
     period,
     weekday,
@@ -529,7 +519,7 @@ SELECT
     created_at,
     updated_at
 FROM subscriptions
-WHERE user_id = ? AND active = 1 AND next_run_at <= ?
+WHERE user_id = $1 AND active = TRUE AND next_run_at <= $2
 ORDER BY next_run_at ASC
 `
 
@@ -555,7 +545,7 @@ func (q *Queries) ListDueSubscriptions(ctx context.Context, arg ListDueSubscript
 			&i.Icon,
 			&i.WebsiteUrl,
 			&i.Amount,
-			&i.AccountID,
+			&i.WalletID,
 			&i.SubcategoryID,
 			&i.Period,
 			&i.Weekday,
@@ -591,9 +581,9 @@ SELECT
     s.icon,
     s.website_url,
     s.amount,
-    s.account_id,
-    a.name AS account_name,
-    a.currency AS account_currency,
+    s.wallet_id,
+    a.name AS wallet_name,
+    a.currency AS wallet_currency,
     s.subcategory_id,
     sub.name AS subcategory_name,
     sub.icon AS subcategory_icon,
@@ -609,9 +599,9 @@ SELECT
     s.created_at,
     s.updated_at
 FROM subscriptions s
-JOIN accounts a ON a.id = s.account_id
+JOIN wallets a ON a.id = s.wallet_id
 LEFT JOIN subcategories sub ON sub.id = s.subcategory_id
-WHERE s.user_id IN (/*SLICE:owner_ids*/?)
+WHERE s.user_id = ANY($1::text[])
 ORDER BY s.next_run_at ASC, s.created_at DESC
 `
 
@@ -623,9 +613,9 @@ type ListSubscriptionsByUserRow struct {
 	Icon            *string `json:"icon"`
 	WebsiteUrl      *string `json:"website_url"`
 	Amount          int64   `json:"amount"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name"`
-	AccountCurrency string  `json:"account_currency"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name"`
+	WalletCurrency  string  `json:"wallet_currency"`
 	SubcategoryID   *string `json:"subcategory_id"`
 	SubcategoryName *string `json:"subcategory_name"`
 	SubcategoryIcon *string `json:"subcategory_icon"`
@@ -637,23 +627,13 @@ type ListSubscriptionsByUserRow struct {
 	NextRunAt       string  `json:"next_run_at"`
 	UpcomingRunAts  string  `json:"upcoming_run_ats"`
 	LastRunAt       *string `json:"last_run_at"`
-	Active          int64   `json:"active"`
+	Active          bool    `json:"active"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) ListSubscriptionsByUser(ctx context.Context, ownerIds []string) ([]ListSubscriptionsByUserRow, error) {
-	query := listSubscriptionsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listSubscriptionsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -669,9 +649,9 @@ func (q *Queries) ListSubscriptionsByUser(ctx context.Context, ownerIds []string
 			&i.Icon,
 			&i.WebsiteUrl,
 			&i.Amount,
-			&i.AccountID,
-			&i.AccountName,
-			&i.AccountCurrency,
+			&i.WalletID,
+			&i.WalletName,
+			&i.WalletCurrency,
 			&i.SubcategoryID,
 			&i.SubcategoryName,
 			&i.SubcategoryIcon,
@@ -762,8 +742,8 @@ func (q *Queries) ListSubscriptionsForUpcomingBackfill(ctx context.Context) ([]L
 
 const markSubscriptionRan = `-- name: MarkSubscriptionRan :execrows
 UPDATE subscriptions
-SET next_run_at = ?, upcoming_run_ats = ?, last_run_at = ?, subcategory_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET next_run_at = $1, upcoming_run_ats = $2, last_run_at = $3, subcategory_id = $4, updated_at = $5
+WHERE id = $6 AND user_id = $7
 `
 
 type MarkSubscriptionRanParams struct {
@@ -794,8 +774,8 @@ func (q *Queries) MarkSubscriptionRan(ctx context.Context, arg MarkSubscriptionR
 
 const setSubscriptionSubcategory = `-- name: SetSubscriptionSubcategory :execrows
 UPDATE subscriptions
-SET subcategory_id = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET subcategory_id = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
 `
 
 type SetSubscriptionSubcategoryParams struct {
@@ -820,8 +800,8 @@ func (q *Queries) SetSubscriptionSubcategory(ctx context.Context, arg SetSubscri
 
 const setSubscriptionUpcoming = `-- name: SetSubscriptionUpcoming :execrows
 UPDATE subscriptions
-SET next_run_at = ?, upcoming_run_ats = ?, updated_at = ?
-WHERE id = ?
+SET next_run_at = $1, upcoming_run_ats = $2, updated_at = $3
+WHERE id = $4
 `
 
 type SetSubscriptionUpcomingParams struct {
@@ -846,11 +826,11 @@ func (q *Queries) SetSubscriptionUpcoming(ctx context.Context, arg SetSubscripti
 
 const updateSubscription = `-- name: UpdateSubscription :execrows
 UPDATE subscriptions
-SET name = ?, description = ?, icon = ?, website_url = ?,
-    amount = ?, account_id = ?, subcategory_id = ?,
-    period = ?, weekday = ?, day_of_month = ?,
-    start_date = ?, time_local = ?, next_run_at = ?, upcoming_run_ats = ?, active = ?, updated_at = ?
-WHERE id = ? AND user_id = ?
+SET name = $1, description = $2, icon = $3, website_url = $4,
+    amount = $5, wallet_id = $6, subcategory_id = $7,
+    period = $8, weekday = $9, day_of_month = $10,
+    start_date = $11, time_local = $12, next_run_at = $13, upcoming_run_ats = $14, active = $15, updated_at = $16
+WHERE id = $17 AND user_id = $18
 `
 
 type UpdateSubscriptionParams struct {
@@ -859,7 +839,7 @@ type UpdateSubscriptionParams struct {
 	Icon           *string `json:"icon"`
 	WebsiteUrl     *string `json:"website_url"`
 	Amount         int64   `json:"amount"`
-	AccountID      string  `json:"account_id"`
+	WalletID       string  `json:"wallet_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Period         string  `json:"period"`
 	Weekday        *int64  `json:"weekday"`
@@ -868,7 +848,7 @@ type UpdateSubscriptionParams struct {
 	TimeLocal      string  `json:"time_local"`
 	NextRunAt      string  `json:"next_run_at"`
 	UpcomingRunAts string  `json:"upcoming_run_ats"`
-	Active         int64   `json:"active"`
+	Active         bool    `json:"active"`
 	UpdatedAt      string  `json:"updated_at"`
 	ID             string  `json:"id"`
 	UserID         string  `json:"user_id"`
@@ -881,7 +861,7 @@ func (q *Queries) UpdateSubscription(ctx context.Context, arg UpdateSubscription
 		arg.Icon,
 		arg.WebsiteUrl,
 		arg.Amount,
-		arg.AccountID,
+		arg.WalletID,
 		arg.SubcategoryID,
 		arg.Period,
 		arg.Weekday,

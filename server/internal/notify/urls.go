@@ -6,10 +6,10 @@ import (
 )
 
 const (
-	previewDebtID        = "00000000-0000-0000-0000-000000000002"
-	previewCreditID      = "00000000-0000-0000-0000-000000000003"
-	previewTransactionID = "00000000-0000-0000-0000-000000000004"
-	previewAccountID     = "00000000-0000-0000-0000-000000000005"
+	PreviewDebtID        = "00000000-0000-0000-0000-000000000002"
+	PreviewCreditID      = "00000000-0000-0000-0000-000000000003"
+	PreviewTransactionID = "00000000-0000-0000-0000-000000000004"
+	PreviewWalletID      = "00000000-0000-0000-0000-000000000005"
 )
 
 func trimExternalURL(externalURL string) string {
@@ -28,8 +28,8 @@ func buildExternalPath(externalURL, path string) string {
 	return base + path
 }
 
-func externalURLMissingHint(localeCode string) string {
-	if normalizeLocale(localeCode) == "en" {
+func ExternalURLMissingHint(localeCode string) string {
+	if NormalizeLocale(localeCode) == "en" {
 		return "No external link — configure the external URL in admin settings."
 	}
 	return "Нет внешней ссылки — настройте внешний URL в админке."
@@ -39,7 +39,7 @@ func externalURLPlaceholderValue(externalURL, localeCode, path string) string {
 	if link := buildExternalPath(externalURL, path); link != "" {
 		return link
 	}
-	return externalURLMissingHint(localeCode)
+	return ExternalURLMissingHint(localeCode)
 }
 
 func debtPath(debtID string) string {
@@ -76,37 +76,35 @@ func budgetPath() string {
 	return "/budget"
 }
 
-func accountPath(accountID string) string {
-	accountID = strings.TrimSpace(accountID)
-	if accountID == "" {
+func walletPath(walletID string) string {
+	walletID = strings.TrimSpace(walletID)
+	if walletID == "" {
 		return ""
 	}
-	return "/accounts/" + url.PathEscape(accountID)
+	return "/wallets/" + url.PathEscape(walletID)
 }
 
-func accountURLPlaceholderValue(externalURL, localeCode, accountID string) string {
-	return externalURLPlaceholderValue(externalURL, localeCode, accountPath(accountID))
+func walletURLPlaceholderValue(externalURL, localeCode, walletID string) string {
+	return externalURLPlaceholderValue(externalURL, localeCode, walletPath(walletID))
 }
 
-// AccountURLPlaceholderValue builds a link to the account page for notifications.
-func AccountURLPlaceholderValue(externalURL, localeCode, accountID string) string {
-	return accountURLPlaceholderValue(externalURL, localeCode, accountID)
+func WalletURLPlaceholderValue(externalURL, localeCode, walletID string) string {
+	return walletURLPlaceholderValue(externalURL, localeCode, walletID)
 }
 
 func budgetURLPlaceholderValue(externalURL, localeCode string) string {
 	return externalURLPlaceholderValue(externalURL, localeCode, budgetPath())
 }
 
-// BudgetURLPlaceholderValue is the exported alias for template previews and budget notifications.
 func BudgetURLPlaceholderValue(externalURL, localeCode string) string {
 	return budgetURLPlaceholderValue(externalURL, localeCode)
 }
 
-func debtURLPlaceholderValue(externalURL, localeCode, debtID string) string {
+func DebtURLPlaceholderValue(externalURL, localeCode, debtID string) string {
 	return externalURLPlaceholderValue(externalURL, localeCode, debtPath(debtID))
 }
 
-func creditURLPlaceholderValue(externalURL, localeCode, creditID string) string {
+func CreditURLPlaceholderValue(externalURL, localeCode, creditID string) string {
 	return externalURLPlaceholderValue(externalURL, localeCode, creditPath(creditID))
 }
 
@@ -114,19 +112,19 @@ func subscriptionURLPlaceholderValue(externalURL, localeCode, subscriptionID str
 	return externalURLPlaceholderValue(externalURL, localeCode, subscriptionPath(subscriptionID))
 }
 
-func transactionURLPlaceholderValue(externalURL, localeCode, transactionID string) string {
+func TransactionURLPlaceholderValue(externalURL, localeCode, transactionID string) string {
 	return externalURLPlaceholderValue(externalURL, localeCode, transactionPath(transactionID))
 }
 
-func settingsURLPlaceholderValue(externalURL, localeCode string) string {
+func SettingsURLPlaceholderValue(externalURL, localeCode string) string {
 	return externalURLPlaceholderValue(externalURL, localeCode, settingsNotificationsPath())
 }
 
-func moderationURLPlaceholderValue(externalURL, localeCode, userID string) string {
+func ModerationURLPlaceholderValue(externalURL, localeCode, userID string) string {
 	if link := buildAdminModerationURL(externalURL, userID); link != "" {
 		return link
 	}
-	if normalizeLocale(localeCode) == "en" {
+	if NormalizeLocale(localeCode) == "en" {
 		return "configure external URL in admin settings"
 	}
 	return "настройте внешний URL в админке"

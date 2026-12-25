@@ -25,13 +25,13 @@
 	import { reportPageLoadFailure } from '$lib/page-load';
 
 	const debtsListPath = (settled: 'active' | 'settled') =>
-		`/api/v1/debts?settled=${settled === 'active' ? 'false' : 'true'}`;
+		`/api/v2/debts?settled=${settled === 'active' ? 'false' : 'true'}`;
 
 	let tab = $state<'active' | 'settled'>('active');
 	let debts = $state<Debt[]>([]);
 	let summary = $state<DebtsSummary | null>(null);
 	let loading = $state(
-		!refCacheReady('/api/v1/debts/summary') && !refCacheReady(debtsListPath('active'))
+		!refCacheReady('/api/v2/debts/summary') && !refCacheReady(debtsListPath('active'))
 	);
 	let filterLoading = $state(false);
 	let loadError = $state<string | null>(null);
@@ -52,7 +52,7 @@
 		const update = $refCacheUpdate;
 		if (!update || !ready) return;
 		const listPath = debtsListPath(tab);
-		if (refCachePathMatches(update.path, [listPath, '/api/v1/debts/summary'])) {
+		if (refCachePathMatches(update.path, [listPath, '/api/v2/debts/summary'])) {
 			void load({ background: true });
 		}
 	});
@@ -61,7 +61,7 @@
 		const listPath = debtsListPath(tab);
 		if (opts?.tabChange) {
 			if (!opts.background && !refCacheReady(listPath)) filterLoading = true;
-		} else if (!opts?.background && !refCacheReadyAny(['/api/v1/debts/summary', listPath])) {
+		} else if (!opts?.background && !refCacheReadyAny(['/api/v2/debts/summary', listPath])) {
 			loading = true;
 		}
 		try {

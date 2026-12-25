@@ -16,7 +16,7 @@ test('admin: reset password modal closes on cancel from notification link', asyn
 		timeout: 10_000
 	});
 
-	const users = await apiJSON<{ id: string; login: string }[]>(page, 'GET', '/api/v1/admin/users');
+	const users = await apiJSON<{ id: string; login: string }[]>(page, 'GET', '/api/v2/admin/users');
 	const target = users.find((u) => u.login === 'e2eresetcancel');
 	expect(target).toBeTruthy();
 
@@ -69,7 +69,7 @@ test('admin: delete test user', async ({ page }) => {
 });
 
 test('registration: pending user redirected to login', async ({ page }) => {
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: true
 	});
 
@@ -90,13 +90,13 @@ test('registration: pending user redirected to login', async ({ page }) => {
 
 test('admin: pending user banner opens moderation modal', async ({ page }) => {
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: true
 	});
 
 	await deleteAdminUserByLogin(page, 'e2emoderate');
 
-	const reg = await page.request.post('/api/v1/auth/register', {
+	const reg = await page.request.post('/api/v2/auth/register', {
 		data: {
 			login: 'e2emoderate',
 			password: 'userpass1',
@@ -109,7 +109,7 @@ test('admin: pending user banner opens moderation modal', async ({ page }) => {
 	const users = await apiJSON<{ id: string; login: string; status: string }[]>(
 		page,
 		'GET',
-		'/api/v1/admin/users'
+		'/api/v2/admin/users'
 	);
 	expect(users.some((u) => u.login === 'e2emoderate' && u.status === 'pending')).toBeTruthy();
 

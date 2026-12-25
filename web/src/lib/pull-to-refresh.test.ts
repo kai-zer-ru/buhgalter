@@ -71,8 +71,8 @@ describe('isPullToRefreshRoute / apiPathsForPtrRoute', () => {
 		for (const path of [
 			'/',
 			'/transactions',
-			'/accounts',
-			'/accounts/abc-123',
+			'/wallets',
+			'/wallets/abc-123',
 			'/budget',
 			'/credits',
 			'/debts'
@@ -84,7 +84,7 @@ describe('isPullToRefreshRoute / apiPathsForPtrRoute', () => {
 
 	it('rejects create and nested action paths', () => {
 		for (const path of [
-			'/accounts/new',
+			'/wallets/new',
 			'/credits/new',
 			'/credits/xyz',
 			'/debts/new',
@@ -99,7 +99,7 @@ describe('isPullToRefreshRoute / apiPathsForPtrRoute', () => {
 
 	it('normalizes query and trailing slash', () => {
 		expect(normalizePtrPathname('/transactions/?q=1')).toBe('/transactions');
-		expect(apiPathsForPtrRoute('/accounts/abc/?x=1')).toContain('/api/v1/accounts/abc');
+		expect(apiPathsForPtrRoute('/wallets/abc/?x=1')).toContain('/api/v2/wallets/abc');
 	});
 });
 
@@ -110,8 +110,8 @@ describe('revalidateCurrentPath', () => {
 
 	it('invalidates API path prefixes for the current route', () => {
 		revalidateCurrentPath('/transactions');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/transactions');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/ui/meta');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/transactions');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/ui/meta');
 	});
 
 	it('no-ops for non-PTR routes', () => {
@@ -121,10 +121,10 @@ describe('revalidateCurrentPath', () => {
 
 	it('maps home to dashboard aggregates', () => {
 		revalidateCurrentPath('/');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/dashboard');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/transactions');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/budgets/summary');
-		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v1/transaction-templates');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/dashboard');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/transactions');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/budgets/summary');
+		expect(invalidateRefCachePrefix).toHaveBeenCalledWith('/api/v2/transaction-templates');
 	});
 });
 

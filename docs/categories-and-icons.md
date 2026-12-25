@@ -24,7 +24,7 @@ ER-диаграмма: [data-model.md](data-model.md).
 
 ## API
 
-Префикс `/api/v1/`, авторизация — cookie `session`.
+Префикс `/api/v2/`, авторизация — cookie `session`.
 
 ### Категории
 
@@ -52,7 +52,7 @@ ER-диаграмма: [data-model.md](data-model.md).
 
 **Дефолтные пользовательские категории** (expense, seed при регистрации): Транспорт, Магазины, Связь, Здоровье, Разное, **Переводы** (`default`) — для ручных операций, связанных с переводами третьим лицам; не путать с системной «Перевод».
 
-Seed при создании пользователя + backfill при старте БД (`categoryseed.EnsureSystemCategories`, `EnsureTransferCategory`). При backfill операции в старой пользовательской «Перевод» с `type != transfer` переносятся в «Переводы»; подкатегории «Перевод» переносятся в «Переводы» (при коллизии имён — merge). `PUT` / `DELETE` системной категории → `403 Forbidden`; `POST /categories/{id}/subcategories` → `403 Forbidden`; `POST /categories/{id}/primary` → `403 Forbidden`. В UI категорий — только просмотр системных (кроме «Подписки»), без раскрытия чужих системных подкатегорий.
+Seed при создании пользователя + backfill при старте БД (`category_seed.EnsureSystemCategories`, `EnsureTransferCategory`). При backfill операции в старой пользовательской «Перевод» с `type != transfer` переносятся в «Переводы»; подкатегории «Перевод» переносятся в «Переводы» (при коллизии имён — merge). `PUT` / `DELETE` системной категории → `403 Forbidden`; `POST /categories/{id}/subcategories` → `403 Forbidden`; `POST /categories/{id}/primary` → `403 Forbidden`. В UI категорий — только просмотр системных (кроме «Подписки»), без раскрытия чужих системных подкатегорий.
 
 **Порядок:** список в API — пользовательские категории, затем системные (по `sort_order`, `name`). При `PUT /categories/order` системные всегда остаются в конце списка (клиент передаёт только id пользовательских категорий).
 
@@ -172,9 +172,9 @@ Picker: `CategoryIconPicker.svelte`. Диалог подкатегории: `Sub
 
 Логика авто-имени в picker: внутренние флаги `nameLocked` и `lastAutoName`; отличие текущего имени от `lastAutoName` трактуется как ручной ввод.
 
-Дефолтные категории при регистрации: `server/internal/categoryseed/defaults.go` (без подкатегорий).
+Дефолтные категории при регистрации: `server/internal/category_seed/defaults.go` (без подкатегорий).
 
-**Правила категорий** (category→account, text→category, inbox) — [category-rules.md](category-rules.md); спека — [category-rules-inbox.md](../roadmap/category-rules-inbox.md). Не путать с разовым маппингом при файловом импорте.
+**Правила категорий** (category→wallet, text→category, inbox) — [category-rules.md](category-rules.md); спека — [category-rules-inbox.md](../roadmap/category-rules-inbox.md). Не путать с разовым маппингом при файловом импорте.
 
 ## Файлы (шпаргалка)
 

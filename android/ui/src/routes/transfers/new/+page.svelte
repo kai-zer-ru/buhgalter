@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import TransferForm from '$lib/components/TransferForm.svelte';
-	import { getAccount, getTransaction, type Account, type Transaction } from '$lib/api/client';
+	import { getWallet, getTransaction, type Wallet, type Transaction } from '$lib/api/client';
 	import { leaveForm } from '$lib/android/form-nav';
 	import { parseFormReturnPath } from '$lib/android/form-routes';
 	import {
@@ -23,7 +23,7 @@
 
 	import { dataRefreshTick } from '$lib/offline/sync';
 
-	const accountId = $derived($page.url.searchParams.get('account') ?? '');
+	const walletId = $derived($page.url.searchParams.get('wallet') ?? '');
 	const payCardId = $derived($page.url.searchParams.get('payCard'));
 	const repeatId = $derived($page.url.searchParams.get('repeat'));
 	const templateId = $derived($page.url.searchParams.get('template'));
@@ -50,7 +50,7 @@
 		})();
 	const interceptDraftIds = interceptOnce?.draftIds ?? [];
 
-	let creditCardPay = $state<Account | null>(null);
+	let creditCardPay = $state<Wallet | null>(null);
 	let repeatFrom = $state<Transaction | null>(null);
 	let siblings = $state<Transaction[]>([]);
 	let ready = $state(false);
@@ -74,7 +74,7 @@
 
 		if (payCardId) {
 			try {
-				creditCardPay = await getAccount(payCardId);
+				creditCardPay = await getWallet(payCardId);
 			} catch {
 				creditCardPay = null;
 			}
@@ -116,7 +116,7 @@
 	<TransferForm
 		variant="page"
 		backHref={returnTo}
-		{accountId}
+		{walletId}
 		{creditCardPay}
 		{repeatFrom}
 		{siblings}

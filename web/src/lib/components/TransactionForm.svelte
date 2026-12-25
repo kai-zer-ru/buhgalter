@@ -5,18 +5,18 @@
 		createTransaction,
 		updateTransaction,
 		evaluateCategoryRules,
-		listAccounts,
+		listWallets,
 		listCategories,
 		listSubcategories,
 		listMerchants,
 		listTags,
 		listCredits,
 		addCreditPayment,
-		type Account,
+		type Wallet,
 		type Category,
 		type Credit,
 		type Subcategory,
-		type Merchant,
+		type Shop,
 		type Tag,
 		type TagRef,
 		type Transaction
@@ -33,17 +33,17 @@
 	import Combobox from '$lib/components/Combobox.svelte';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import Select from '$lib/components/Select.svelte';
-	import { defaultAccountId } from '$lib/accounts';
+	import { defaultWalletId } from '$lib/wallets';
 	import { creditCardExpenseWarning, isCreditCard } from '$lib/credit-card';
 	import { formatMoneyForInput, fromCents, toAPIAmount, toCents } from '$lib/money';
 	import {
-		accountSelectOptions,
+		walletSelectOptions,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
-	import { matchRefByName, refsForAccount, remapRefIds } from '$lib/household/refs-for-account';
+	import { matchRefByName, refsForWallet, remapRefIds } from '$lib/family/refs-for-wallet';
 
 	function isCreditsExpenseCategory(cat: Category | undefined): boolean {
 		return Boolean(cat?.is_system && cat.name === 'Кредиты');
@@ -51,7 +51,7 @@
 
 	type Props = {
 		open: boolean;
-		accountId?: string;
+		walletId?: string;
 		defaultType?: 'expense' | 'income';
 		transaction?: Transaction | null;
 		repeatFrom?: Transaction | null;
@@ -62,7 +62,7 @@
 
 	let {
 		open = $bindable(),
-		accountId = '',
+		walletId = '',
 		defaultType = 'expense',
 		transaction = null,
 		repeatFrom = null,
@@ -73,22 +73,22 @@
 
 	let txType = $state<'expense' | 'income'>('expense');
 	let amount = $state('');
-	let selectedAccount = $state('');
+	let selectedWallet = $state('');
 	let categoryId = $state('');
 	let subcategoryId = $state('');
 	let subcategoryQuery = $state('');
 	let creditId = $state('');
 	let activeCredits = $state<Credit[]>([]);
-	let merchantId = $state('');
+	let shopId = $state('');
 	let merchantQuery = $state('');
 	let selectedTags = $state<TagRef[]>([]);
 	let tagInput = $state('');
 	let description = $state('');
 	let dateTimeValue = $state('');
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let categories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
-	let merchants = $state<Merchant[]>([]);
+	let shops = $state<Shop[]>([]);
 	let allTags = $state<Tag[]>([]);
 	let saving = $state(false);
 	let optionalDetailsOpen = $state(false);
@@ -101,11 +101,11 @@
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
 	const editing = $derived(!!transaction);
 
-	const accountOptions = $derived(accountSelectOptions(accounts));
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === selectedAccount));
-	const scopedCategories = $derived(refsForAccount(selectedAcc, categories));
-	const scopedMerchants = $derived(refsForAccount(selectedAcc, merchants));
-	const scopedTags = $derived(refsForAccount(selectedAcc, allTags));
+	const walletOptions = $derived(walletSelectOptions(wallets));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === selectedWallet));
+	const scopedCategories = $derived(refsForWallet(selectedAcc, categories));
+	const scopedMerchants = $derived(refsForWallet(selectedAcc, shops));
+	const scopedTags = $derived(refsForWallet(selectedAcc, allTags));
 	const pickableCategories = $derived.by(() => {
 		const userCats = scopedCategories.filter((cat) => !cat.is_system);
 		const creditsCat = scopedCategories.find((cat) => isCreditsExpenseCategory(cat));
@@ -141,7 +141,7 @@
 		}))
 	);
 	const newSubcategoryName = $derived(subcategoryId ? '' : subcategoryQuery.trim());
-	const newMerchantName = $derived(merchantId ? '' : merchantQuery.trim());
+	const newShopName = $derived(shopId ? '' : merchantQuery.trim());
 
 	$effect(() => {
 		const p = parseDatetimeLocal(dateTimeValue);
@@ -170,14 +170,14 @@
 		}
 	});
 
-	const selectedAccountRow = $derived(accounts.find((a) => a.id === selectedAccount));
+	const selectedWalletRow = $derived(wallets.find((a) => a.id === selectedWallet));
 	const creditCardNegativeWarning = $derived.by(() => {
-		if (txType !== 'expense' || !selectedAccountRow || !isCreditCard(selectedAccountRow)) {
+		if (txType !== 'expense' || !selectedWalletRow || !isCreditCard(selectedWalletRow)) {
 			return false;
 		}
 		const kopecks = toCents(amount);
 		if (!kopecks || kopecks <= 0) return false;
-		return creditCardExpenseWarning(selectedAccountRow.balance, kopecks);
+		return creditCardExpenseWarning(selectedWalletRow.balance, kopecks);
 	});
 
 	$effect(() => {
@@ -198,12 +198,12 @@
 		if (editSource) {
 			txType = editSource.type === 'income' ? 'income' : 'expense';
 			amount = formatMoneyForInput(editSource.amount_display);
-			selectedAccount = editSource.account_id;
+			selectedWallet = editSource.wallet_id;
 			categoryId = editSource.category_id ?? '';
 			subcategoryId = editSource.subcategory_id ?? '';
 			subcategoryQuery = editSource.subcategory_name ?? '';
-			merchantId = editSource.merchant_id ?? '';
-			merchantQuery = editSource.merchant_name ?? '';
+			shopId = editSource.shop_id ?? '';
+			merchantQuery = editSource.shop_name ?? '';
 			selectedTags = [...(editSource.tags ?? [])];
 			tagInput = '';
 			description = editSource.description ?? '';
@@ -212,30 +212,30 @@
 				untrack(() => tz)
 			);
 			timeExpanded = false;
-			optionalDetailsOpen = Boolean(merchantId || selectedTags.length || description.trim());
+			optionalDetailsOpen = Boolean(shopId || selectedTags.length || description.trim());
 		} else if (repeatSource) {
 			txType = repeatSource.type === 'income' ? 'income' : 'expense';
 			amount = formatMoneyForInput(repeatSource.amount_display);
-			selectedAccount = repeatSource.account_id;
+			selectedWallet = repeatSource.wallet_id;
 			categoryId = repeatSource.category_id ?? '';
 			subcategoryId = repeatSource.subcategory_id ?? '';
 			subcategoryQuery = repeatSource.subcategory_name ?? '';
-			merchantId = repeatSource.merchant_id ?? '';
-			merchantQuery = repeatSource.merchant_name ?? '';
+			shopId = repeatSource.shop_id ?? '';
+			merchantQuery = repeatSource.shop_name ?? '';
 			selectedTags = [...(repeatSource.tags ?? [])];
 			tagInput = '';
 			description = repeatSource.description ?? '';
 			dateTimeValue = nowDatetimeLocal(untrack(() => tz));
 			timeExpanded = false;
-			optionalDetailsOpen = Boolean(merchantId || selectedTags.length || description.trim());
+			optionalDetailsOpen = Boolean(shopId || selectedTags.length || description.trim());
 		} else {
 			txType = createType;
 			amount = '';
-			selectedAccount = '';
+			selectedWallet = '';
 			categoryId = '';
 			subcategoryId = '';
 			subcategoryQuery = '';
-			merchantId = '';
+			shopId = '';
 			merchantQuery = '';
 			timeExpanded = false;
 			optionalDetailsOpen = false;
@@ -244,12 +244,12 @@
 			description = '';
 			dateTimeValue = nowDatetimeLocal(untrack(() => tz));
 		}
-		accounts = (await listAccounts('active').catch(() => [] as Account[])) ?? [];
+		wallets = (await listWallets('active').catch(() => [] as Wallet[])) ?? [];
 		if (!editSource && !repeatSource) {
-			selectedAccount = defaultAccountId(accounts, accountId);
+			selectedWallet = defaultWalletId(wallets, walletId);
 		}
 		const [merchantsRes, tagsRes] = await Promise.allSettled([listMerchants(), listTags()]);
-		merchants = merchantsRes.status === 'fulfilled' ? merchantsRes.value : [];
+		shops = merchantsRes.status === 'fulfilled' ? merchantsRes.value : [];
 		allTags = tagsRes.status === 'fulfilled' ? tagsRes.value : [];
 		try {
 			await loadCategories();
@@ -294,7 +294,7 @@
 	}
 
 	function clearOptionalDetails() {
-		merchantId = '';
+		shopId = '';
 		merchantQuery = '';
 		selectedTags = [];
 		tagInput = '';
@@ -317,10 +317,10 @@
 				subcategory_id: subcategoryId || undefined
 			});
 			if (
-				res.account_suggestion?.account_id &&
-				accounts.some((a) => a.id === res.account_suggestion!.account_id)
+				res.wallet_suggestion?.wallet_id &&
+				wallets.some((a) => a.id === res.wallet_suggestion!.wallet_id)
 			) {
-				selectedAccount = res.account_suggestion.account_id;
+				selectedWallet = res.wallet_suggestion.wallet_id;
 			}
 			if (res.text_matches.length === 1 && !categoryId) {
 				categoryId = res.text_matches[0].category_id;
@@ -359,9 +359,9 @@
 		scheduleRuleEvaluate();
 	}
 
-	async function onAccountChange() {
-		const acc = accounts.find((a) => a.id === selectedAccount);
-		const nextCats = refsForAccount(acc, categories);
+	async function onWalletChange() {
+		const acc = wallets.find((a) => a.id === selectedWallet);
+		const nextCats = refsForWallet(acc, categories);
 		const currentCat = categories.find((c) => c.id === categoryId);
 		const matchedCat = matchRefByName(currentCat, nextCats);
 		const hints: string[] = [];
@@ -373,18 +373,18 @@
 			categoryId = matchedCat.id;
 			await onCategoryChange();
 		}
-		const currentMerchant = merchants.find((m) => m.id === merchantId);
-		const nextMerchants = refsForAccount(acc, merchants);
+		const currentMerchant = shops.find((m) => m.id === shopId);
+		const nextMerchants = refsForWallet(acc, shops);
 		const matchedMerchant = matchRefByName(currentMerchant, nextMerchants);
 		if (currentMerchant && !matchedMerchant) {
-			hints.push($_('refs.reset.merchant'));
-			merchantId = '';
+			hints.push($_('refs.reset.shop'));
+			shopId = '';
 			merchantQuery = '';
 		} else if (matchedMerchant) {
-			merchantId = matchedMerchant.id;
+			shopId = matchedMerchant.id;
 			merchantQuery = matchedMerchant.name;
 		}
-		const remappedTags = remapRefIds(selectedTags, refsForAccount(acc, allTags));
+		const remappedTags = remapRefIds(selectedTags, refsForWallet(acc, allTags));
 		if (remappedTags.dropped) hints.push($_('refs.reset.tags'));
 		selectedTags = remappedTags.next;
 		scopeHint = hints.join(' ');
@@ -401,8 +401,8 @@
 		if (credit.next_payment_date) {
 			dateTimeValue = toDatetimeLocalValue(credit.next_payment_date, tz);
 		}
-		if (credit.debit_account_id && accounts.some((a) => a.id === credit.debit_account_id)) {
-			selectedAccount = credit.debit_account_id;
+		if (credit.debit_wallet_id && wallets.some((a) => a.id === credit.debit_wallet_id)) {
+			selectedWallet = credit.debit_wallet_id;
 		}
 	}
 
@@ -426,7 +426,7 @@
 				await addCreditPayment(creditId, {
 					amount: toAPIAmount(amount),
 					payment_date: fromDatetimeLocalValue(dateTimeValue, tz),
-					account_id: selectedAccount || undefined
+					wallet_id: selectedWallet || undefined
 				});
 				open = false;
 				toast($_('common.saved'));
@@ -436,15 +436,15 @@
 			const tagIds = selectedTags.filter((t) => t.id).map((t) => t.id);
 			const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
 			const payload = {
-				account_id: selectedAccount,
+				wallet_id: selectedWallet,
 				type: txType,
 				amount: toAPIAmount(amount),
 				description: description || undefined,
 				category_id: categoryId || undefined,
 				subcategory_id: newSubcategoryName ? undefined : subcategoryId || undefined,
 				subcategory_name: newSubcategoryName || undefined,
-				merchant_id: newMerchantName ? undefined : merchantId || undefined,
-				merchant_name: newMerchantName || undefined,
+				shop_id: newShopName ? undefined : shopId || undefined,
+				shop_name: newShopName || undefined,
 				tag_ids: tagIds,
 				tag_names: tagNames,
 				transaction_date: fromDatetimeLocalValue(dateTimeValue, tz)
@@ -515,12 +515,12 @@
 		{/if}
 
 		<Select
-			id="tx-account"
-			label={$_('transactions.field.account')}
-			bind:value={selectedAccount}
-			options={accountOptions}
+			id="tx-wallet"
+			label={$_('transactions.field.wallet')}
+			bind:value={selectedWallet}
+			options={walletOptions}
 			usePortal
-			onchange={() => void onAccountChange()}
+			onchange={() => void onWalletChange()}
 		/>
 		{#if scopeHint}
 			<p class="text-sm" style:color="var(--text-muted)">{scopeHint}</p>
@@ -632,9 +632,9 @@
 						</div>
 
 						<Combobox
-							id="tx-merchant"
-							label={$_('transactions.field.merchant')}
-							bind:value={merchantId}
+							id="tx-shop"
+							label={$_('transactions.field.shop')}
+							bind:value={shopId}
 							bind:query={merchantQuery}
 							options={merchantOptions}
 							usePortal
@@ -694,7 +694,7 @@
 
 			{#if creditCardNegativeWarning}
 				<p class="text-sm" style:color="var(--warning)">
-					{$_('accounts.creditCard.negativeBalance')}
+					{$_('wallets.creditCard.negativeBalance')}
 				</p>
 			{/if}
 		</div>

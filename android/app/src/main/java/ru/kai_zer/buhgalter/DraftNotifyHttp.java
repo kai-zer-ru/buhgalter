@@ -24,7 +24,7 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import ru.kai_zer.buhgalter.widgets.WidgetSnapshotStore;
 
-/** Native POST /api/v1/transactions for shade Accept (same auth as widgets). */
+/** Native POST /api/v2/transactions for shade Accept (same auth as widgets). */
 final class DraftNotifyHttp {
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     /** Server create/transfer wire format ({@code timeutil.ParseUTC}). */
@@ -66,14 +66,14 @@ final class DraftNotifyHttp {
      */
     static boolean postTransaction(Context context, JSONObject draft) {
         if (!WidgetSnapshotStore.hasAuth(context) || draft == null) return false;
-        String accountId = draft.optString("accountId", "");
-        if (TextUtils.isEmpty(accountId)) return false;
+        String walletId = draft.optString("walletId", "");
+        if (TextUtils.isEmpty(walletId)) return false;
 
         String base = WidgetSnapshotStore.getBaseUrl(context).replaceAll("/+$", "");
         String token = WidgetSnapshotStore.getToken(context);
         try {
             JSONObject body = new JSONObject();
-            body.put("account_id", accountId);
+            body.put("wallet_id", walletId);
             String type = "income".equals(draft.optString("type", "")) ? "income" : "expense";
             body.put("type", type);
             body.put("amount", draft.optString("amount", ""));
@@ -84,18 +84,18 @@ final class DraftNotifyHttp {
             String subcategoryId = draft.optString("subcategoryId", "");
             if (!TextUtils.isEmpty(subcategoryId)) body.put("subcategory_id", subcategoryId);
 
-            String merchantId = draft.optString("merchantId", "");
+            String shopId = draft.optString("shopId", "");
             String merchantName = draft.optString("merchantName", "");
-            if (!TextUtils.isEmpty(merchantId)) {
-                body.put("merchant_id", merchantId);
+            if (!TextUtils.isEmpty(shopId)) {
+                body.put("shop_id", shopId);
             } else if ("expense".equals(type) && !TextUtils.isEmpty(merchantName)) {
-                body.put("merchant_name", merchantName);
+                body.put("shop_name", merchantName);
             }
 
             String description = draft.optString("description", "");
             if (TextUtils.isEmpty(description)
                     && "income".equals(type)
-                    && TextUtils.isEmpty(merchantId)
+                    && TextUtils.isEmpty(shopId)
                     && !TextUtils.isEmpty(merchantName)) {
                 description = merchantName;
             }
@@ -103,7 +103,7 @@ final class DraftNotifyHttp {
                 body.put("description", description);
             }
 
-            return postJson(context, base, token, "/api/v1/transactions", body);
+            return postJson(context, base, token, "/api/v2/transactions", body);
         } catch (org.json.JSONException e) {
             return false;
         }
@@ -111,19 +111,19 @@ final class DraftNotifyHttp {
 
     static boolean postTransfer(Context context, JSONObject draft) {
         if (!WidgetSnapshotStore.hasAuth(context) || draft == null) return false;
-        String fromAccount = draft.optString("fromAccountId", "");
-        String toAccount = draft.optString("toAccountId", "");
-        if (TextUtils.isEmpty(fromAccount) || TextUtils.isEmpty(toAccount)) return false;
+        String fromWallet = draft.optString("fromWalletId", "");
+        String toWallet = draft.optString("toWalletId", "");
+        if (TextUtils.isEmpty(fromWallet) || TextUtils.isEmpty(toWallet)) return false;
 
         String base = WidgetSnapshotStore.getBaseUrl(context).replaceAll("/+$", "");
         String token = WidgetSnapshotStore.getToken(context);
         try {
             JSONObject body = new JSONObject();
-            body.put("from_account_id", fromAccount);
-            body.put("to_account_id", toAccount);
+            body.put("from_wallet_id", fromWallet);
+            body.put("to_wallet_id", toWallet);
             body.put("amount", draft.optString("amount", ""));
             body.put("transaction_date", toApiTransactionDate(draft.optString("occurredAt", "")));
-            return postJson(context, base, token, "/api/v1/transfers", body);
+            return postJson(context, base, token, "/api/v2/transfers", body);
         } catch (org.json.JSONException e) {
             return false;
         }
@@ -155,7 +155,7 @@ final class DraftNotifyHttp {
             JSONObject body = new JSONObject();
             body.put("kind", "transaction");
             body.put("draftId", draft.optString("id", ""));
-            body.put("account_id", draft.optString("accountId", ""));
+            body.put("wallet_id", draft.optString("walletId", ""));
             String type = "income".equals(draft.optString("type", "")) ? "income" : "expense";
             body.put("type", type);
             body.put("amount", draft.optString("amount", ""));
@@ -164,17 +164,17 @@ final class DraftNotifyHttp {
             if (!TextUtils.isEmpty(categoryId)) body.put("category_id", categoryId);
             String subcategoryId = draft.optString("subcategoryId", "");
             if (!TextUtils.isEmpty(subcategoryId)) body.put("subcategory_id", subcategoryId);
-            String merchantId = draft.optString("merchantId", "");
+            String shopId = draft.optString("shopId", "");
             String merchantName = draft.optString("merchantName", "");
-            if (!TextUtils.isEmpty(merchantId)) {
-                body.put("merchant_id", merchantId);
+            if (!TextUtils.isEmpty(shopId)) {
+                body.put("shop_id", shopId);
             } else if ("expense".equals(type) && !TextUtils.isEmpty(merchantName)) {
-                body.put("merchant_name", merchantName);
+                body.put("shop_name", merchantName);
             }
             String description = draft.optString("description", "");
             if (TextUtils.isEmpty(description)
                     && "income".equals(type)
-                    && TextUtils.isEmpty(merchantId)
+                    && TextUtils.isEmpty(shopId)
                     && !TextUtils.isEmpty(merchantName)) {
                 description = merchantName;
             }
@@ -196,8 +196,8 @@ final class DraftNotifyHttp {
             if (!TextUtils.isEmpty(fromDraftId)) ids.put(fromDraftId);
             if (!TextUtils.isEmpty(toDraftId)) ids.put(toDraftId);
             body.put("draftIds", ids);
-            body.put("from_account_id", draft.optString("fromAccountId", ""));
-            body.put("to_account_id", draft.optString("toAccountId", ""));
+            body.put("from_wallet_id", draft.optString("fromWalletId", ""));
+            body.put("to_wallet_id", draft.optString("toWalletId", ""));
             body.put("amount", draft.optString("amount", ""));
             body.put("transaction_date", toApiTransactionDate(draft.optString("occurredAt", "")));
             return body;

@@ -1,13 +1,13 @@
 /** Stable GET path for transaction lists — query keys sorted so ref-cache hits match. */
 export function transactionsListPath(params?: Record<string, string>): string {
-	if (!params) return '/api/v1/transactions';
+	if (!params) return '/api/v2/transactions';
 	const keys = Object.keys(params).sort();
-	if (keys.length === 0) return '/api/v1/transactions';
+	if (keys.length === 0) return '/api/v2/transactions';
 	const sp = new URLSearchParams();
 	for (const key of keys) {
 		sp.set(key, params[key]!);
 	}
-	return `/api/v1/transactions?${sp.toString()}`;
+	return `/api/v2/transactions?${sp.toString()}`;
 }
 
 /** Home recent past ops — must match `listTransactions` / warmRefCache cache key. */

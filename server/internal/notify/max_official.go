@@ -54,7 +54,7 @@ func (n *MaxOfficialNotifier) Send(ctx context.Context, recipient string, text s
 		apiVersion = "1.2.5"
 	}
 
-	endpoint, err := buildMaxOfficialMessageEndpoint(baseURL, target, apiVersion)
+	endpoint, err := BuildMaxOfficialMessageEndpoint(baseURL, target, apiVersion)
 	if err != nil {
 		return err
 	}
@@ -77,14 +77,14 @@ func (n *MaxOfficialNotifier) Send(ctx context.Context, recipient string, text s
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("max official send failed: status=%d", resp.StatusCode)
 	}
 	return nil
 }
 
-func buildMaxOfficialMessageEndpoint(baseURL, recipientID, apiVersion string) (string, error) {
+func BuildMaxOfficialMessageEndpoint(baseURL, recipientID, apiVersion string) (string, error) {
 	rid := strings.TrimSpace(recipientID)
 	if rid == "" {
 		return "", ErrInvalidConfig

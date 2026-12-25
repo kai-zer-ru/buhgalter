@@ -149,9 +149,7 @@ func validateTelegramButton(btn KeyboardButton) error {
 			return fmt.Errorf("copy_text.text is required")
 		}
 	case "switch_inline_query", "switch_inline_query_current_chat":
-		// query may be empty string
 	case "switch_inline_query_chosen_chat", "callback_game", "pay":
-		// no extra required fields
 	}
 	return nil
 }
@@ -180,7 +178,6 @@ func validateMaxButton(btn KeyboardButton) error {
 			return fmt.Errorf("payload max length is %d", maxMAXPayloadLen)
 		}
 	case "message":
-		// payload optional: if set, length-check
 		if len(btn.Payload) > maxMAXPayloadLen {
 			return fmt.Errorf("payload max length is %d", maxMAXPayloadLen)
 		}

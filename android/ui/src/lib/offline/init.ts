@@ -17,7 +17,7 @@ import { scheduleSyncOutbox } from '$lib/offline/sync';
 import { hasPendingOutbox } from '$lib/offline/store';
 
 const CORE_WARM_PATHS = [
-	'/api/v1/dashboard',
+	'/api/v2/dashboard',
 	HOME_PAST_TRANSACTIONS_PATH,
 	HOME_PLANNED_TRANSACTIONS_PATH
 ];

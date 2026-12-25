@@ -8,13 +8,13 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type DebtTransaction struct {
 	ID              string  `json:"id"`
-	AccountID       string  `json:"account_id"`
-	AccountName     string  `json:"account_name,omitempty"`
+	WalletID        string  `json:"wallet_id"`
+	WalletName      string  `json:"wallet_name,omitempty"`
 	Type            string  `json:"type"`
 	Kind            string  `json:"kind"`
 	Amount          int64   `json:"amount"`
@@ -40,10 +40,6 @@ type DebtorCurrency struct {
 	Currency string `json:"currency"`
 }
 
-func GetDebtorDetail(ctx context.Context, db *sql.DB, userID, debtorID string) (DebtorDetail, error) {
-	return GetDebtorDetailByScope(ctx, db, auth.Scope{UserID: userID}, debtorID)
-}
-
 func GetDebtorDetailByScope(ctx context.Context, db *sql.DB, sc auth.Scope, debtorID string) (DebtorDetail, error) {
 	debtor, err := GetDebtorByScope(ctx, db, sc, debtorID)
 	if err != nil {
@@ -53,7 +49,7 @@ func GetDebtorDetailByScope(ctx context.Context, db *sql.DB, sc auth.Scope, debt
 	if err != nil {
 		return DebtorDetail{}, err
 	}
-	now := timeutil.NowUTC()
+	now := time_util.NowUTC()
 
 	rows, err := queries(db).ListDebtsByDebtor(ctx, sqlcdb.ListDebtsByDebtorParams{
 		UserID: debtor.OwnerUserID, DebtorID: debtorID,
@@ -140,7 +136,7 @@ func loadDebtTransaction(ctx context.Context, q *sqlcdb.Queries, userID, id stri
 	}
 	t := DebtTransaction{
 		ID:              row.ID,
-		AccountID:       row.AccountID,
+		WalletID:        row.WalletID,
 		Type:            row.Type,
 		Kind:            row.Kind,
 		Amount:          row.Amount,
@@ -148,8 +144,8 @@ func loadDebtTransaction(ctx context.Context, q *sqlcdb.Queries, userID, id stri
 		Description:     row.Description,
 		TransactionDate: row.TransactionDate,
 	}
-	if row.AccountName != nil {
-		t.AccountName = *row.AccountName
+	if row.WalletName != nil {
+		t.WalletName = *row.WalletName
 	}
 	if row.CategoryName != nil {
 		t.CategoryName = row.CategoryName
@@ -180,7 +176,7 @@ func debtRowFromDebtorList(r sqlcdb.ListDebtsByDebtorRow) debtRowFields {
 		amount: r.Amount, affectsBalance: r.AffectsBalance, debtDate: r.DebtDate, dueDate: r.DueDate,
 		description: r.Description, transactionID: r.TransactionID, isSettled: r.IsSettled,
 		settledAt: r.SettledAt, createdAt: r.CreatedAt,
-		accountID: r.OpenAccountID, accountName: r.OpenAccountName,
+		walletID: r.OpenWalletID, walletName: r.OpenWalletName,
 		currency: r.Currency,
 	}
 }

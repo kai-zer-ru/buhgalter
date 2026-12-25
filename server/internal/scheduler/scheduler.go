@@ -10,15 +10,15 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/budget"
 	"github.com/kai-zer-ru/buhgalter/internal/credit"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
+	"github.com/kai-zer-ru/buhgalter/internal/deposit"
 	"github.com/kai-zer-ru/buhgalter/internal/features"
 	"github.com/kai-zer-ru/buhgalter/internal/realtime"
 	"github.com/kai-zer-ru/buhgalter/internal/recurring"
 	"github.com/kai-zer-ru/buhgalter/internal/subscription"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
 
-// CreditRunner applies due credit payments for users at local configured credit debit time.
 type CreditRunner struct {
 	DB     *sql.DB
 	Audit  func(action, userID, login, ip string, details map[string]any) error
@@ -31,18 +31,24 @@ type Scheduler struct {
 	Subscription        *SubscriptionRunner
 	Future              *FutureRunner
 	Budget              *BudgetRunner
+	Deposit             *DepositRunner
 	Logger              *slog.Logger
 	stop                chan struct{}
 	mu                  sync.Mutex
-	creditLastRun       map[string]string
-	recurringLastRun    map[string]string
-	subscriptionLastRun map[string]string
+	CreditLastRun       map[string]string
+	RecurringLastRun    map[string]string
+	SubscriptionLastRun map[string]string
 	budgetCopyLastRun   map[string]string
 }
 
-// BudgetRunner copies a missing next month on the 1st in each user's timezone.
 type BudgetRunner struct {
 	DB *sql.DB
+}
+
+type DepositRunner struct {
+	DB       *sql.DB
+	Logger   *slog.Logger
+	Calendar *deposit.Calendar
 }
 
 type RecurringRunner struct {
@@ -68,9 +74,9 @@ func New(creditRunner *CreditRunner, recurringRunner *RecurringRunner, subscript
 		Future:              futureRunner,
 		Logger:              logger,
 		stop:                make(chan struct{}),
-		creditLastRun:       make(map[string]string),
-		recurringLastRun:    make(map[string]string),
-		subscriptionLastRun: make(map[string]string),
+		CreditLastRun:       make(map[string]string),
+		RecurringLastRun:    make(map[string]string),
+		SubscriptionLastRun: make(map[string]string),
 		budgetCopyLastRun:   make(map[string]string),
 	}
 }
@@ -89,30 +95,35 @@ func (s *Scheduler) loop() {
 	if s.Future != nil {
 		s.runFutureActivation()
 	}
-	s.runBudgetCopyForward(time.Now())
+	s.RunBudgetCopyForward(time.Now())
+	if s.Deposit != nil {
+		s.RunDepositInterest(time.Now())
+	}
 	for {
 		select {
 		case <-s.stop:
 			return
 		case now := <-ticker.C:
 			if s.Credit != nil {
-				s.runCreditPayments(now)
+				s.RunCreditPayments(now)
 			}
 			if s.Recurring != nil {
-				s.runRecurring(now)
+				s.RunRecurring(now)
 			}
 			if s.Subscription != nil {
-				s.runSubscriptions(now)
+				s.RunSubscriptions(now)
 			}
 			if s.Future != nil {
 				s.runFutureActivation()
 			}
-			s.runBudgetCopyForward(now)
+			s.RunBudgetCopyForward(now)
+			if s.Deposit != nil {
+				s.RunDepositInterest(now)
+			}
 		}
 	}
 }
 
-// tryClaim reserves the minute slot so overlapping run* do not ApplyDue twice.
 func (s *Scheduler) tryClaim(last map[string]string, userID, dateKey string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,8 +134,6 @@ func (s *Scheduler) tryClaim(last map[string]string, userID, dateKey string) boo
 	return true
 }
 
-// unclaim drops a slot reserved by tryClaim so a failed ApplyDue can retry this minute.
-
 func (s *Scheduler) unclaim(last map[string]string, userID, dateKey string) {
 	s.mu.Lock()
 	if last[userID] == dateKey {
@@ -133,7 +142,7 @@ func (s *Scheduler) unclaim(last map[string]string, userID, dateKey string) {
 	s.mu.Unlock()
 }
 
-func (s *Scheduler) runCreditPayments(now time.Time) {
+func (s *Scheduler) RunCreditPayments(now time.Time) {
 	ctx := context.Background()
 	if enabled, err := features.IsEnabled(ctx, s.Credit.DB, features.Credits); err != nil || !enabled {
 		return
@@ -154,18 +163,18 @@ func (s *Scheduler) runCreditPayments(now time.Time) {
 		}
 		local := now.In(loc)
 		dateKey := local.Format("2006-01-02 15:04")
-		if !s.tryClaim(s.creditLastRun, u.ID, dateKey) {
+		if !s.tryClaim(s.CreditLastRun, u.ID, dateKey) {
 			continue
 		}
 
 		cutoff, err := endOfTodayUTC(tz, now)
 		if err != nil {
-			s.unclaim(s.creditLastRun, u.ID, dateKey)
+			s.unclaim(s.CreditLastRun, u.ID, dateKey)
 			continue
 		}
 		applied, err := credit.ApplyDuePayments(ctx, s.Credit.DB, u.ID, cutoff, local.Format("15:04"))
 		if err != nil {
-			s.unclaim(s.creditLastRun, u.ID, dateKey)
+			s.unclaim(s.CreditLastRun, u.ID, dateKey)
 			s.Logger.Error("credit auto-payment failed", "user_id", u.ID, "err", err)
 			continue
 		}
@@ -179,7 +188,7 @@ func (s *Scheduler) runCreditPayments(now time.Time) {
 	}
 }
 
-func (s *Scheduler) runRecurring(now time.Time) {
+func (s *Scheduler) RunRecurring(now time.Time) {
 	ctx := context.Background()
 	if enabled, err := features.IsEnabled(ctx, s.Recurring.DB, features.Recurring); err != nil || !enabled {
 		return
@@ -200,12 +209,12 @@ func (s *Scheduler) runRecurring(now time.Time) {
 		}
 		local := now.In(loc)
 		dateKey := local.Format("2006-01-02 15:04")
-		if !s.tryClaim(s.recurringLastRun, u.ID, dateKey) {
+		if !s.tryClaim(s.RecurringLastRun, u.ID, dateKey) {
 			continue
 		}
 		applied, err := recurring.ApplyDue(ctx, s.Recurring.DB, u.ID, now.UTC(), tz)
 		if err != nil {
-			s.unclaim(s.recurringLastRun, u.ID, dateKey)
+			s.unclaim(s.RecurringLastRun, u.ID, dateKey)
 			s.Logger.Error("recurring scheduler failed", "user_id", u.ID, "err", err)
 			continue
 		}
@@ -216,7 +225,7 @@ func (s *Scheduler) runRecurring(now time.Time) {
 	}
 }
 
-func (s *Scheduler) runSubscriptions(now time.Time) {
+func (s *Scheduler) RunSubscriptions(now time.Time) {
 	ctx := context.Background()
 	if enabled, err := features.IsEnabled(ctx, s.Subscription.DB, features.Subscriptions); err != nil || !enabled {
 		return
@@ -237,12 +246,12 @@ func (s *Scheduler) runSubscriptions(now time.Time) {
 		}
 		local := now.In(loc)
 		dateKey := local.Format("2006-01-02 15:04")
-		if !s.tryClaim(s.subscriptionLastRun, u.ID, dateKey) {
+		if !s.tryClaim(s.SubscriptionLastRun, u.ID, dateKey) {
 			continue
 		}
 		applied, err := subscription.ApplyDue(ctx, s.Subscription.DB, u.ID, now.UTC(), tz)
 		if err != nil {
-			s.unclaim(s.subscriptionLastRun, u.ID, dateKey)
+			s.unclaim(s.SubscriptionLastRun, u.ID, dateKey)
 			s.Logger.Error("subscription scheduler failed", "user_id", u.ID, "err", err)
 			continue
 		}
@@ -253,7 +262,7 @@ func (s *Scheduler) runSubscriptions(now time.Time) {
 	}
 }
 
-func (s *Scheduler) runBudgetCopyForward(now time.Time) {
+func (s *Scheduler) RunBudgetCopyForward(now time.Time) {
 	if s.Budget == nil || s.Budget.DB == nil {
 		return
 	}
@@ -310,6 +319,34 @@ func (s *Scheduler) runFutureActivation() {
 	}
 }
 
+func (s *Scheduler) RunDepositInterest(now time.Time) {
+	ctx := context.Background()
+	if enabled, err := features.IsEnabled(ctx, s.Deposit.DB, features.SavingsGoals); err != nil || !enabled {
+		return
+	}
+	users, err := sqlcdb.New(s.Deposit.DB).ListUsersWithTimezone(ctx)
+	if err != nil {
+		if s.Deposit.Logger != nil {
+			s.Deposit.Logger.Error("deposit scheduler: list users", "err", err)
+		}
+		return
+	}
+	cal := s.Deposit.Calendar
+	if cal == nil {
+		cal = deposit.DefaultCalendar()
+	}
+	for _, u := range users {
+		tz := u.Timezone
+		if tz == "" {
+			tz = "Europe/Moscow"
+		}
+		if err := deposit.RunDue(ctx, s.Deposit.DB, u.ID, tz, now, cal); err != nil && s.Deposit.Logger != nil {
+			s.Deposit.Logger.Error("deposit interest failed", "user_id", u.ID, "err", err)
+		}
+	}
+	_ = deposit.CheckGoals(ctx, s.Deposit.DB, now)
+}
+
 func endOfTodayUTC(tz string, now time.Time) (string, error) {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -318,5 +355,5 @@ func endOfTodayUTC(tz string, now time.Time) (string, error) {
 	inTZ := now.In(loc)
 	year, month, day := inTZ.Date()
 	end := time.Date(year, month, day, 23, 59, 59, 0, loc).UTC()
-	return timeutil.FormatUTC(end), nil
+	return time_util.FormatUTC(end), nil
 }

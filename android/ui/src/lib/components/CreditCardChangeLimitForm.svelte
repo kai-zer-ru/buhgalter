@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import { changeAccountCreditLimit, type Account } from '$lib/api/client';
+	import { changeWalletCreditLimit, type Wallet } from '$lib/api/client';
 	import FormPageShell from '$lib/components/FormPageShell.svelte';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import MoneyDisplay from '$lib/components/MoneyDisplay.svelte';
@@ -12,26 +12,26 @@
 
 	type Props = {
 		backHref?: string;
-		account: Account;
+		wallet: Wallet;
 		onclose: () => void;
 		onsaved: () => void;
 	};
 
-	let { backHref = '/accounts', account, onclose, onsaved }: Props = $props();
+	let { backHref = '/wallets', wallet, onclose, onsaved }: Props = $props();
 
 	let newLimit = $state('');
 	let saving = $state(false);
 	let seededForId = $state('');
 
 	$effect.pre(() => {
-		if (seededForId === account.id) return;
-		newLimit = account.credit_limit_display ?? '';
-		seededForId = account.id;
+		if (seededForId === wallet.id) return;
+		newLimit = wallet.credit_limit_display ?? '';
+		seededForId = wallet.id;
 	});
 
 	const currency = $derived($user?.currency ?? 'RUB');
 	const decreaseBlocked = $derived.by(() => {
-		if (!newLimit.trim() || account.credit_limit == null) return false;
+		if (!newLimit.trim() || wallet.credit_limit == null) return false;
 		let parsed: number;
 		try {
 			parsed = toCents(newLimit);
@@ -39,7 +39,7 @@
 			return false;
 		}
 		if (parsed <= 0) return false;
-		return parsed < account.credit_limit && !isCreditCardFullyPaid(account);
+		return parsed < wallet.credit_limit && !isCreditCardFullyPaid(wallet);
 	});
 
 	async function save(e: Event) {
@@ -48,7 +48,7 @@
 		if (!requireOnline('offline.onlineOnly.creditLimit')) return;
 		saving = true;
 		try {
-			await changeAccountCreditLimit(account.id, toAPIAmount(newLimit));
+			await changeWalletCreditLimit(wallet.id, toAPIAmount(newLimit));
 			toast($_('common.saved'));
 			onsaved();
 		} catch (err) {
@@ -59,15 +59,15 @@
 	}
 </script>
 
-<FormPageShell title={$_('accounts.creditCard.changeLimit')} {backHref} onback={onclose}>
+<FormPageShell title={$_('wallets.creditCard.changeLimit')} {backHref} onback={onclose}>
 	<form id="cc-change-limit-form" class="space-y-4" onsubmit={save}>
 		<div>
 			<p class="mb-1 text-sm" style:color="var(--text-muted)">
-				{$_('accounts.creditCard.currentLimit')}
+				{$_('wallets.creditCard.currentLimit')}
 			</p>
 			<p class="text-lg font-semibold tabular-nums">
-				{#if account.credit_limit_display}
-					<MoneyDisplay value={account.credit_limit_display} {currency} class="" />
+				{#if wallet.credit_limit_display}
+					<MoneyDisplay value={wallet.credit_limit_display} {currency} class="" />
 				{:else}
 					—
 				{/if}
@@ -75,12 +75,12 @@
 		</div>
 		<div>
 			<label class="mb-1 block text-sm font-medium" for="cc-new-limit">
-				{$_('accounts.creditCard.newLimit')}
+				{$_('wallets.creditCard.newLimit')}
 			</label>
 			<MoneyInput id="cc-new-limit" bind:value={newLimit} required />
 		</div>
 		<p class="text-sm" style:color="var(--text-muted)">
-			{$_('accounts.creditCard.changeLimitHint')}
+			{$_('wallets.creditCard.changeLimitHint')}
 		</p>
 		{#if decreaseBlocked}
 			<p class="text-sm" style:color="var(--danger)">

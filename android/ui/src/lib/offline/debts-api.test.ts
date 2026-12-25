@@ -81,9 +81,9 @@ beforeEach(() => {
 	vi.mocked(network.shouldUseOfflineQueue).mockReturnValue(true);
 	vi.mocked(connectivity.shouldTryServer).mockResolvedValue(false);
 	vi.mocked(connectivity.isConnectionError).mockReturnValue(true);
-	writeRefCache('/api/v1/debts?settled=false', []);
-	writeRefCache('/api/v1/debts/summary', { total_lent: 0 });
-	writeRefCache('/api/v1/debtors', []);
+	writeRefCache('/api/v2/debts?settled=false', []);
+	writeRefCache('/api/v2/debts/summary', { total_lent: 0 });
+	writeRefCache('/api/v2/debtors', []);
 });
 
 describe('debts-api offline', () => {
@@ -94,8 +94,8 @@ describe('debts-api offline', () => {
 		expect(debt.amount_display).toBe('1000.00');
 		expect(getOutboxEntries()).toHaveLength(1);
 		expect(getOutboxEntries()[0].kind).toBe('debt');
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')?.[0]?.id).toBe(debt.id);
-		expect(readRefCache('/api/v1/debts/summary')).toMatchObject({
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')?.[0]?.id).toBe(debt.id);
+		expect(readRefCache('/api/v2/debts/summary')).toMatchObject({
 			owed_to_me: debt.amount,
 			active_count: 1
 		});
@@ -104,7 +104,7 @@ describe('debts-api offline', () => {
 	it('createDebt with new debtor name patches debtors list', async () => {
 		await createDebt(debtPayload);
 
-		const debtors = readRefCache<{ id: string; name: string }[]>('/api/v1/debtors');
+		const debtors = readRefCache<{ id: string; name: string }[]>('/api/v2/debtors');
 		expect(debtors).toHaveLength(1);
 		expect(debtors?.[0]?.name).toBe('Иван');
 		expect(isLocalEntityKey(debtors?.[0]?.id ?? '')).toBe(true);
@@ -115,7 +115,7 @@ describe('debts-api offline', () => {
 		await deleteDebt(debt.id);
 
 		expect(getOutboxEntries()).toHaveLength(0);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')).toEqual([]);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')).toEqual([]);
 	});
 });
 
@@ -123,14 +123,14 @@ describe('debts-api online', () => {
 	it('createDebt calls API and patches cache when server responds', async () => {
 		vi.mocked(connectivity.shouldTryServer).mockResolvedValue(true);
 		vi.mocked(client.createDebt).mockResolvedValue(serverDebt);
-		writeRefCache('/api/v1/debtors', []);
+		writeRefCache('/api/v2/debtors', []);
 
 		const debt = await createDebt(debtPayload);
 
 		expect(debt.id).toBe('srv-d1');
 		expect(client.createDebt).toHaveBeenCalledWith(debtPayload);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')?.[0]?.id).toBe('srv-d1');
-		expect(readRefCache<{ id: string; name: string }[]>('/api/v1/debtors')?.[0]?.id).toBe(
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')?.[0]?.id).toBe('srv-d1');
+		expect(readRefCache<{ id: string; name: string }[]>('/api/v2/debtors')?.[0]?.id).toBe(
 			'debtor-1'
 		);
 		expect(sync.scheduleSyncOutbox).toHaveBeenCalled();
@@ -157,8 +157,8 @@ describe('debts-api settle offline', () => {
 		});
 
 		expect(getOutboxEntries()).toHaveLength(0);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')).toEqual([]);
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=true')?.[0]?.id).toBe(debt.id);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')).toEqual([]);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=true')?.[0]?.id).toBe(debt.id);
 	});
 
 	it('partial settle of local debt reduces create amount', async () => {
@@ -173,11 +173,11 @@ describe('debts-api settle offline', () => {
 		expect(getOutboxEntries()[0].op).toBe('create');
 		const payload = getOutboxEntries()[0].payload as { amount: string };
 		expect(payload.amount).toContain('600');
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=false')?.[0]?.amount).toBe(60000);
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=false')?.[0]?.amount).toBe(60000);
 	});
 
 	it('enqueues settle for server debt when offline', async () => {
-		writeRefCache('/api/v1/debts?settled=false', [serverDebt]);
+		writeRefCache('/api/v2/debts?settled=false', [serverDebt]);
 		await settleDebt('srv-d1', {
 			settled_at: '2026-07-10 12:00:00',
 			affects_balance: false
@@ -186,6 +186,6 @@ describe('debts-api settle offline', () => {
 		expect(getOutboxEntries()).toHaveLength(1);
 		expect(getOutboxEntries()[0].op).toBe('update');
 		expect(getOutboxEntries()[0].payload).toMatchObject({ action: 'settle' });
-		expect(readRefCache<Debt[]>('/api/v1/debts?settled=true')?.[0]?.id).toBe('srv-d1');
+		expect(readRefCache<Debt[]>('/api/v2/debts?settled=true')?.[0]?.id).toBe('srv-d1');
 	});
 });

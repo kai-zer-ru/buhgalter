@@ -1,4 +1,4 @@
-VERSION ?= 1.11.5
+VERSION ?= 2.0.0
 INSTALL_METHOD ?= manual
 BUILD_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_TIME ?= $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -97,7 +97,7 @@ test-android: category-icons-json
 	cd android/ui && npm run test:unit
 
 test-coverage:
-	cd server && go test ./internal/money/... ./internal/transaction/... ./internal/credit/... ./internal/importexport/... ./internal/auth/... ./internal/notify/... -cover
+	cd server && go test ./internal/money/... ./internal/transaction/... ./internal/credit/... ./internal/import_export/... ./internal/auth/... ./internal/notify/... -cover
 
 test-e2e: build test-e2e-web
 
@@ -233,6 +233,10 @@ prepare-ui-check: category-icons-json
 DOCKER_IMAGE_TAG ?= buhgalter:local
 
 docker-build:
+	@cfg="$$(docker compose -f docker/docker-compose.yml config)"; \
+	echo "$$cfg" | grep -q '^  postgres:' || { echo "compose: missing service postgres"; exit 1; }; \
+	echo "$$cfg" | grep -q '^  buhgalter:' || { echo "compose: missing service buhgalter"; exit 1; }; \
+	echo "$$cfg" | grep -q 'condition: service_healthy' || { echo "compose: buhgalter must depend on healthy postgres"; exit 1; }
 	docker buildx build \
 		-f docker/Dockerfile \
 		--build-arg VERSION=$(VERSION) \

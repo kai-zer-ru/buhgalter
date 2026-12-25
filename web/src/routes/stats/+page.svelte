@@ -14,9 +14,9 @@
 		getBudgetSummary,
 		getUIMeta,
 		searchStats,
-		type Account,
+		type Wallet,
 		type Category,
-		type Merchant,
+		type Shop,
 		type Credit,
 		type Debtor,
 		type StatsCategoryItem,
@@ -30,8 +30,8 @@
 		type CatalogScope
 	} from '$lib/api/client';
 	import CatalogScopeTabs from '$lib/components/CatalogScopeTabs.svelte';
-	import { readStoredCatalogScope, writeStoredCatalogScope } from '$lib/household/catalog-scope';
-	import { householdMe, inHousehold } from '$lib/household/membership';
+	import { readStoredCatalogScope, writeStoredCatalogScope } from '$lib/family/catalog-scope';
+	import { familyMe, inFamily } from '$lib/family/membership';
 	import BackLink from '$lib/components/BackLink.svelte';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
 	import { dateOnlyPicker } from '$lib/datetime-picker-standards';
@@ -57,8 +57,8 @@
 	import { formatStatsPeriod } from '$lib/stats-period';
 	import { groupSubcategoriesByCategory, subcategoryShareOfParent } from '$lib/stats-subcategory';
 	import {
-		accountSelectOptions,
-		accountsFromUIMeta,
+		walletSelectOptions,
+		walletsFromUIMeta,
 		categorySelectOptions
 	} from '$lib/select-options';
 	import { reportPageLoadFailure } from '$lib/page-load';
@@ -83,9 +83,9 @@
 	let byPeriod = $state<StatsPeriodItem[]>([]);
 	let netWorth = $state<StatsNetWorthResponse | null>(null);
 	let searchRows = $state<Transaction[]>([]);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let categories = $state<Category[]>([]);
-	let merchants = $state<Merchant[]>([]);
+	let shops = $state<Shop[]>([]);
 	let byStore = $state<StatsStoreItem[]>([]);
 	let debtorByName = $state<Record<string, string>>({});
 	let creditByName = $state<Record<string, string>>({});
@@ -93,9 +93,9 @@
 	let fromLocal = $state('');
 	let toLocal = $state('');
 	let type = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let categoryId = $state('');
-	let merchantId = $state('');
+	let shopId = $state('');
 	let groupBy = $state<'day' | 'week' | 'month'>('month');
 	let search = $state('');
 	let filtersAutoApplyReady = $state(false);
@@ -117,12 +117,12 @@
 			{ value: 'income', label: tr('transactions.type.income') }
 		];
 	});
-	const accountOptions = $derived.by(() => {
+	const walletOptions = $derived.by(() => {
 		void $locale;
-		const matching = accounts.filter((acc) => (acc.currency || profileCurrency) === currency);
+		const matching = wallets.filter((acc) => (acc.currency || profileCurrency) === currency);
 		return [
-			{ value: '', label: tr('import.export.all_accounts') },
-			...accountSelectOptions(matching)
+			{ value: '', label: tr('import.export.all_wallets') },
+			...walletSelectOptions(matching)
 		];
 	});
 	const categoryOptions = $derived.by(() => {
@@ -140,10 +140,10 @@
 		void $locale;
 		return [
 			{ value: '', label: tr('transactions.filters.allMerchants') },
-			...merchants.map((merchant) => ({
-				value: merchant.id,
-				label: merchant.name,
-				icon: { type: 'category' as const, icon: merchant.icon || 'default' }
+			...shops.map((shop) => ({
+				value: shop.id,
+				label: shop.name,
+				icon: { type: 'category' as const, icon: shop.icon || 'default' }
 			}))
 		];
 	});
@@ -178,7 +178,7 @@
 	const periodMax = $derived(
 		Math.max(1, ...byPeriod.map((row) => Math.max(Math.abs(row.income), Math.abs(row.expense))))
 	);
-	const showNetWorthGlobal = $derived(!type && !accountId && !categoryId);
+	const showNetWorthGlobal = $derived(!type && !walletId && !categoryId);
 
 	function periodLabel(period: string): string {
 		void $locale;
@@ -216,9 +216,9 @@
 			fromLocal,
 			toLocal,
 			type,
-			accountId,
+			walletId,
 			categoryId,
-			merchantId,
+			shopId,
 			groupBy,
 			search: search.trim(),
 			currency,
@@ -229,17 +229,17 @@
 	async function loadMeta() {
 		try {
 			const meta = await getUIMeta();
-			accounts = accountsFromUIMeta(
-				meta.accounts.filter((acc) => acc.status === 'active'),
+			wallets = walletsFromUIMeta(
+				meta.wallets.filter((acc) => acc.status === 'active'),
 				meta.banks
-			) as Account[];
+			) as Wallet[];
 			const mergedCategories = [...meta.expense_categories, ...meta.income_categories];
 			const uniqueByID: Record<string, Category> = {};
 			for (const cat of mergedCategories) uniqueByID[cat.id] = cat;
 			categories = Object.values(uniqueByID).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 			debtorByName = toDebtorMap(meta.debtors);
 			creditByName = toCreditMap([...meta.active_credits, ...meta.closed_credits]);
-			merchants = [...(meta.merchants ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+			shops = [...(meta.shops ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 			metaLoaded = true;
 		} catch (err) {
 			toast.fromError(err);
@@ -251,11 +251,11 @@
 		if (fromLocal) params.from = fromDateLocalStart(fromLocal, tz);
 		if (toLocal) params.to = fromDateLocalEnd(toLocal, tz);
 		if (type) params.type = type;
-		if (accountId) params.account_id = accountId;
+		if (walletId) params.wallet_id = walletId;
 		if (categoryId) params.category_id = categoryId;
-		if (merchantId) params.merchant_id = merchantId;
+		if (shopId) params.shop_id = shopId;
 		if (currency) params.currency = currency;
-		if (inHousehold($householdMe) && catalogScope && catalogScope !== 'all') {
+		if (inFamily($familyMe) && catalogScope && catalogScope !== 'all') {
 			params.scope = catalogScope;
 		}
 		return params;
@@ -266,14 +266,14 @@
 		if (fromLocal) params.from = fromDateLocalStart(fromLocal, tz);
 		if (toLocal) params.to = fromDateLocalEnd(toLocal, tz);
 		if (currency) params.currency = currency;
-		if (inHousehold($householdMe) && catalogScope && catalogScope !== 'all') {
+		if (inFamily($familyMe) && catalogScope && catalogScope !== 'all') {
 			params.scope = catalogScope;
 		}
 		return params;
 	}
 
 	function applyAvailableCurrencies(codes: string[] | undefined) {
-		availableCurrencies = mergeAvailableCurrencies(codes, accounts, profileCurrency);
+		availableCurrencies = mergeAvailableCurrencies(codes, wallets, profileCurrency);
 		const next = resolveStoredStatsCurrency(
 			availableCurrencies,
 			statsCurrency || readStoredStatsCurrency(),
@@ -281,19 +281,19 @@
 		);
 		if (next !== statsCurrency) statsCurrency = next;
 		writeStoredStatsCurrency(next);
-		if (accountId && !matchingAccountForCurrency(accountId, next)) {
-			accountId = '';
+		if (walletId && !matchingWalletForCurrency(walletId, next)) {
+			walletId = '';
 		}
 	}
 
-	function matchingAccountForCurrency(id: string, code: string): boolean {
-		const acc = accounts.find((a) => a.id === id);
+	function matchingWalletForCurrency(id: string, code: string): boolean {
+		const acc = wallets.find((a) => a.id === id);
 		return (acc?.currency || profileCurrency) === code;
 	}
 
-	function selectCatalogScope(next: CatalogScope | 'personal' | 'household') {
+	function selectCatalogScope(next: CatalogScope | 'personal' | 'family') {
 		const scope: CatalogScope =
-			next === 'personal' || next === 'household' || next === 'all' ? next : 'all';
+			next === 'personal' || next === 'family' || next === 'all' ? next : 'all';
 		catalogScope = scope;
 		writeStoredCatalogScope(scope);
 	}
@@ -301,8 +301,8 @@
 	function selectStatsCurrency(code: string) {
 		statsCurrency = code;
 		writeStoredStatsCurrency(code);
-		if (accountId && !matchingAccountForCurrency(accountId, code)) {
-			accountId = '';
+		if (walletId && !matchingWalletForCurrency(walletId, code)) {
+			walletId = '';
 		}
 	}
 
@@ -380,9 +380,9 @@
 		fromLocal = '';
 		toLocal = '';
 		type = '';
-		accountId = '';
+		walletId = '';
 		categoryId = '';
-		merchantId = '';
+		shopId = '';
 		groupBy = 'month';
 		search = '';
 		lastFiltersKey = currentFiltersKey();
@@ -400,7 +400,7 @@
 		if (fromLocal) parts.push(['from_local', dateOnlyLocalValue(fromLocal)]);
 		if (toLocal) parts.push(['to_local', dateOnlyLocalValue(toLocal)]);
 		if (type) parts.push(['type', type]);
-		if (accountId) parts.push(['account_id', accountId]);
+		if (walletId) parts.push(['wallet_id', walletId]);
 		return buildQuery(parts);
 	}
 
@@ -515,10 +515,10 @@
 				usePortal
 			/>
 			<Select
-				id="stats-account"
-				label={$_('stats.filters.account')}
-				bind:value={accountId}
-				options={accountOptions}
+				id="stats-wallet"
+				label={$_('stats.filters.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
 				usePortal
 			/>
 			<Select
@@ -529,9 +529,9 @@
 				usePortal
 			/>
 			<Select
-				id="stats-merchant"
-				label={$_('transactions.filters.merchant')}
-				bind:value={merchantId}
+				id="stats-shop"
+				label={$_('transactions.filters.shop')}
+				bind:value={shopId}
 				options={merchantOptions}
 				usePortal
 				searchable

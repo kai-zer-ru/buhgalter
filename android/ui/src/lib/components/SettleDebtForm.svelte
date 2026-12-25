@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import { listAccounts, type Account, type Debt } from '$lib/api/client';
+	import { listWallets, type Wallet, type Debt } from '$lib/api/client';
 	import { settleDebt } from '$lib/offline/debts-api';
-	import { defaultAccountId } from '$lib/accounts';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { defaultWalletId } from '$lib/wallets';
+	import { walletSelectOptions } from '$lib/select-options';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import Select from '$lib/components/Select.svelte';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
@@ -38,13 +38,13 @@
 
 	let amount = $state('');
 	let settledAtLocal = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let skipBalance = $state(false);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let saving = $state(false);
 
 	const tz = $derived($user?.timezone ?? 'Europe/Moscow');
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const active = $derived(variant === 'page' || open);
 
 	$effect(() => {
@@ -58,11 +58,11 @@
 		amount = formatMoneyForInput(currentDebt.amount_display);
 		settledAtLocal = nowDatetimeLocal(tz);
 		skipBalance = false;
-		accounts = (await listAccounts('active').catch(() => [] as Account[])) ?? [];
-		accountId =
-			currentDebt.account_id && accounts.some((a) => a.id === currentDebt.account_id)
-				? currentDebt.account_id
-				: defaultAccountId(accounts);
+		wallets = (await listWallets('active').catch(() => [] as Wallet[])) ?? [];
+		walletId =
+			currentDebt.wallet_id && wallets.some((a) => a.id === currentDebt.wallet_id)
+				? currentDebt.wallet_id
+				: defaultWalletId(wallets);
 	}
 
 	async function save() {
@@ -71,14 +71,14 @@
 		try {
 			const settled_at = fromDatetimeLocalValue(settledAtLocal, tz);
 			const affectsBalance = !skipBalance;
-			if (affectsBalance && !accountId) {
-				throw new Error($_('transactions.field.account'));
+			if (affectsBalance && !walletId) {
+				throw new Error($_('transactions.field.wallet'));
 			}
 			await settleDebt(debt.id, {
 				amount: toAPIAmount(amount),
 				settled_at,
 				affects_balance: affectsBalance,
-				account_id: affectsBalance ? accountId : undefined
+				wallet_id: affectsBalance ? walletId : undefined
 			});
 			if (variant === 'modal') {
 				open = false;
@@ -139,9 +139,9 @@
 
 			{#if !skipBalance}
 				<Select
-					label={$_('transactions.field.account')}
-					bind:value={accountId}
-					options={accountOptions}
+					label={$_('transactions.field.wallet')}
+					bind:value={walletId}
+					options={walletOptions}
 					usePortal={variant === 'modal'}
 				/>
 			{/if}

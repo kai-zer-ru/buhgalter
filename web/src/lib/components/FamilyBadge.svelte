@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import { householdKindKey, householdMe } from '$lib/household/membership';
+	import { familyKindKey, familyMe } from '$lib/family/membership';
 
 	let { compact = false }: { compact?: boolean } = $props();
 
-	const label = $derived($_(householdKindKey('household.badge', $householdMe.household?.kind)));
+	const label = $derived($_(familyKindKey('family.badge', $familyMe.family?.kind)));
 </script>
 
 <span

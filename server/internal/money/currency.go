@@ -7,16 +7,13 @@ import (
 	"strings"
 )
 
-// Currency is one allowlisted ISO 4217 code with its display symbol.
 type Currency struct {
 	Code   string `json:"code"`
 	Symbol string `json:"symbol"`
 }
 
-// DefaultCurrency is used when a stored currency code is empty.
 const DefaultCurrency = "RUB"
 
-// currencies is the single allowlist for profiles, accounts, notifications and GET /currencies.
 var currencies = []Currency{
 	{Code: "RUB", Symbol: "₽"},
 	{Code: "USD", Symbol: "$"},
@@ -28,19 +25,16 @@ var currencies = []Currency{
 	{Code: "GBP", Symbol: "£"},
 }
 
-// Currencies returns a copy of the allowlist in display order.
 func Currencies() []Currency {
 	out := make([]Currency, len(currencies))
 	copy(out, currencies)
 	return out
 }
 
-// Normalize trims and upper-cases a currency code.
 func Normalize(code string) string {
 	return strings.ToUpper(strings.TrimSpace(code))
 }
 
-// Valid reports whether code (exact, already normalized) is in the allowlist.
 func Valid(code string) bool {
 	for _, c := range currencies {
 		if c.Code == code {
@@ -50,7 +44,6 @@ func Valid(code string) bool {
 	return false
 }
 
-// Symbol returns the display symbol for code; an unknown code is returned as is.
 func Symbol(code string) string {
 	for _, c := range currencies {
 		if c.Code == code {
@@ -60,13 +53,10 @@ func Symbol(code string) string {
 	return code
 }
 
-// ErrCurrencyMismatch is returned when a link would join entities of different currencies.
 var ErrCurrencyMismatch = errors.New("currency mismatch")
 
-// ErrInvalidCurrency is returned when a code is not in the allowlist.
 var ErrInvalidCurrency = errors.New("invalid currency")
 
-// ProfileOrDefault returns a valid currency code, falling back to DefaultCurrency.
 func ProfileOrDefault(code string) string {
 	c := Normalize(code)
 	if Valid(c) {
@@ -75,7 +65,6 @@ func ProfileOrDefault(code string) string {
 	return DefaultCurrency
 }
 
-// ParseQueryCurrency treats empty as the profile currency; unknown codes are invalid.
 func ParseQueryCurrency(raw, profile string) (string, error) {
 	c := Normalize(raw)
 	if c == "" {
@@ -87,8 +76,6 @@ func ParseQueryCurrency(raw, profile string) (string, error) {
 	return c, nil
 }
 
-// OrderWithProfileFirst returns unique codes with profile first (even if absent
-// from codes), then the rest A–Z. Empty strings are dropped.
 func OrderWithProfileFirst(profile string, codes []string) []string {
 	profile = ProfileOrDefault(profile)
 	seen := map[string]struct{}{profile: {}}
@@ -108,8 +95,6 @@ func OrderWithProfileFirst(profile string, codes []string) []string {
 	return append([]string{profile}, rest...)
 }
 
-// OrderPresentWithProfileFirst orders codes that actually appear: profile first
-// if present, then A–Z. Unlike OrderWithProfileFirst it does not insert a missing profile.
 func OrderPresentWithProfileFirst(profile string, codes []string) []string {
 	profile = Normalize(profile)
 	seen := map[string]struct{}{}
@@ -137,7 +122,6 @@ func OrderPresentWithProfileFirst(profile string, codes []string) []string {
 	return uniq
 }
 
-// Rate returns toAmount/amount as an informational string with 6 fractional digits.
 func Rate(amount, toAmount int64) string {
 	if amount == 0 {
 		return ""

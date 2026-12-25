@@ -1,4 +1,4 @@
-import { ApiError } from '$lib/api/client';
+import { ApiError, isLongRunningApiPath } from '$lib/api/client';
 import { getServerProfile, type ServerProfile } from '$lib/platform/server-profile';
 import { isNativeApp } from '$lib/platform/native';
 import { normalizeServerUrl } from '$lib/platform/server-origin';
@@ -61,7 +61,7 @@ export async function nativeHttpRequest(
 		// Belt-and-suspenders: Capacitor plugin queue can stall; JS must not hang forever.
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const timeoutMs =
-			opts.multipart && opts.multipart.length > 0
+			(opts.multipart && opts.multipart.length > 0) || isLongRunningApiPath(url)
 				? NATIVE_HTTP_MULTIPART_TIMEOUT_MS
 				: NATIVE_HTTP_TIMEOUT_MS;
 		const timeout = new Promise<NativeHttpResult>((resolve) => {

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "server" / "internal"
 
 HELPERS = [
-    "writeAccountError",
+    "writeWalletError",
     "writeDebtorError",
     "writeDebtError",
     "writeTxError",
@@ -44,7 +44,7 @@ MSG_TO_KEY = {
     "некорректный multipart запрос": "ERR_MULTIPART",
     "не указан id задачи": "ERR_JOB_ID",
     "нельзя удалить отдельную ногу перевода": "ERR_TRANSFER_DELETE",
-    "счёт с таким именем уже существует": "CONFLICT_ACCOUNT_NAME",
+    "счёт с таким именем уже существует": "CONFLICT_WALLET_NAME",
     "категория с таким именем уже существует": "CONFLICT_CATEGORY_NAME",
     "подкатегория с таким именем уже существует": "CONFLICT_SUBCATEGORY_NAME",
     "должник с таким именем уже существует": "CONFLICT_DEBTOR_NAME",
@@ -65,23 +65,23 @@ MSG_TO_KEY = {
     "недействительный API-токен": "ERR_API_TOKEN_INVALID",
     "API-токен истёк": "ERR_API_TOKEN_EXPIRED",
     "регистрация отключена": "REGISTRATION_DISABLED",
-    "имя счёта: от 1 до 64 символов": "ERR_ACCOUNT_NAME_LENGTH",
-    "тип счёта: cash или bank": "ERR_ACCOUNT_TYPE",
-    "для банковского счёта укажите bank_id": "ERR_ACCOUNT_BANK_REQUIRED",
-    "для наличного счёта bank_id не указывается": "ERR_ACCOUNT_BANK_FORBIDDEN",
-    "банк не найден": "ERR_ACCOUNT_BANK_NOT_FOUND",
-    "нельзя редактировать архивный счёт": "ERR_ACCOUNT_ARCHIVED_EDIT",
-    "нельзя назначить основным архивный счёт": "ERR_ACCOUNT_PRIMARY_ARCHIVED",
-    "некорректный начальный баланс": "ERR_ACCOUNT_INVALID_BALANCE",
-    "некорректный баланс": "ERR_ACCOUNT_INVALID_BALANCE",
+    "имя счёта: от 1 до 64 символов": "ERR_WALLET_NAME_LENGTH",
+    "тип счёта: cash или bank": "ERR_WALLET_TYPE",
+    "для банковского счёта укажите bank_id": "ERR_WALLET_BANK_REQUIRED",
+    "для наличного счёта bank_id не указывается": "ERR_WALLET_BANK_FORBIDDEN",
+    "банк не найден": "ERR_WALLET_BANK_NOT_FOUND",
+    "нельзя редактировать архивный счёт": "ERR_WALLET_ARCHIVED_EDIT",
+    "нельзя назначить основным архивный счёт": "ERR_WALLET_PRIMARY_ARCHIVED",
+    "некорректный начальный баланс": "ERR_WALLET_INVALID_BALANCE",
+    "некорректный баланс": "ERR_WALLET_INVALID_BALANCE",
     "укажите имя должника": "ERR_DEBTOR_NAME_REQUIRED",
     "направление: lent или borrowed": "ERR_DEBT_DIRECTION",
     "некорректная сумма": "ERR_INVALID_AMOUNT",
     "некорректная дата возврата": "ERR_INVALID_DUE_DATE",
     "некорректная дата операции": "ERR_INVALID_DEBT_DATE",
-    "укажите счёт при изменении баланса": "ERR_DEBT_ACCOUNT_REQUIRED",
-    "счёт не найден": "ERR_ACCOUNT_NOT_FOUND",
-    "счёт архивирован": "ERR_ACCOUNT_ARCHIVED",
+    "укажите счёт при изменении баланса": "ERR_DEBT_WALLET_REQUIRED",
+    "счёт не найден": "ERR_WALLET_NOT_FOUND",
+    "счёт архивирован": "ERR_WALLET_ARCHIVED",
     "сумма погашения превышает остаток долга": "ERR_SETTLE_AMOUNT",
     "укажите должника": "ERR_DEBTOR_REQUIRED",
     "тип операции: income или expense": "ERR_TX_TYPE",
@@ -89,7 +89,7 @@ MSG_TO_KEY = {
     "категория не найдена": "ERR_CATEGORY_NOT_FOUND",
     "тип категории не совпадает с типом операции": "ERR_CATEGORY_TYPE_MISMATCH",
     "подкатегория не найдена": "ERR_SUBCATEGORY_NOT_FOUND",
-    "счета перевода должны различаться": "ERR_TRANSFER_SAME_ACCOUNT",
+    "счета перевода должны различаться": "ERR_TRANSFER_SAME_WALLET",
     "для перевода используйте /transfers": "ERR_USE_TRANSFERS_ENDPOINT",
     "некорректный срок": "ERR_CREDIT_INVALID_TERM",
     "кредит уже закрыт": "ERR_CREDIT_CLOSED",
@@ -113,16 +113,16 @@ MSG_TO_KEY = {
 }
 
 CODE_CONST = {
-    '"INTERNAL_ERROR"': "apperror.InternalError",
-    '"NOT_FOUND"': "apperror.NotFound",
-    '"CONFLICT"': "apperror.Conflict",
-    '"ALREADY_CONFIGURED"': "apperror.AlreadyConfigured",
-    '"SERVICE_UNAVAILABLE"': "apperror.ServiceUnavailable",
-    '"VALIDATION_ERROR"': "apperror.ValidationError",
+    '"INTERNAL_ERROR"': "app_error.InternalError",
+    '"NOT_FOUND"': "app_error.NotFound",
+    '"CONFLICT"': "app_error.Conflict",
+    '"ALREADY_CONFIGURED"': "app_error.AlreadyConfigured",
+    '"SERVICE_UNAVAILABLE"': "app_error.ServiceUnavailable",
+    '"VALIDATION_ERROR"': "app_error.ValidationError",
 }
 
 WRITE_RE = re.compile(
-    r'apperror\.Write\(w, (http\.Status[A-Za-z0-9]+), ([^,]+), ("(?:\\.|[^"\\])*"|apperror\.[A-Za-z]+)\)'
+    r'app_error\.Write\(w, (http\.Status[A-Za-z0-9]+), ([^,]+), ("(?:\\.|[^"\\])*"|app_error\.[A-Za-z]+)\)'
 )
 
 
@@ -130,8 +130,8 @@ def rewrite_write(content: str) -> str:
     def repl(m: re.Match[str]) -> str:
         status, code, msg = m.group(1), m.group(2), m.group(3)
         code_out = CODE_CONST.get(code.strip(), code.strip())
-        if msg.startswith("apperror."):
-            return f"apperror.WriteR(w, r, {status}, {code_out})"
+        if msg.startswith("app_error."):
+            return f"app_error.WriteR(w, r, {status}, {code_out})"
         raw = msg[1:-1]
         key = MSG_TO_KEY.get(raw)
         if key:
@@ -139,30 +139,30 @@ def rewrite_write(content: str) -> str:
                 "UNAUTHORIZED", "INVALID_CREDENTIALS", "RATE_LIMITED", "PASSWORDS_MISMATCH",
                 "ALREADY_CONFIGURED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "NOT_FOUND",
                 "CONFLICT", "FORBIDDEN", "REGISTRATION_DISABLED",
-            } and code_out.startswith("apperror."):
-                const = f"apperror.{key}" if key not in ("NOT_FOUND", "CONFLICT", "INTERNAL_ERROR", "ALREADY_CONFIGURED", "SERVICE_UNAVAILABLE") else code_out
+            } and code_out.startswith("app_error."):
+                const = f"app_error.{key}" if key not in ("NOT_FOUND", "CONFLICT", "INTERNAL_ERROR", "ALREADY_CONFIGURED", "SERVICE_UNAVAILABLE") else code_out
                 if key == "FORBIDDEN":
-                    const = "apperror.Forbidden"
+                    const = "app_error.Forbidden"
                 elif key == "REGISTRATION_DISABLED":
-                    const = "apperror.RegistrationDisabled"
+                    const = "app_error.RegistrationDisabled"
                 elif key == "UNAUTHORIZED":
-                    const = "apperror.Unauthorized"
+                    const = "app_error.Unauthorized"
                 elif key == "INVALID_CREDENTIALS":
-                    const = "apperror.InvalidCredentials"
+                    const = "app_error.InvalidCredentials"
                 elif key == "RATE_LIMITED":
-                    const = "apperror.RateLimited"
+                    const = "app_error.RateLimited"
                 elif key == "PASSWORDS_MISMATCH":
-                    const = "apperror.PasswordsMismatch"
+                    const = "app_error.PasswordsMismatch"
                 else:
                     const = code_out
-                return f"apperror.WriteR(w, r, {status}, {const})"
-            return f'apperror.WriteR(w, r, {status}, {code_out}, "{key}")'
+                return f"app_error.WriteR(w, r, {status}, {const})"
+            return f'app_error.WriteR(w, r, {status}, {code_out}, "{key}")'
         if code.strip() in ('"INTERNAL_ERROR"',):
-            return f"apperror.WriteR(w, r, {status}, apperror.InternalError)"
+            return f"app_error.WriteR(w, r, {status}, app_error.InternalError)"
         if code.strip() in ('"NOT_FOUND"',):
-            return f"apperror.WriteR(w, r, {status}, apperror.NotFound)"
+            return f"app_error.WriteR(w, r, {status}, app_error.NotFound)"
         if code.strip() in ('"CONFLICT"',):
-            return f"apperror.WriteR(w, r, {status}, apperror.Conflict)"
+            return f"app_error.WriteR(w, r, {status}, app_error.Conflict)"
         return m.group(0)
 
     return WRITE_RE.sub(repl, content)

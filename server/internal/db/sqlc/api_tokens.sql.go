@@ -10,7 +10,7 @@ import (
 )
 
 const deleteAPIToken = `-- name: DeleteAPIToken :exec
-DELETE FROM api_tokens WHERE id = ? AND user_id = ?
+DELETE FROM api_tokens WHERE id = $1 AND user_id = $2
 `
 
 type DeleteAPITokenParams struct {
@@ -24,7 +24,7 @@ func (q *Queries) DeleteAPIToken(ctx context.Context, arg DeleteAPITokenParams) 
 }
 
 const deleteAPITokensByUserID = `-- name: DeleteAPITokensByUserID :exec
-DELETE FROM api_tokens WHERE user_id = ?
+DELETE FROM api_tokens WHERE user_id = $1
 `
 
 func (q *Queries) DeleteAPITokensByUserID(ctx context.Context, userID string) error {
@@ -33,7 +33,7 @@ func (q *Queries) DeleteAPITokensByUserID(ctx context.Context, userID string) er
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT id, user_id, expires_at FROM api_tokens WHERE token_hash = ?
+SELECT id, user_id, expires_at FROM api_tokens WHERE token_hash = $1
 `
 
 type GetAPITokenByHashRow struct {
@@ -50,7 +50,7 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (GetA
 }
 
 const getAPITokenCreatedAt = `-- name: GetAPITokenCreatedAt :one
-SELECT created_at FROM api_tokens WHERE id = ?
+SELECT created_at FROM api_tokens WHERE id = $1
 `
 
 func (q *Queries) GetAPITokenCreatedAt(ctx context.Context, id string) (string, error) {
@@ -61,7 +61,7 @@ func (q *Queries) GetAPITokenCreatedAt(ctx context.Context, id string) (string, 
 }
 
 const getAPITokenExpiresAt = `-- name: GetAPITokenExpiresAt :one
-SELECT expires_at FROM api_tokens WHERE token_hash = ?
+SELECT expires_at FROM api_tokens WHERE token_hash = $1
 `
 
 func (q *Queries) GetAPITokenExpiresAt(ctx context.Context, tokenHash string) (*string, error) {
@@ -72,7 +72,7 @@ func (q *Queries) GetAPITokenExpiresAt(ctx context.Context, tokenHash string) (*
 }
 
 const getAPITokenMeta = `-- name: GetAPITokenMeta :one
-SELECT name, token_prefix FROM api_tokens WHERE id = ? AND user_id = ?
+SELECT name, token_prefix FROM api_tokens WHERE id = $1 AND user_id = $2
 `
 
 type GetAPITokenMetaParams struct {
@@ -94,7 +94,7 @@ func (q *Queries) GetAPITokenMeta(ctx context.Context, arg GetAPITokenMetaParams
 
 const insertAPIToken = `-- name: InsertAPIToken :exec
 INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, expires_at)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertAPITokenParams struct {
@@ -120,7 +120,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 
 const listAPITokensByUser = `-- name: ListAPITokensByUser :many
 SELECT id, name, token_prefix, expires_at, last_used_at, created_at
-FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC
+FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC
 `
 
 type ListAPITokensByUserRow struct {
@@ -163,7 +163,7 @@ func (q *Queries) ListAPITokensByUser(ctx context.Context, userID string) ([]Lis
 }
 
 const touchAPITokenByHash = `-- name: TouchAPITokenByHash :exec
-UPDATE api_tokens SET last_used_at = datetime('now') WHERE token_hash = ?
+UPDATE api_tokens SET last_used_at = utc_now_text() WHERE token_hash = $1
 `
 
 func (q *Queries) TouchAPITokenByHash(ctx context.Context, tokenHash string) error {
@@ -172,7 +172,7 @@ func (q *Queries) TouchAPITokenByHash(ctx context.Context, tokenHash string) err
 }
 
 const touchAPITokenByID = `-- name: TouchAPITokenByID :exec
-UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?
+UPDATE api_tokens SET last_used_at = utc_now_text() WHERE id = $1
 `
 
 func (q *Queries) TouchAPITokenByID(ctx context.Context, id string) error {

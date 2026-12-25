@@ -1,19 +1,18 @@
 package receipt
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	"github.com/kai-zer-ru/buhgalter/internal/locale"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
@@ -37,22 +36,22 @@ type importItemRequest struct {
 }
 
 type importRequest struct {
-	AccountID            string              `json:"account_id"`
-	FiscalDriveNumber    string              `json:"fiscal_drive_number"`
-	FiscalDocumentNumber string              `json:"fiscal_document_number"`
-	FiscalSign           string              `json:"fiscal_sign"`
-	Receipt              fns.ParsedReceipt   `json:"receipt"`
-	Items                []importItemRequest `json:"items"`
+	WalletID             string               `json:"wallet_id"`
+	FiscalDriveNumber    string               `json:"fiscal_drive_number"`
+	FiscalDocumentNumber string               `json:"fiscal_document_number"`
+	FiscalSign           string               `json:"fiscal_sign"`
+	Receipt              fiscal.ParsedReceipt `json:"receipt"`
+	Items                []importItemRequest  `json:"items"`
 }
 
 type attachRequest struct {
-	TransactionID          string              `json:"transaction_id"`
-	FiscalDriveNumber      string              `json:"fiscal_drive_number"`
-	FiscalDocumentNumber   string              `json:"fiscal_document_number"`
-	FiscalSign             string              `json:"fiscal_sign"`
-	Receipt                fns.ParsedReceipt   `json:"receipt"`
-	Items                  []importItemRequest `json:"items"`
-	AcknowledgeSumMismatch bool                `json:"acknowledge_sum_mismatch"`
+	TransactionID          string               `json:"transaction_id"`
+	FiscalDriveNumber      string               `json:"fiscal_drive_number"`
+	FiscalDocumentNumber   string               `json:"fiscal_document_number"`
+	FiscalSign             string               `json:"fiscal_sign"`
+	Receipt                fiscal.ParsedReceipt `json:"receipt"`
+	Items                  []importItemRequest  `json:"items"`
+	AcknowledgeSumMismatch bool                 `json:"acknowledge_sum_mismatch"`
 }
 
 func (h *Handler) fetcher() Fetcher {
@@ -63,19 +62,17 @@ func (h *Handler) fetcher() Fetcher {
 }
 
 func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req parseRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	qr := strings.TrimSpace(req.QR)
 	if qr == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_QR")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_QR")
 		return
 	}
 	out, err := ParseForUser(r.Context(), h.Store.DB(), info.User.ID, qr, h.fetcher())
@@ -86,14 +83,12 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req importRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	items := make([]ImportItemInput, 0, len(req.Items))
@@ -101,18 +96,18 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		items = append(items, ImportItemInput(it))
 	}
 	fn, fd, fp := NormalizeFiscalKey(req.FiscalDriveNumber, req.FiscalDocumentNumber, req.FiscalSign, req.Receipt)
-	accountID := strings.TrimSpace(req.AccountID)
-	ownerID, err := scope.PrincipalForAccount(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), accountID)
+	walletID := strings.TrimSpace(req.WalletID)
+	ownerID, err := scope.PrincipalForWallet(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), walletID)
 	if err != nil {
 		if errors.Is(err, scope.ErrNotFound) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_NOT_FOUND")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_NOT_FOUND")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	result, err := Import(r.Context(), h.Store.DB(), ownerID, ImportInput{
-		AccountID:            accountID,
+		WalletID:             walletID,
 		FiscalDriveNumber:    fn,
 		FiscalDocumentNumber: fd,
 		FiscalSign:           fp,
@@ -133,19 +128,17 @@ type detachRequest struct {
 }
 
 func (h *Handler) Detach(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req detachRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	txID := strings.TrimSpace(req.TransactionID)
 	if txID == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_DETACH_TRANSACTION")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_DETACH_TRANSACTION")
 		return
 	}
 	txRow, err := transaction.GetOwned(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), info.User.ID, txID)
@@ -164,19 +157,17 @@ func (h *Handler) Detach(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Attach(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req attachRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	txID := strings.TrimSpace(req.TransactionID)
 	if txID == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_ATTACH_TRANSACTION")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_ATTACH_TRANSACTION")
 		return
 	}
 	items := make([]ImportItemInput, 0, len(req.Items))
@@ -207,9 +198,8 @@ func (h *Handler) Attach(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -232,27 +222,27 @@ func writeReceiptError(w http.ResponseWriter, r *http.Request, err error) bool {
 	case errors.As(err, &mismatch):
 		writeSumMismatch(w, r, mismatch)
 	case errors.Is(err, ErrAttachNotExpense):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_ATTACH_NOT_EXPENSE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_ATTACH_NOT_EXPENSE")
 	case errors.Is(err, ErrAlreadyAttached):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "ERR_RECEIPT_ALREADY_ATTACHED")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "ERR_RECEIPT_ALREADY_ATTACHED")
 	case errors.Is(err, ErrNotAttached):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound, "ERR_RECEIPT_NOT_ATTACHED")
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound, "ERR_RECEIPT_NOT_ATTACHED")
 	case errors.Is(err, ErrInvalidFiscalKey):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_QR")
-	case errors.Is(err, fns.ErrInvalidQR):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_QR")
-	case errors.Is(err, fns.ErrNotFound):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound, "ERR_RECEIPT_NOT_FOUND")
-	case errors.Is(err, fns.ErrUnavailable), errors.Is(err, fns.ErrFetchFailed):
-		apperror.WriteR(w, r, http.StatusBadGateway, apperror.ServiceUnavailable, "ERR_FNS_UNAVAILABLE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_QR")
+	case errors.Is(err, fiscal.ErrInvalidQR):
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_QR")
+	case errors.Is(err, fiscal.ErrNotFound):
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound, "ERR_RECEIPT_NOT_FOUND")
+	case errors.Is(err, fiscal.ErrUnavailable), errors.Is(err, fiscal.ErrFetchFailed):
+		app_error.WriteR(w, r, http.StatusBadGateway, app_error.ServiceUnavailable, "ERR_RECEIPT_UNAVAILABLE")
 	case errors.Is(err, ErrDuplicate):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "ERR_RECEIPT_DUPLICATE")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "ERR_RECEIPT_DUPLICATE")
 	case errors.Is(err, ErrNotFound):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound, "ERR_RECEIPT_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound, "ERR_RECEIPT_NOT_FOUND")
 	case errors.Is(err, ErrNoItemsSelected), errors.Is(err, ErrInvalidItem):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_RECEIPT_ITEMS")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_RECEIPT_ITEMS")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
 }
@@ -277,8 +267,6 @@ func writeSumMismatch(w http.ResponseWriter, r *http.Request, e *SumMismatchErro
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	app_error.WriteJSON(w, status, v)
 }

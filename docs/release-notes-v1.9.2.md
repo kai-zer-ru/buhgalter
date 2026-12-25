@@ -4,7 +4,7 @@
 
 ---
 
-> **ОБЯЗАТЕЛЬНО СДЕЛАЙТЕ БЭКАП!** Перед обновлением сервера сохраните копию `data/buhgalter.db` и каталога `backups/`. В этом релизе есть **аддитивная миграция БД** (`056`, таблица `merchant_aliases`) — она применится при старте.
+> **ОБЯЗАТЕЛЬНО СДЕЛАЙТЕ БЭКАП!** Перед обновлением сервера сохраните копию `data/buhgalter.db` и каталога `backups/`. В этом релизе есть **аддитивная миграция БД** (`056`, таблица `shop_aliases`) — она применится при старте.
 
 ## Магазины: несколько имён
 
@@ -32,7 +32,7 @@
 
 ## Экспорт без `format`
 
-`GET /api/v1/export` без параметра `format` (пустая строка и пробелы — тоже) отдаёт секционный CSV **«Бухгалтер»** (`#BUHGALTER,1`), полный перенос учёта. Фильтры `from`, `to`, `account_id`, `category_id` у этого формата не применяются.
+`GET /api/v1/export` без параметра `format` (пустая строка и пробелы — тоже) отдаёт секционный CSV **«Бухгалтер»** (`#BUHGALTER,1`), полный перенос учёта. Фильтры `from`, `to`, `wallet_id`, `category_id` у этого формата не применяются.
 
 Cubux — явный `format=cubux`. Неизвестное значение (`format=foo`) по-прежнему Cubux: опечатка не выгружает весь учёт.
 
@@ -60,8 +60,8 @@ Cubux — явный `format=cubux`. Неизвестное значение (`f
 
 ## Для разработчиков
 
-- OpenAPI / версия сборки **1.9.2**. Миграция `056_merchant_aliases`.
-- `aliases` у магазина в `GET /merchants` и `GET /ui/meta`; `POST /merchants/{id}/merge`.
+- OpenAPI / версия сборки **1.9.2**. Миграция `056_shop_aliases`.
+- `aliases` у магазина в `GET /shops` и `GET /ui/meta`; `POST /shops/{id}/merge`.
 - У шаблона уведомления опциональный `placement` (токены `g:<id>` / `l:<id>`). Нет `placement` — порядок global → шаблон → `balance_shortfall`.
 - `GET /api/v1/export`: нет `format` → `buhgalter`; `format=cubux` → Cubux; прочее неизвестное значение → Cubux.
 - Redoc: ответ `GET /transactions/inbox` — схема `TransactionList`; path-параметры `SubscriptionID` и `RecurringID`.

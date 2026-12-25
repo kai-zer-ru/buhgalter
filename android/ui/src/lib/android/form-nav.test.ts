@@ -43,7 +43,7 @@ describe('leaveForm', () => {
 			history: {
 				back() {
 					back();
-					path = '/accounts/1';
+					path = '/wallets/1';
 				}
 			},
 			requestAnimationFrame(cb: FrameRequestCallback) {
@@ -53,7 +53,7 @@ describe('leaveForm', () => {
 		});
 
 		const { leaveForm } = await import('./form-nav');
-		await leaveForm('/accounts/1');
+		await leaveForm('/wallets/1');
 
 		expect(back).toHaveBeenCalled();
 		expect(goto).not.toHaveBeenCalled();
@@ -76,10 +76,10 @@ describe('leaveForm', () => {
 		});
 
 		const { leaveForm } = await import('./form-nav');
-		await leaveForm('/accounts/1');
+		await leaveForm('/wallets/1');
 
 		expect(back).toHaveBeenCalled();
-		expect(goto).toHaveBeenCalledWith('/accounts/1', { replaceState: true });
+		expect(goto).toHaveBeenCalledWith('/wallets/1', { replaceState: true });
 		vi.unstubAllGlobals();
 	});
 });

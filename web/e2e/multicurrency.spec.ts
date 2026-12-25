@@ -1,20 +1,20 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
 import { selectCombobox } from './helpers/combobox';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 
-test('create USD account from the currency selector', async ({ page }) => {
+test('create USD wallet from the currency selector', async ({ page }) => {
 	const name = `E2E USD ${Date.now()}`;
-	await page.goto('/accounts/new');
+	await page.goto('/wallets/new');
 	await waitAppReady(page);
 
-	await expect(page.locator('#account-currency')).toBeVisible();
+	await expect(page.locator('#wallet-currency')).toBeVisible();
 	await page.getByLabel('Название').fill(name);
 	await page.getByRole('button', { name: 'Наличные' }).click();
-	await selectCombobox(page, 'account-currency', { label: 'USD $' });
+	await selectCombobox(page, 'wallet-currency', { label: 'USD $' });
 	await page.getByLabel('Начальный баланс').fill('100');
 	await page.getByRole('button', { name: 'Создать' }).click();
-	await expect(page).toHaveURL(/\/accounts\/?$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/wallets\/?$/, { timeout: 15_000 });
 
 	const card = page.locator('.card').filter({ hasText: name }).first();
 	await expect(card).toBeVisible({ timeout: 10_000 });
@@ -25,16 +25,16 @@ test('FX transfer requires to_amount and sends it', async ({ page }) => {
 	const unique = Date.now();
 	const rubName = `E2E RUB FX ${unique}`;
 	const usdName = `E2E USD FX ${unique}`;
-	await createCashAccount(page, rubName);
+	await createCashWallet(page, rubName);
 
-	await page.goto('/accounts/new');
+	await page.goto('/wallets/new');
 	await waitAppReady(page);
 	await page.getByLabel('Название').fill(usdName);
 	await page.getByRole('button', { name: 'Наличные' }).click();
-	await selectCombobox(page, 'account-currency', { label: 'USD $' });
+	await selectCombobox(page, 'wallet-currency', { label: 'USD $' });
 	await page.getByLabel('Начальный баланс').fill('10');
 	await page.getByRole('button', { name: 'Создать' }).click();
-	await expect(page).toHaveURL(/\/accounts\/?$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/wallets\/?$/, { timeout: 15_000 });
 
 	await page.goto('/');
 	await waitAppReady(page);
@@ -46,7 +46,7 @@ test('FX transfer requires to_amount and sends it', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
 
 	const posted = page.waitForRequest(
-		(req) => req.method() === 'POST' && req.url().includes('/api/v1/transfers')
+		(req) => req.method() === 'POST' && req.url().includes('/api/v2/transfers')
 	);
 	await page.locator('#tr-to-amount').fill('1');
 	await expect(page.getByRole('button', { name: 'Сохранить' })).toBeEnabled();

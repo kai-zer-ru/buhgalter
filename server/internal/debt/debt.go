@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/accountbalance"
-	"github.com/kai-zer-ru/buhgalter/internal/balancehooks"
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/balance_hooks"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet_balance"
 )
 
 type Debt struct {
@@ -34,8 +34,8 @@ type Debt struct {
 	SettledAt      *string `json:"settled_at"`
 	IsOverdue      bool    `json:"is_overdue"`
 	CreatedAt      string  `json:"created_at"`
-	AccountID      *string `json:"account_id,omitempty"`
-	AccountName    *string `json:"account_name,omitempty"`
+	WalletID       *string `json:"wallet_id,omitempty"`
+	WalletName     *string `json:"wallet_name,omitempty"`
 }
 
 type CreateInput struct {
@@ -47,14 +47,14 @@ type CreateInput struct {
 	DueDate        time.Time
 	AffectsBalance bool
 	Description    *string
-	AccountID      string
+	WalletID       string
 }
 
 type SettleInput struct {
 	Amount         int64 // 0 = погасить весь остаток
 	SettledAt      time.Time
 	AffectsBalance bool
-	AccountID      string
+	WalletID       string
 }
 
 var (
@@ -63,9 +63,9 @@ var (
 	ErrInvalidAmount          = errors.New("invalid amount")
 	ErrInvalidDueDate         = errors.New("invalid due date")
 	ErrInvalidDebtDate        = errors.New("invalid debt date")
-	ErrAccountRequired        = errors.New("account required when affects balance")
-	ErrInvalidAccount         = errors.New("invalid account")
-	ErrAccountArchived        = errors.New("account is archived")
+	ErrWalletRequired         = errors.New("wallet required when affects balance")
+	ErrInvalidWallet          = errors.New("invalid wallet")
+	ErrWalletArchived         = errors.New("wallet is archived")
 	ErrAlreadySettled         = errors.New("debt already settled")
 	ErrInvalidSettleAmount    = errors.New("invalid settle amount")
 	ErrCannotBorrowFromDebtor = errors.New("cannot borrow from debtor who owes you")
@@ -90,7 +90,7 @@ func ListForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, tzUserID,
 	if err != nil {
 		return nil, err
 	}
-	now := timeutil.NowUTC()
+	now := time_util.NowUTC()
 
 	var rows interface{}
 	switch settledFilter {
@@ -124,9 +124,9 @@ func debtsFromRows(rows interface{}, tz string, now time.Time) ([]Debt, error) {
 type debtRowFields struct {
 	id, debtorID, debtorName, direction, debtDate, dueDate, createdAt string
 	amount                                                            int64
-	affectsBalance, isSettled                                         int64
+	affectsBalance, isSettled                                         bool
 	description, transactionID, settledAt                             *string
-	accountID, accountName                                            *string
+	walletID, walletName                                              *string
 	currency                                                          string
 }
 
@@ -148,7 +148,7 @@ func debtRowFromActive(r sqlcdb.ListActiveDebtsByUserRow) debtRowFields {
 		amount: r.Amount, affectsBalance: r.AffectsBalance, debtDate: r.DebtDate, dueDate: r.DueDate,
 		description: r.Description, transactionID: r.TransactionID, isSettled: r.IsSettled,
 		settledAt: r.SettledAt, createdAt: r.CreatedAt,
-		accountID: r.OpenAccountID, accountName: r.OpenAccountName,
+		walletID: r.OpenWalletID, walletName: r.OpenWalletName,
 		currency: r.Currency,
 	}
 }
@@ -159,7 +159,7 @@ func debtRowFromSettled(r sqlcdb.ListSettledDebtsByUserRow) debtRowFields {
 		amount: r.Amount, affectsBalance: r.AffectsBalance, debtDate: r.DebtDate, dueDate: r.DueDate,
 		description: r.Description, transactionID: r.TransactionID, isSettled: r.IsSettled,
 		settledAt: r.SettledAt, createdAt: r.CreatedAt,
-		accountID: r.OpenAccountID, accountName: r.OpenAccountName,
+		walletID: r.OpenWalletID, walletName: r.OpenWalletName,
 		currency: r.Currency,
 	}
 }
@@ -170,7 +170,7 @@ func debtRowFromAll(r sqlcdb.ListAllDebtsByUserRow) debtRowFields {
 		amount: r.Amount, affectsBalance: r.AffectsBalance, debtDate: r.DebtDate, dueDate: r.DueDate,
 		description: r.Description, transactionID: r.TransactionID, isSettled: r.IsSettled,
 		settledAt: r.SettledAt, createdAt: r.CreatedAt,
-		accountID: r.OpenAccountID, accountName: r.OpenAccountName,
+		walletID: r.OpenWalletID, walletName: r.OpenWalletName,
 		currency: r.Currency,
 	}
 }
@@ -181,19 +181,19 @@ func debtFromGetRow(row sqlcdb.GetDebtByIDRow, tz string, now time.Time) (Debt, 
 		amount: row.Amount, affectsBalance: row.AffectsBalance, debtDate: row.DebtDate, dueDate: row.DueDate,
 		description: row.Description, transactionID: row.TransactionID, isSettled: row.IsSettled,
 		settledAt: row.SettledAt, createdAt: row.CreatedAt,
-		accountID: row.OpenAccountID, accountName: row.OpenAccountName,
+		walletID: row.OpenWalletID, walletName: row.OpenWalletName,
 		currency: row.Currency,
 	}, tz, now)
 }
 
 func debtFromFields(f debtRowFields, tz string, now time.Time) (Debt, error) {
 	overdue := false
-	if f.isSettled == 0 {
-		due, err := timeutil.ParseUTC(f.dueDate)
+	if !f.isSettled {
+		due, err := time_util.ParseUTC(f.dueDate)
 		if err != nil {
 			return Debt{}, err
 		}
-		overdue, err = timeutil.IsOverdueInTZ(due, now, tz)
+		overdue, err = time_util.IsOverdueInTZ(due, now, tz)
 		if err != nil {
 			return Debt{}, err
 		}
@@ -206,17 +206,17 @@ func debtFromFields(f debtRowFields, tz string, now time.Time) (Debt, error) {
 		Amount:         f.amount,
 		AmountDisplay:  money.FormatRubles(f.amount),
 		Currency:       f.currency,
-		AffectsBalance: f.affectsBalance == 1,
+		AffectsBalance: f.affectsBalance,
 		DebtDate:       f.debtDate,
 		DueDate:        f.dueDate,
 		Description:    f.description,
 		TransactionID:  f.transactionID,
-		IsSettled:      f.isSettled == 1,
+		IsSettled:      f.isSettled,
 		SettledAt:      f.settledAt,
 		IsOverdue:      overdue,
 		CreatedAt:      f.createdAt,
-		AccountID:      f.accountID,
-		AccountName:    f.accountName,
+		WalletID:       f.walletID,
+		WalletName:     f.walletName,
 	}, nil
 }
 
@@ -239,7 +239,7 @@ func GetByIDForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, tzUser
 	if err != nil {
 		return Debt{}, err
 	}
-	return debtFromGetRow(row, tz, timeutil.NowUTC())
+	return debtFromGetRow(row, tz, time_util.NowUTC())
 }
 
 func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Debt, error) {
@@ -257,10 +257,10 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Deb
 		return Debt{}, err
 	}
 	if in.AffectsBalance {
-		if in.AccountID == "" {
-			return Debt{}, ErrAccountRequired
+		if in.WalletID == "" {
+			return Debt{}, ErrWalletRequired
 		}
-		if err := validateActiveAccount(ctx, db, userID, in.AccountID); err != nil {
+		if err := validateActiveWallet(ctx, db, userID, in.WalletID); err != nil {
 			return Debt{}, err
 		}
 	}
@@ -271,12 +271,9 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Deb
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	debtDate := timeutil.FormatUTC(in.DebtDate)
-	dueDate := timeutil.FormatUTC(in.DueDate)
-	affects := int64(0)
-	if in.AffectsBalance {
-		affects = 1
-	}
+	debtDate := time_util.FormatUTC(in.DebtDate)
+	dueDate := time_util.FormatUTC(in.DueDate)
+	affects := in.AffectsBalance
 
 	dbTx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -298,7 +295,7 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Deb
 		ID: id, UserID: userID, DebtorID: debtorID, Direction: in.Direction,
 		Amount: in.Amount, AffectsBalance: affects, DebtDate: debtDate, DueDate: dueDate,
 		Description: in.Description, TransactionID: txID,
-		IsSettled: 0, SettledAt: nil, CreatedAt: now, Currency: currency,
+		IsSettled: false, SettledAt: nil, CreatedAt: now, Currency: currency,
 	}); err != nil {
 		return Debt{}, err
 	}
@@ -313,10 +310,10 @@ func Create(ctx context.Context, db *sql.DB, userID string, in CreateInput) (Deb
 		return Debt{}, err
 	}
 	if in.AffectsBalance {
-		if err := accountbalance.Refresh(ctx, db, userID, in.AccountID); err != nil {
+		if err := wallet_balance.Refresh(ctx, db, userID, in.WalletID); err != nil {
 			return Debt{}, err
 		}
-		balancehooks.NotifyRefresh(ctx, db, userID, in.DebtDate, in.AccountID)
+		balance_hooks.NotifyRefresh(ctx, db, userID, in.DebtDate, in.WalletID)
 	}
 	return GetByID(ctx, db, userID, id)
 }
@@ -339,13 +336,13 @@ func Settle(ctx context.Context, db *sql.DB, userID, id string, in SettleInput) 
 	}
 
 	if in.AffectsBalance {
-		if in.AccountID == "" {
-			return Debt{}, ErrAccountRequired
+		if in.WalletID == "" {
+			return Debt{}, ErrWalletRequired
 		}
-		if err := validateActiveAccount(ctx, db, userID, in.AccountID); err != nil {
+		if err := validateActiveWallet(ctx, db, userID, in.WalletID); err != nil {
 			return Debt{}, err
 		}
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: in.AccountID, OwnerIds: []string{userID}})
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: in.WalletID, OwnerIds: []string{userID}})
 		if err != nil {
 			return Debt{}, err
 		}
@@ -375,7 +372,7 @@ func Settle(ctx context.Context, db *sql.DB, userID, id string, in SettleInput) 
 
 	remaining := existing.Amount - settleAmount
 	if remaining == 0 {
-		settledAt := timeutil.FormatUTC(in.SettledAt)
+		settledAt := time_util.FormatUTC(in.SettledAt)
 		n, err := q.SettleDebt(ctx, sqlcdb.SettleDebtParams{
 			SettledAt: &settledAt, ID: id, UserID: userID,
 		})
@@ -401,10 +398,10 @@ func Settle(ctx context.Context, db *sql.DB, userID, id string, in SettleInput) 
 		return Debt{}, err
 	}
 	if in.AffectsBalance {
-		if err := accountbalance.Refresh(ctx, db, userID, in.AccountID); err != nil {
+		if err := wallet_balance.Refresh(ctx, db, userID, in.WalletID); err != nil {
 			return Debt{}, err
 		}
-		balancehooks.NotifyRefresh(ctx, db, userID, in.SettledAt, in.AccountID)
+		balance_hooks.NotifyRefresh(ctx, db, userID, in.SettledAt, in.WalletID)
 	}
 	return GetByID(ctx, db, userID, id)
 }
@@ -448,8 +445,8 @@ func Delete(ctx context.Context, db *sql.DB, userID, id string) error {
 	if err := dbTx.Commit(); err != nil {
 		return err
 	}
-	_ = accountbalance.Refresh(ctx, db, userID)
-	balancehooks.NotifyAllRefresh(ctx, db, userID, time.Time{})
+	_ = wallet_balance.Refresh(ctx, db, userID)
+	balance_hooks.NotifyAllRefresh(ctx, db, userID, time.Time{})
 	return nil
 }
 
@@ -458,7 +455,7 @@ func insertDebtTransaction(ctx context.Context, db sqlcdb.DBTX, userID string, i
 	if in.Direction == "borrowed" {
 		txType = "income"
 	}
-	catID, err := categoryseed.DebtCategoryID(ctx, db, userID, txType)
+	catID, err := category_seed.DebtCategoryID(ctx, db, userID, txType)
 	if err != nil {
 		return "", err
 	}
@@ -475,14 +472,14 @@ func insertDebtTransaction(ctx context.Context, db sqlcdb.DBTX, userID string, i
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(in.DebtDate)
+	txDate := time_util.FormatUTC(in.DebtDate)
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: id, UserID: userID, AccountID: in.AccountID,
+		ID: id, UserID: userID, WalletID: in.WalletID,
 		Type: txType, Kind: kind, Amount: in.Amount, Description: &desc,
 		CategoryID: &catID, SubcategoryID: nil,
-		TransferGroupID: nil, TransferAccountID: nil,
+		TransferGroupID: nil, TransferWalletID: nil,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedAt: now, UpdatedAt: now,
+		TransactionDate: txDate, AffectsBalance: true, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		return "", err
 	}
@@ -494,7 +491,7 @@ func insertSettleTransaction(ctx context.Context, db sqlcdb.DBTX, userID string,
 	if d.Direction == "borrowed" {
 		txType = "expense"
 	}
-	catID, err := categoryseed.DebtCategoryID(ctx, db, userID, txType)
+	catID, err := category_seed.DebtCategoryID(ctx, db, userID, txType)
 	if err != nil {
 		return "", err
 	}
@@ -508,14 +505,14 @@ func insertSettleTransaction(ctx context.Context, db sqlcdb.DBTX, userID string,
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(in.SettledAt)
+	txDate := time_util.FormatUTC(in.SettledAt)
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: id, UserID: userID, AccountID: in.AccountID,
+		ID: id, UserID: userID, WalletID: in.WalletID,
 		Type: txType, Kind: kind, Amount: amount, Description: &desc,
 		CategoryID: &catID, SubcategoryID: nil,
-		TransferGroupID: nil, TransferAccountID: nil,
+		TransferGroupID: nil, TransferWalletID: nil,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedAt: now, UpdatedAt: now,
+		TransactionDate: txDate, AffectsBalance: true, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		return "", err
 	}
@@ -524,19 +521,25 @@ func insertSettleTransaction(ctx context.Context, db sqlcdb.DBTX, userID string,
 
 func debtTxDescription(userDesc *string, debtorName, direction string, settle, partial bool) string {
 	var action string
-	switch {
-	case direction == "lent" && !settle:
-		action = "Дал в долг"
-	case direction == "borrowed" && !settle:
-		action = "Взял в долг"
-	case direction == "lent" && settle && partial:
-		action = "Частичный возврат долга"
-	case direction == "borrowed" && settle && partial:
-		action = "Частичное погашение долга"
-	case direction == "lent" && settle:
-		action = "Возврат долга"
-	case direction == "borrowed" && settle:
-		action = "Погашение долга"
+	switch direction {
+	case "lent":
+		switch {
+		case !settle:
+			action = "Дал в долг"
+		case partial:
+			action = "Частичный возврат долга"
+		default:
+			action = "Возврат долга"
+		}
+	case "borrowed":
+		switch {
+		case !settle:
+			action = "Взял в долг"
+		case partial:
+			action = "Частичное погашение долга"
+		default:
+			action = "Погашение долга"
+		}
 	}
 	base := fmt.Sprintf("%s: %s", action, debtorName)
 	if userDesc != nil && strings.TrimSpace(*userDesc) != "" {
@@ -572,26 +575,25 @@ func validateDebtDirection(ctx context.Context, db sqlcdb.DBTX, userID, debtorID
 	return ErrCannotLendToCreditor
 }
 
-func validateActiveAccount(ctx context.Context, db sqlcdb.DBTX, userID, accountID string) error {
-	row, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: accountID, OwnerIds: []string{userID}})
+func validateActiveWallet(ctx context.Context, db sqlcdb.DBTX, userID, walletID string) error {
+	row, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: walletID, OwnerIds: []string{userID}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidAccount
+		return ErrInvalidWallet
 	}
 	if err != nil {
 		return err
 	}
 	if row.Status != "active" {
-		return ErrAccountArchived
+		return ErrWalletArchived
 	}
 	return nil
 }
 
-// openDebtCurrency is the opening account's currency, or the profile currency without an account.
 func openDebtCurrency(ctx context.Context, db *sql.DB, userID string, in CreateInput) (string, error) {
-	if in.AffectsBalance && in.AccountID != "" {
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: in.AccountID, OwnerIds: []string{userID}})
+	if in.AffectsBalance && in.WalletID != "" {
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: in.WalletID, OwnerIds: []string{userID}})
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", ErrInvalidAccount
+			return "", ErrInvalidWallet
 		}
 		if err != nil {
 			return "", err
@@ -635,7 +637,7 @@ func resolveTransactionKind(ctx context.Context, db sqlcdb.DBTX, userID string, 
 	if err != nil {
 		return "", err
 	}
-	future, err := timeutil.IsFutureInTZ(txDate, timeutil.NowUTC(), tz)
+	future, err := time_util.IsFutureInTZ(txDate, time_util.NowUTC(), tz)
 	if err != nil {
 		return "", err
 	}

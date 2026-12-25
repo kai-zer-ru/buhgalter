@@ -12,8 +12,8 @@
 	} = $props();
 </script>
 
-<details class="account-group-panel">
-	<summary class="account-group-summary">
+<details class="wallet-group-panel">
+	<summary class="wallet-group-summary">
 		<span class="text-base font-semibold">
 			{label}
 			{#if count != null && count > 0}
@@ -21,7 +21,7 @@
 			{/if}
 		</span>
 		<svg
-			class="account-group-chevron"
+			class="wallet-group-chevron"
 			aria-hidden="true"
 			viewBox="0 0 24 24"
 			fill="none"

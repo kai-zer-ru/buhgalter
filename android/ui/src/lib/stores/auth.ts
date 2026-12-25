@@ -10,10 +10,10 @@ import {
 	writeRefCache
 } from '$lib/offline/ref-cache';
 import { isServerOfflineMode, markServerOffline } from '$lib/offline/server-connectivity';
-import { clearFeatureFlags, loadFeatureFlags } from '$lib/features';
+import { clearFeatures, loadFeatures } from '$lib/features';
 import { clearAuthToken, getAuthToken, getAuthTokenKind } from '$lib/platform/auth-token';
 import { clearAppLock } from '$lib/platform/app-lock';
-import { clearHouseholdMe, refreshHouseholdMe } from '$lib/household/membership';
+import { clearFamilyMe, refreshFamilyMe } from '$lib/family/membership';
 
 export const user = writable<User | null>(null);
 export const authReady = writable(false);
@@ -155,8 +155,8 @@ export async function loadUser(): Promise<LoadUserResult> {
 			user.set(me);
 			persistLastUser(me);
 			markSessionHint();
-			await loadFeatureFlags();
-			void refreshHouseholdMe().catch(() => {});
+			await loadFeatures();
+			void refreshFamilyMe().catch(() => {});
 			return 'ok';
 		} catch (err) {
 			const retryable =
@@ -171,8 +171,8 @@ export async function loadUser(): Promise<LoadUserResult> {
 
 			if (err instanceof ApiError && err.status === 401) {
 				clearSessionHint();
-				clearFeatureFlags();
-				clearHouseholdMe();
+				clearFeatures();
+				clearFamilyMe();
 				user.set(null);
 				return 'unauthorized';
 			}
@@ -207,8 +207,8 @@ export async function logout() {
 	await clearAuthToken();
 	await clearAppLock();
 	clearRefCache();
-	clearFeatureFlags();
+	clearFeatures();
 	clearLastUser();
-	clearHouseholdMe();
+	clearFamilyMe();
 	user.set(null);
 }

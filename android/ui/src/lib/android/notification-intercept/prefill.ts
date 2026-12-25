@@ -13,8 +13,8 @@ export function setInterceptPrefill(prefill: TransactionCreatePrefill): void {
 	pendingPrefill = {
 		description: prefill.description?.trim().slice(0, 2000) || undefined,
 		amount: prefill.amount,
-		accountId: prefill.accountId,
-		merchantId: prefill.merchantId,
+		walletId: prefill.walletId,
+		shopId: prefill.shopId,
 		merchantName: prefill.merchantName?.trim().slice(0, 120) || undefined,
 		categoryId: prefill.categoryId || undefined,
 		subcategoryId: prefill.subcategoryId || undefined,
@@ -32,8 +32,8 @@ export function takeInterceptPrefill(): TransactionCreatePrefill | null {
 
 export function setInterceptTransferPrefill(prefill: TransferCreatePrefill): void {
 	pendingTransferPrefill = {
-		fromAccountId: prefill.fromAccountId || undefined,
-		toAccountId: prefill.toAccountId || undefined,
+		fromWalletId: prefill.fromWalletId || undefined,
+		toWalletId: prefill.toWalletId || undefined,
 		amount: prefill.amount,
 		description: prefill.description?.trim().slice(0, 2000) || undefined,
 		occurredAt: prefill.occurredAt,
@@ -55,13 +55,13 @@ export function resetInterceptPrefillForTests(): void {
 export function prefillFromDraft(draft: InterceptDraft): TransactionCreatePrefill {
 	const type = draftTxType(draft);
 	const label = (draft.merchantName || draft.parsed.merchantText || '').trim();
-	// Income without catalog merchant → comment; purchase merchant stays in merchant field.
-	const useAsDescription = type === 'income' && !draft.merchantId && Boolean(label);
+	// Income without catalog shop → comment; purchase shop stays in shop field.
+	const useAsDescription = type === 'income' && !draft.shopId && Boolean(label);
 	return {
 		amount: draft.parsed.amount,
-		accountId: draft.accountId,
-		merchantId: draft.merchantId,
-		merchantName: draft.merchantId ? undefined : type === 'income' ? undefined : draft.merchantName,
+		walletId: draft.walletId,
+		shopId: draft.shopId,
+		merchantName: draft.shopId ? undefined : type === 'income' ? undefined : draft.merchantName,
 		description: useAsDescription ? label.slice(0, 2000) : undefined,
 		occurredAt: draft.parsed.occurredAt,
 		categoryId: draft.categoryId,
@@ -71,14 +71,14 @@ export function prefillFromDraft(draft: InterceptDraft): TransactionCreatePrefil
 	};
 }
 
-/** Prefill + category/subcategory from prior txs of matched merchant (same type). */
+/** Prefill + category/subcategory from prior txs of matched shop (same type). */
 export async function prefillFromDraftWithSuggestions(
 	draft: InterceptDraft
 ): Promise<TransactionCreatePrefill> {
 	const base = prefillFromDraft(draft);
 	if (base.categoryId) return base;
 	const suggest = await suggestCategoryForDraft(
-		draft.merchantId,
+		draft.shopId,
 		draft.merchantName || draft.parsed.merchantText || base.description,
 		base.type ?? 'expense'
 	);

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
 import { enableReceiptScannerFeatures, mockReceiptParseRoute } from './helpers/receipt-scanner';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { selectCombobox } from './helpers/transactions';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -17,14 +17,14 @@ const mockReceipt = {
 	total_sum: 15000,
 	store_name: 'E2E Магазин',
 	items: [{ name: 'E2E Товар', quantity: 1, price: 15000, sum: 15000 }],
-	fns_check_url: 'https://proverkacheka.nalog.ru/?fn=7288940700123456'
+	check_url: 'https://proverkacheka.nalog.ru/?fn=7288940700123456'
 };
 
 async function getExpenseCategories(page: import('@playwright/test').Page) {
 	return apiJSON<{ id: string; name: string; is_system?: boolean }[]>(
 		page,
 		'GET',
-		'/api/v1/categories?type=expense&scope=personal'
+		'/api/v2/categories?type=expense&scope=personal'
 	);
 }
 
@@ -52,7 +52,7 @@ test('receipt import form creates expense from photo scan job', async ({ page })
 	await enableReceiptScannerFeatures(page);
 	const tag = Date.now();
 	const fiscalDoc = String(tag).slice(-5);
-	const account = await createCashAccount(page, `E2E Receipt ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Receipt ${tag}`);
 	const scannedReceipt = {
 		...mockReceipt,
 		fiscal_document_number: fiscalDoc
@@ -68,13 +68,13 @@ test('receipt import form creates expense from photo scan job', async ({ page })
 	await dialog.locator('input[type="file"]').setInputFiles(qrFixture);
 	await expect(dialog.getByText('E2E Магазин')).toBeVisible({ timeout: 20_000 });
 
-	await selectCombobox(page, 'receipt-account', { label: account.name });
+	await selectCombobox(page, 'receipt-wallet', { label: wallet.name });
 	await selectFirstItemCategory(page, { index: 1 });
 
 	await dialog.getByRole('button', { name: 'Сохранить' }).click();
 	await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 	await expect(
 		page
 			.getByRole('row')
@@ -88,7 +88,7 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 	await enableReceiptScannerFeatures(page);
 	const tag = Date.now();
 	const fiscalDoc = String(tag).slice(-5);
-	const account = await createCashAccount(page, `E2E Receipt Bulk ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Receipt Bulk ${tag}`);
 	const userCats = (await getExpenseCategories(page)).filter((c) => !c.is_system);
 	expect(userCats.length).toBeGreaterThanOrEqual(2);
 	const [catManual, catBulk] = userCats;
@@ -108,7 +108,7 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 	let importBody: {
 		items: { index: number; category_id?: string; include: boolean }[];
 	} | null = null;
-	await page.route('**/api/v1/receipts/import', async (route) => {
+	await page.route('**/api/v2/receipts/import', async (route) => {
 		importBody = route.request().postDataJSON() as typeof importBody;
 		await route.continue();
 	});
@@ -121,7 +121,7 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 	await dialog.locator('input[type="file"]').setInputFiles(qrFixture);
 	await expect(dialog.getByText('E2E Магазин')).toBeVisible({ timeout: 20_000 });
 
-	await selectCombobox(page, 'receipt-account', { label: account.name });
+	await selectCombobox(page, 'receipt-wallet', { label: wallet.name });
 	await selectFirstItemCategory(page, { label: catManual.name });
 	await selectCombobox(page, 'receipt-bulk-category', { label: catBulk.name });
 	await dialog.getByRole('button', { name: 'Проставить без категории' }).click();
@@ -134,7 +134,7 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 	expect(items.find((i) => i.index === 0)?.category_id).toBe(catManual.id);
 	expect(items.find((i) => i.index === 1)?.category_id).toBe(catBulk.id);
 
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 	await expect(
 		page
 			.getByRole('row')
@@ -148,15 +148,15 @@ test('receipt bulk category applies only to unassigned included rows', async ({ 
 test('receipt icon opens detail dialog with FNS link', async ({ page }) => {
 	await enableReceiptScannerFeatures(page);
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Receipt View ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Receipt View ${tag}`);
 	const categoryId = await getExpenseCategoryId(page);
 	const fiscalDoc = String(tag).slice(-5);
 
 	const imported = await apiJSON<{
 		receipt_import_id: string;
 		transactions: { id: string; description: string }[];
-	}>(page, 'POST', '/api/v1/receipts/import', {
-		account_id: account.id,
+	}>(page, 'POST', '/api/v2/receipts/import', {
+		wallet_id: wallet.id,
 		fiscal_drive_number: '7288940700123456',
 		fiscal_document_number: fiscalDoc,
 		fiscal_sign: '111222333',
@@ -171,7 +171,7 @@ test('receipt icon opens detail dialog with FNS link', async ({ page }) => {
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
 	const row = page
 		.getByRole('row')
@@ -197,11 +197,11 @@ test('receipt icon opens detail dialog with FNS link', async ({ page }) => {
 test('attach receipt to existing expense with sum mismatch confirm', async ({ page }) => {
 	await enableReceiptScannerFeatures(page);
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Attach ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Attach ${tag}`);
 	const categoryId = await getExpenseCategoryId(page);
 
-	const tx = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	const tx = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '100.00',
 		category_id: categoryId,
@@ -216,7 +216,7 @@ test('attach receipt to existing expense with sum mismatch confirm', async ({ pa
 	});
 
 	let attachBody: { acknowledge_sum_mismatch?: boolean } | null = null;
-	await page.route('**/api/v1/receipts/attach', async (route) => {
+	await page.route('**/api/v2/receipts/attach', async (route) => {
 		attachBody = route.request().postDataJSON() as { acknowledge_sum_mismatch?: boolean };
 		await route.fulfill({
 			status: 200,
@@ -230,7 +230,7 @@ test('attach receipt to existing expense with sum mismatch confirm', async ({ pa
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
 	const row = page.getByRole('row', { name: new RegExp(`E2E attach ${tag}`) });
 	await expect(row).toBeVisible({ timeout: 10_000 });

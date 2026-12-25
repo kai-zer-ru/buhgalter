@@ -11,7 +11,6 @@ import (
 const envFileEnvKey = "BUHGALTER_ENV_FILE"
 const defaultEnvFileName = ".env"
 
-// ResolveEnvFilePath returns the path to the project .env file.
 func ResolveEnvFilePath() string {
 	if p := strings.TrimSpace(os.Getenv(envFileEnvKey)); p != "" {
 		return p
@@ -19,7 +18,6 @@ func ResolveEnvFilePath() string {
 	return defaultEnvFileName
 }
 
-// LoadDotEnv reads KEY=VALUE pairs from path into the process environment.
 // Variables already set in the environment are not overwritten.
 func LoadDotEnv(path string) error {
 	values, err := readDotEnv(path)
@@ -43,7 +41,7 @@ func readDotEnv(path string) (map[string]string, error) {
 		}
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	out := make(map[string]string)
 	scanner := bufio.NewScanner(f)

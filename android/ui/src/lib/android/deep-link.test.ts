@@ -21,7 +21,7 @@ describe('parseAppDeepLink', () => {
 			'/invite/ABC-DEF-GHJ'
 		);
 		expect(parseAppDeepLink('ru.kai_zer.buhgalter://')).toBe('/');
-		expect(parseAppDeepLink('ru.kai_zer.buhgalter://accounts/a1')).toBe('/accounts/a1');
+		expect(parseAppDeepLink('ru.kai_zer.buhgalter://wallets/a1')).toBe('/wallets/a1');
 	});
 
 	it('rejects other schemes', () => {
@@ -39,7 +39,7 @@ describe('deepLinkHistoryAction', () => {
 			deepLinkHistoryAction('/transactions/new?type=expense', '/transactions/new?type=expense')
 		).toBe('skip');
 		expect(deepLinkHistoryAction('/', '/')).toBe('skip');
-		expect(deepLinkHistoryAction('/accounts', '/accounts#details')).toBe('skip');
+		expect(deepLinkHistoryAction('/wallets', '/wallets#details')).toBe('skip');
 		expect(deepLinkHistoryAction('/transactions/new', '/transactions/new?')).toBe('skip');
 	});
 
@@ -48,13 +48,13 @@ describe('deepLinkHistoryAction', () => {
 		expect(
 			deepLinkHistoryAction('/transactions/new?type=expense', '/transactions/new?type=income')
 		).toBe('push');
-		expect(deepLinkHistoryAction('/accounts', '/transactions')).toBe('push');
+		expect(deepLinkHistoryAction('/wallets', '/transactions')).toBe('push');
 	});
 
 	it('never chooses replace', () => {
 		const actions = [
 			deepLinkHistoryAction('/', '/'),
-			deepLinkHistoryAction('/', '/accounts'),
+			deepLinkHistoryAction('/', '/wallets'),
 			deepLinkHistoryAction('/transactions/new?type=expense', '/transactions/new?type=income'),
 			deepLinkHistoryAction('/transactions/new?type=expense', '/transactions/new?type=expense')
 		];

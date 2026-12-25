@@ -11,7 +11,6 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
 
-// ErrNotAttached means the transaction has no linked receipt.
 var ErrNotAttached = errors.New("receipt not attached")
 
 type DetachResult struct {

@@ -14,8 +14,8 @@ function credit(overrides: Partial<Credit> = {}): Credit {
 		term_months: 12,
 		is_installment: false,
 		credit_kind: 'consumer',
-		debit_account_id: 'a1',
-		debit_account_name: 'Main',
+		debit_wallet_id: 'a1',
+		debit_wallet_name: 'Main',
 		schedule: [],
 		...overrides
 	} as Credit;

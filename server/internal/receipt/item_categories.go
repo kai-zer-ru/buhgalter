@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
-func validateAttachItems(ctx context.Context, db *sql.DB, userID string, receipt fns.ParsedReceipt, items []ImportItemInput) error {
+func validateAttachItems(ctx context.Context, db *sql.DB, userID string, receipt fiscal.ParsedReceipt, items []ImportItemInput) error {
 	if len(receipt.Items) == 0 {
 		return ErrInvalidItem
 	}
@@ -49,7 +49,7 @@ func saveReceiptItemCategories(
 	_ sqlcdb.DBTX,
 	q *sqlcdb.Queries,
 	userID, receiptID string,
-	receipt fns.ParsedReceipt,
+	receipt fiscal.ParsedReceipt,
 	items []ImportItemInput,
 ) error {
 	for _, itemIn := range items {

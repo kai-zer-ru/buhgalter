@@ -8,11 +8,11 @@
 		deleteCredit,
 		deleteCreditPayment,
 		getCredit,
-		listAccounts,
+		listWallets,
 		listBanks,
 		updateCredit,
 		updateCreditSchedule,
-		type Account,
+		type Wallet,
 		type Bank,
 		type Credit,
 		type CreditPayment
@@ -44,7 +44,7 @@
 		toDatetimeLocalValue
 	} from '$lib/dates';
 	import { bankIconUrl } from '$lib/finance';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions, bankSelectOptions } from '$lib/select-options';
 	import MoneyDisplay from '$lib/components/MoneyDisplay.svelte';
 	import { formatMoneyForDisplay } from '$lib/money-display';
 	import { toAPIAmount, fromCents, formatMoneyForInput } from '$lib/money';
@@ -56,15 +56,15 @@
 
 	let credit = $state<Credit | null>(null);
 	let loadError = $state<string | null>(null);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let banks = $state<Bank[]>([]);
 	let loading = $state(true);
 	let payOpen = $state(false);
 	let payAmount = $state('');
-	let payAccountId = $state('');
+	let payWalletId = $state('');
 	let payDateLocal = $state('');
-	let changeAccountOpen = $state(false);
-	let newAccountId = $state('');
+	let changeWalletOpen = $state(false);
+	let newWalletId = $state('');
 	let setDebitTimeOpen = $state(false);
 	let debitTimeLocal = $state('');
 	let autoDebitEnabled = $state(false);
@@ -74,7 +74,7 @@
 	let newBankId = $state('');
 	let completeOpen = $state(false);
 	let completeDateLocal = $state('');
-	let completeMode = $state<'account' | 'skip'>('account');
+	let completeMode = $state<'wallet' | 'skip'>('wallet');
 	let paySubmitting = $state(false);
 	let scheduleEditing = $state(false);
 	let scheduleEditRows = $state<{ id: string; amount: string }[]>([]);
@@ -87,10 +87,10 @@
 
 	const schedulePageSize = 10;
 
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const bankOptions = $derived([
 		{ value: '', label: $_('credits.field.bankNotSelected') },
-		...banks.map((bank) => ({ value: bank.id, label: bank.name }))
+		...bankSelectOptions(banks)
 	]);
 
 	$effect(() => {
@@ -108,11 +108,11 @@
 			refreshing = true;
 		}
 		try {
-			const [c, accs, bankList] = await Promise.all([getCredit(id), listAccounts(), listBanks()]);
+			const [c, accs, bankList] = await Promise.all([getCredit(id), listWallets(), listBanks()]);
 			credit = c;
-			accounts = accs.filter((a) => a.status === 'active');
+			wallets = accs.filter((a) => a.status === 'active');
 			banks = bankList;
-			newAccountId = c.debit_account_id;
+			newWalletId = c.debit_wallet_id;
 			newBankId = c.bank_id ?? '';
 			debitTimeLocal = c.debit_time_local ?? '';
 			pendingPage = 1;
@@ -178,7 +178,7 @@
 
 	function paymentStatusExtra(p: NonNullable<Credit['schedule']>[number]): string {
 		if (p.kind === 'retroactive' && p.transaction_id) {
-			return $_('credits.payment.status.debitedFromAccount');
+			return $_('credits.payment.status.debitedFromWallet');
 		}
 		if (p.exclude_from_stats && p.kind !== 'retroactive') {
 			return $_('credits.payment.excludeFromStats');
@@ -210,7 +210,7 @@
 			await addCreditPayment(credit.id, {
 				amount: toAPIAmount(payAmount),
 				payment_date: fromDatetimeLocalValue(payDateLocal, tz),
-				account_id: payAccountId || undefined
+				wallet_id: payWalletId || undefined
 			});
 			payOpen = false;
 			toast($_('common.saved'));
@@ -224,11 +224,11 @@
 		}
 	}
 
-	async function submitChangeAccount() {
+	async function submitChangeWallet() {
 		if (!credit) return;
 		try {
-			await updateCredit(credit.id, { debit_account_id: newAccountId });
-			changeAccountOpen = false;
+			await updateCredit(credit.id, { debit_wallet_id: newWalletId });
+			changeWalletOpen = false;
 			toast($_('common.saved'));
 			await load();
 		} catch (err) {
@@ -240,7 +240,7 @@
 		if (!credit) return;
 		try {
 			await completeCredit(credit.id, {
-				affects_balance: completeMode === 'account',
+				affects_balance: completeMode === 'wallet',
 				payment_date: fromDatetimeLocalValue(completeDateLocal, tz)
 			});
 			completeOpen = false;
@@ -289,7 +289,7 @@
 	function openPay() {
 		if (!credit) return;
 		payAmount = defaultPayAmount(credit);
-		payAccountId = credit.debit_account_id;
+		payWalletId = credit.debit_wallet_id;
 		payDateLocal = defaultPayDate(credit);
 		payOpen = true;
 	}
@@ -297,14 +297,14 @@
 	function openComplete() {
 		if (!credit) return;
 		completeDateLocal = todayDateLocal(tz);
-		completeMode = credit.remaining_amount > 0 ? 'account' : 'skip';
+		completeMode = credit.remaining_amount > 0 ? 'wallet' : 'skip';
 		completeOpen = true;
 	}
 
-	function openChangeAccount() {
+	function openChangeWallet() {
 		if (!credit) return;
-		newAccountId = credit.debit_account_id;
-		changeAccountOpen = true;
+		newWalletId = credit.debit_wallet_id;
+		changeWalletOpen = true;
 	}
 
 	function openSetDebitTime() {
@@ -478,8 +478,8 @@
 				},
 				{
 					icon: 'transfer',
-					label: $_('credits.action.changeAccount'),
-					onclick: () => openChangeAccount()
+					label: $_('credits.action.changeWallet'),
+					onclick: () => openChangeWallet()
 				},
 				{
 					icon: 'repeat',
@@ -519,7 +519,7 @@
 		if (!credit) return;
 		const amountCents = Math.min(p.amount, credit.remaining_amount);
 		payAmount = fromCents(amountCents);
-		payAccountId = credit.debit_account_id;
+		payWalletId = credit.debit_wallet_id;
 		payDateLocal = dateOnlyLocalValue(toDatetimeLocalValue(p.payment_date, tz));
 		payOpen = true;
 	}
@@ -735,13 +735,13 @@
 								</div>
 							{/if}
 							<div>
-								<p class="stat-label">{$_('credits.field.debitAccount')}</p>
+								<p class="stat-label">{$_('credits.field.debitWallet')}</p>
 								<p>
 									<a
-										href={resolve(`/accounts/${credit.debit_account_id}`)}
+										href={resolve(`/wallets/${credit.debit_wallet_id}`)}
 										class="font-medium hover:underline"
 									>
-										{credit.debit_account_name}
+										{credit.debit_wallet_name}
 									</a>
 								</p>
 							</div>
@@ -796,8 +796,8 @@
 								</p>
 							</div>
 							<div class="min-w-0 basis-full space-y-0.5 sm:flex-1 sm:basis-auto">
-								<p class="stat-label">{$_('credits.field.debitAccount')}</p>
-								<p class="truncate font-medium">{credit.debit_account_name}</p>
+								<p class="stat-label">{$_('credits.field.debitWallet')}</p>
+								<p class="truncate font-medium">{credit.debit_wallet_name}</p>
 							</div>
 							<button
 								type="button"
@@ -1091,10 +1091,10 @@
 				<MoneyInput bind:value={payAmount} />
 			</label>
 			<Select
-				id="pay-account"
-				label={$_('credits.pay.account')}
-				bind:value={payAccountId}
-				options={accountOptions}
+				id="pay-wallet"
+				label={$_('credits.pay.wallet')}
+				bind:value={payWalletId}
+				options={walletOptions}
 				usePortal
 			/>
 			<DateTimePicker
@@ -1136,17 +1136,17 @@
 							type="radio"
 							class="mt-1"
 							name="complete-mode"
-							value="account"
+							value="wallet"
 							bind:group={completeMode}
 						/>
 						<span class="text-sm">
-							{$_('credits.complete.payFromAccount', {
+							{$_('credits.complete.payFromWallet', {
 								values: {
 									amount: formatMoneyForDisplay({
 										value: activeCredit.remaining_amount_display,
 										currency
 									}),
-									account: activeCredit.debit_account_name
+									wallet: activeCredit.debit_wallet_name
 								}
 							})}
 						</span>
@@ -1182,25 +1182,25 @@
 	</ModalShell>
 {/if}
 
-{#if changeAccountOpen && credit}
+{#if changeWalletOpen && credit}
 	<ModalShell
-		bind:open={changeAccountOpen}
-		title={$_('credits.action.changeAccount')}
-		onclose={() => (changeAccountOpen = false)}
+		bind:open={changeWalletOpen}
+		title={$_('credits.action.changeWallet')}
+		onclose={() => (changeWalletOpen = false)}
 	>
 		<div class="space-y-4">
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={newAccountId}
-				options={accountOptions}
+				label={$_('transactions.field.wallet')}
+				bind:value={newWalletId}
+				options={walletOptions}
 				usePortal
 			/>
 		</div>
 		{#snippet footer()}
-			<button type="button" class="btn-ghost" onclick={() => (changeAccountOpen = false)}>
+			<button type="button" class="btn-ghost" onclick={() => (changeWalletOpen = false)}>
 				{$_('common.cancel')}
 			</button>
-			<button type="button" class="btn-primary" onclick={() => void submitChangeAccount()}>
+			<button type="button" class="btn-primary" onclick={() => void submitChangeWallet()}>
 				{$_('common.save')}
 			</button>
 		{/snippet}

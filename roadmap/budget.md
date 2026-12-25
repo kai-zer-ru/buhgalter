@@ -39,7 +39,7 @@
 -- subcategory_id TEXT REFERENCES subcategories(id)
 -- amount INTEGER NOT NULL               -- лимит, копейки
 -- period TEXT NOT NULL DEFAULT 'month'  -- MVP: только 'month'
--- account_id TEXT REFERENCES accounts(id)  -- NULL = все счета
+-- wallet_id TEXT REFERENCES accounts(id)  -- NULL = все счета
 -- rollover INTEGER NOT NULL DEFAULT 0   -- перенос остатка (post-MVP)
 -- alert_at_percent INTEGER DEFAULT 80   -- порог уведомления, 0 = выкл
 -- is_active INTEGER NOT NULL DEFAULT 1
@@ -63,11 +63,11 @@
 
 - `scope = category` — сумма расходов с `category_id`
 - `scope = subcategory` — только подкатегория
-- `scope = all_expense` — все `type = expense` (опционально `account_id`)
+- `scope = all_expense` — все `type = expense` (опционально `wallet_id`)
 - Системные категории («Комиссия», платежи кредита с `exclude_from_stats`) — **не входят** в бюджет по умолчанию; настройка «включать переводы / комиссии» — post-MVP
 - **v1.3.0:** расходы с `transfer_group_id` (комиссия за перевод между своими счетами) исключены из `spent`
 
-**Уникальность:** один активный бюджет на пару `(user_id, scope, category_id, subcategory_id, month)` — `account_id` не входит в ключ (v1.3.0, `039_budget_scope_unique.sql`).
+**Уникальность:** один активный бюджет на пару `(user_id, scope, category_id, subcategory_id, month)` — `wallet_id` не входит в ключ (v1.3.0, `039_budget_scope_unique.sql`).
 
 ## Расчёт факта
 
@@ -76,19 +76,19 @@
 - Период: `[начало месяца 00:00, начало след. месяца)` в `users.timezone`
 - Только `kind = manual` и применённые `future` (как в статистике по умолчанию)
 - Тип операции: `expense` для лимитов расходов
-- Фильтр `account_id`, если задан в бюджете
+- Фильтр `wallet_id`, если задан в бюджете
 
 **Прогноз до конца месяца (post-MVP):** `spent + sum(recurring_operations за оставшиеся дни по категории)` — переиспользовать данные периодических операций.
 
 ## API (черновик)
 
 ```
-GET    /api/v1/budgets?month=2026-06
-POST   /api/v1/budgets
-PATCH  /api/v1/budgets/{id}
-DELETE /api/v1/budgets/{id}
+GET    /api/v2/budgets?month=2026-06
+POST   /api/v2/budgets
+PATCH  /api/v2/budgets/{id}
+DELETE /api/v2/budgets/{id}
 
-GET    /api/v1/budgets/summary?month=2026-06
+GET    /api/v2/budgets/summary?month=2026-06
        → список бюджетов с planned, spent, remaining, percent, status (ok|warning|exceeded)
 ```
 

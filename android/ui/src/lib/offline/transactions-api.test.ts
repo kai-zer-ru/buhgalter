@@ -13,7 +13,7 @@ import * as network from '$lib/offline/network';
 import * as sync from '$lib/offline/sync';
 import { dataRefreshTick } from '$lib/offline/sync';
 import {
-	enrichAccountsWithCachedBalances,
+	enrichWalletsWithCachedBalances,
 	readRefCache,
 	resetRefCacheForTests,
 	writeRefCache
@@ -74,7 +74,7 @@ beforeEach(() => {
 describe('transactions-api delete', () => {
 	it('queues create when server is unreachable so the operation stays on device', async () => {
 		const tx = await createTransaction({
-			account_id: 'a1',
+			wallet_id: 'a1',
 			type: 'expense',
 			amount: '1254.00',
 			category_id: 'c1',
@@ -86,23 +86,23 @@ describe('transactions-api delete', () => {
 		expect(getOutboxEntries()[0]).toMatchObject({
 			op: 'create',
 			kind: 'transaction',
-			payload: { account_id: 'a1', amount: '1254.00', category_id: 'c1' }
+			payload: { wallet_id: 'a1', amount: '1254.00', category_id: 'c1' }
 		});
-		expect(tx.account_id).toBe('a1');
+		expect(tx.wallet_id).toBe('a1');
 		expect(tx.amount_display).toBe('1254.00');
 	});
 
 	it('online delete bumps dataRefreshTick so lists reload without waiting for sync', async () => {
 		vi.mocked(connectivity.shouldTryServer).mockResolvedValue(true);
 		vi.mocked(client.deleteTransaction).mockResolvedValue(undefined);
-		writeRefCache('/api/v1/dashboard', { total_balance: 500, accounts: [] });
-		writeRefCache('/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
+		writeRefCache('/api/v2/dashboard', { total_balance: 500, wallets: [] });
+		writeRefCache('/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
 			data: [
 				{
 					id: 'tx-1',
 					kind: 'manual',
 					type: 'expense',
-					account_id: 'a1',
+					wallet_id: 'a1',
 					transaction_date: '2026-10-01 12:00:00',
 					created_at: '2026-10-01 12:00:00'
 				}
@@ -114,10 +114,10 @@ describe('transactions-api delete', () => {
 
 		expect(client.deleteTransaction).toHaveBeenCalledWith('tx-1');
 		expect(getOutboxEntries()).toHaveLength(0);
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
 		expect(
 			readRefCache<{ data: unknown[]; meta: { total: number } }>(
-				'/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc'
+				'/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc'
 			)
 		).toEqual({ data: [], meta: { page: 1, limit: 10, total: 0 } });
 		expect(get(dataRefreshTick)).toBe(1);
@@ -128,8 +128,8 @@ describe('transactions-api delete', () => {
 		vi.mocked(connectivity.shouldTryServer).mockResolvedValue(true);
 		vi.mocked(client.createTransfer).mockResolvedValue({
 			group_id: 'grp-1',
-			from_account_id: 'a1',
-			to_account_id: 'a2',
+			from_wallet_id: 'a1',
+			to_wallet_id: 'a2',
 			amount: 100,
 			amount_display: '1.00',
 			commission: 0,
@@ -140,23 +140,23 @@ describe('transactions-api delete', () => {
 			legs: []
 		} as never);
 		vi.mocked(client.deleteTransfer).mockResolvedValue(undefined);
-		writeRefCache('/api/v1/dashboard', { total_balance: 500, accounts: [] });
-		writeRefCache('/api/v1/accounts?status=active', [{ id: 'a1', balance: 500 }]);
+		writeRefCache('/api/v2/dashboard', { total_balance: 500, wallets: [] });
+		writeRefCache('/api/v2/wallets?status=active', [{ id: 'a1', balance: 500 }]);
 
 		await createTransfer({
-			from_account_id: 'a1',
-			to_account_id: 'a2',
+			from_wallet_id: 'a1',
+			to_wallet_id: 'a2',
 			amount: '1.00',
 			transaction_date: '2026-10-13 12:00:00'
 		});
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
-		expect(readRefCache('/api/v1/accounts?status=active')).toBeNull();
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/wallets?status=active')).toBeNull();
 		expect(get(dataRefreshTick)).toBe(1);
 
-		writeRefCache('/api/v1/dashboard', { total_balance: 400, accounts: [] });
+		writeRefCache('/api/v2/dashboard', { total_balance: 400, wallets: [] });
 		await deleteTransfer('grp-1');
 		expect(client.deleteTransfer).toHaveBeenCalledWith('grp-1');
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
 		expect(get(dataRefreshTick)).toBe(2);
 		expect(sync.scheduleSyncOutbox).toHaveBeenCalled();
 	});
@@ -174,10 +174,10 @@ describe('transactions-api delete', () => {
 
 	it('online create without offline queue invalidates ledger and bumps dataRefreshTick', async () => {
 		vi.mocked(network.shouldUseOfflineQueue).mockReturnValue(false);
-		writeRefCache('/api/v1/dashboard', {
+		writeRefCache('/api/v2/dashboard', {
 			total_balance: 500,
 			total_forecast: 500,
-			accounts: [
+			wallets: [
 				{
 					id: 'a1',
 					name: 'Карта',
@@ -199,13 +199,13 @@ describe('transactions-api delete', () => {
 				active_count: 0
 			}
 		});
-		writeRefCache('/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
+		writeRefCache('/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
 			data: [
 				{
 					id: 'old',
 					kind: 'manual',
 					type: 'expense',
-					account_id: 'a1',
+					wallet_id: 'a1',
 					transaction_date: '2026-10-01 12:00:00',
 					created_at: '2026-10-01 12:00:00'
 				}
@@ -214,14 +214,14 @@ describe('transactions-api delete', () => {
 		});
 		vi.mocked(client.createTransaction).mockResolvedValue({
 			id: 'tx-new',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			type: 'expense',
 			kind: 'manual',
 			amount: 100,
 			amount_display: '1.00',
 			description: null,
-			merchant_id: null,
-			merchant_name: null,
+			shop_id: null,
+			shop_name: null,
 			category_id: 'c1',
 			subcategory_id: null,
 			transaction_date: '2026-10-13 12:00:00',
@@ -230,16 +230,16 @@ describe('transactions-api delete', () => {
 		} as never);
 
 		await createTransaction({
-			account_id: 'a1',
+			wallet_id: 'a1',
 			type: 'expense',
 			amount: '1.00',
 			category_id: 'c1',
 			transaction_date: '2026-10-13 12:00:00'
 		});
 
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
 		const homeList = readRefCache<{ data: { id: string }[]; meta: { total: number } }>(
-			'/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc'
+			'/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc'
 		);
 		expect(homeList?.data.map((row) => row.id).sort()).toEqual(['old', 'tx-new']);
 		expect(homeList?.meta.total).toBe(2);
@@ -248,8 +248,8 @@ describe('transactions-api delete', () => {
 
 	it('online delete without offline queue invalidates ledger snapshots', async () => {
 		vi.mocked(network.shouldUseOfflineQueue).mockReturnValue(false);
-		writeRefCache('/api/v1/dashboard', { total_balance: 1, accounts: [] });
-		writeRefCache('/api/v1/accounts?status=active', [
+		writeRefCache('/api/v2/dashboard', { total_balance: 1, wallets: [] });
+		writeRefCache('/api/v2/wallets?status=active', [
 			{
 				id: 'a1',
 				name: 'Карта',
@@ -268,8 +268,8 @@ describe('transactions-api delete', () => {
 
 		await deleteTransaction('tx-1');
 
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
-		expect(readRefCache('/api/v1/accounts?status=active')).toBeNull();
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/wallets?status=active')).toBeNull();
 		expect(get(dataRefreshTick)).toBe(1);
 	});
 });
@@ -279,11 +279,11 @@ describe('touchLedgerAfterTransactionMutation', () => {
 		resetRefCacheForTests();
 	});
 
-	it('drops dashboard so listAccounts enrich cannot overlay pre-mutation balances', () => {
-		writeRefCache('/api/v1/dashboard', {
+	it('drops dashboard so listWallets enrich cannot overlay pre-mutation balances', () => {
+		writeRefCache('/api/v2/dashboard', {
 			total_balance: 500,
 			total_forecast: 500,
-			accounts: [
+			wallets: [
 				{
 					id: 'a1',
 					name: 'Карта',
@@ -305,8 +305,8 @@ describe('touchLedgerAfterTransactionMutation', () => {
 				active_count: 0
 			}
 		});
-		writeRefCache('/api/v1/accounts/a1/balance', { id: 'a1', balance: 500 });
-		writeRefCache('/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
+		writeRefCache('/api/v2/wallets/a1/balance', { id: 'a1', balance: 500 });
+		writeRefCache('/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc', {
 			data: [{ id: 'keep-me' }],
 			meta: { page: 1, limit: 10, total: 1 }
 		});
@@ -325,14 +325,14 @@ describe('touchLedgerAfterTransactionMutation', () => {
 				updated_at: ''
 			}
 		];
-		expect(enrichAccountsWithCachedBalances(rows)[0]?.balance).toBe(500);
+		expect(enrichWalletsWithCachedBalances(rows)[0]?.balance).toBe(500);
 
 		touchLedgerAfterTransactionMutation();
 
-		expect(readRefCache('/api/v1/dashboard')).toBeNull();
-		expect(readRefCache('/api/v1/accounts/a1/balance')).toBeNull();
-		expect(enrichAccountsWithCachedBalances(rows)[0]?.balance).toBe(100);
-		expect(readRefCache('/api/v1/transactions?kind=manual&limit=10&page=1&sort=date_desc')).toEqual(
+		expect(readRefCache('/api/v2/dashboard')).toBeNull();
+		expect(readRefCache('/api/v2/wallets/a1/balance')).toBeNull();
+		expect(enrichWalletsWithCachedBalances(rows)[0]?.balance).toBe(100);
+		expect(readRefCache('/api/v2/transactions?kind=manual&limit=10&page=1&sort=date_desc')).toEqual(
 			{
 				data: [{ id: 'keep-me' }],
 				meta: { page: 1, limit: 10, total: 1 }

@@ -9,14 +9,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type Handler struct {
@@ -31,14 +31,14 @@ type createCreditRequest struct {
 	PropertyPrice             json.RawMessage       `json:"property_price"`
 	DownPayment               json.RawMessage       `json:"down_payment"`
 	DownPaymentAffectsBalance *bool                 `json:"down_payment_affects_balance"`
-	DownPaymentAccountID      *string               `json:"down_payment_account_id"`
+	DownPaymentWalletID       *string               `json:"down_payment_wallet_id"`
 	IssueDate                 string                `json:"issue_date"`
 	TermMonths                int                   `json:"term_months"`
 	InterestRate              float64               `json:"interest_rate"`
 	PaymentInterval           string                `json:"payment_interval"`
 	PaidAmount                json.RawMessage       `json:"paid_amount"`
 	MonthlyPayment            json.RawMessage       `json:"monthly_payment"`
-	DebitAccountID            string                `json:"debit_account_id"`
+	DebitWalletID             string                `json:"debit_wallet_id"`
 	DebitTimeLocal            *string               `json:"debit_time_local"`
 	BankID                    *string               `json:"bank_id"`
 	AddedRetroactively        *bool                 `json:"added_retroactively"`
@@ -57,7 +57,7 @@ type scheduleSeedRequest struct {
 type updateCreditRequest struct {
 	Name           *string         `json:"name"`
 	MonthlyPayment json.RawMessage `json:"monthly_payment"`
-	DebitAccountID *string         `json:"debit_account_id"`
+	DebitWalletID  *string         `json:"debit_wallet_id"`
 	DebitTimeLocal *string         `json:"debit_time_local"`
 	BankID         json.RawMessage `json:"bank_id"`
 }
@@ -65,7 +65,7 @@ type updateCreditRequest struct {
 type payPaymentRequest struct {
 	Amount        json.RawMessage `json:"amount"`
 	PaymentDate   string          `json:"payment_date"`
-	AccountID     *string         `json:"account_id"`
+	WalletID      *string         `json:"wallet_id"`
 	TransactionID *string         `json:"transaction_id"`
 }
 
@@ -96,34 +96,32 @@ type previewScheduleRequest struct {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	status := r.URL.Query().Get("status")
 	if status != "" && status != "active" && status != "closed" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_STATUS")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_STATUS")
 		return
 	}
 	credits, err := ListForOwners(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), status)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if credits == nil {
 		credits = []Credit{}
 	}
 	for i := range credits {
-		credits[i].Scope = scope.AccountScope(info.Scope, credits[i].OwnerUserID)
+		credits[i].Scope = scope.WalletScope(info.Scope, credits[i].OwnerUserID)
 	}
-	writeJSON(w, http.StatusOK, credits)
+	app_error.WriteJSON(w, http.StatusOK, credits)
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -131,61 +129,57 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	if writeCreditError(w, r, err) {
 		return
 	}
-	c.Scope = scope.AccountScope(info.Scope, c.OwnerUserID)
-	writeJSON(w, http.StatusOK, c)
+	c.Scope = scope.WalletScope(info.Scope, c.OwnerUserID)
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req createCreditRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	in, err := parseCreateInput(req)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
-	ownerID, err := scope.PrincipalForAccount(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), in.DebitAccountID)
+	ownerID, err := scope.PrincipalForWallet(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), in.DebitWalletID)
 	if err != nil {
 		if errors.Is(err, scope.ErrNotFound) {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_ACCOUNT")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_WALLET")
 			return
 		}
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	c, err := Create(r.Context(), h.Store.DB(), ownerID, in)
 	if writeCreditError(w, r, err) {
 		return
 	}
-	c.Scope = scope.AccountScope(info.Scope, c.OwnerUserID)
-	_ = h.Audit.Log("credit.create", info.User.ID, info.User.Login, clientIP(r), map[string]any{"credit_id": c.ID})
-	writeJSON(w, http.StatusCreated, c)
+	c.Scope = scope.WalletScope(info.Scope, c.OwnerUserID)
+	_ = h.Audit.Log("credit.create", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"credit_id": c.ID})
+	app_error.WriteJSON(w, http.StatusCreated, c)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req updateCreditRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
-	in := UpdateInput{Name: req.Name, DebitAccountID: req.DebitAccountID, DebitTimeLocal: req.DebitTimeLocal}
+	in := UpdateInput{Name: req.Name, DebitWalletID: req.DebitWalletID, DebitTimeLocal: req.DebitTimeLocal}
 	if len(req.MonthlyPayment) > 0 && string(req.MonthlyPayment) != "null" {
 		amt, err := money.ParseAmount(req.MonthlyPayment)
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
 			return
 		}
 		in.MonthlyPayment = &amt
@@ -195,7 +189,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		if string(req.BankID) != "null" {
 			var bankID string
 			if err := json.Unmarshal(req.BankID, &bankID); err != nil {
-				apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+				app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_JSON")
 				return
 			}
 			in.BankID = &bankID
@@ -209,21 +203,19 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if writeCreditError(w, r, err) {
 		return
 	}
-	c.Scope = scope.AccountScope(info.Scope, c.OwnerUserID)
-	_ = h.Audit.Log("credit.update", info.User.ID, info.User.Login, clientIP(r), map[string]any{"credit_id": id})
-	writeJSON(w, http.StatusOK, c)
+	c.Scope = scope.WalletScope(info.Scope, c.OwnerUserID)
+	_ = h.Audit.Log("credit.update", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"credit_id": id})
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) AddPayment(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req payPaymentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	attachID := ""
@@ -234,51 +226,50 @@ func (h *Handler) AddPayment(w http.ResponseWriter, r *http.Request) {
 	if len(req.Amount) > 0 && string(req.Amount) != "null" {
 		parsed, err := money.ParseAmount(req.Amount)
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_AMOUNT")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_AMOUNT")
 			return
 		}
 		amount = parsed
 	} else if attachID == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_AMOUNT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_AMOUNT")
 		return
 	}
 	var payDate time.Time
 	if strings.TrimSpace(req.PaymentDate) != "" {
-		parsed, err := timeutil.ParseUTC(req.PaymentDate)
+		parsed, err := time_util.ParseUTC(req.PaymentDate)
 		if err != nil {
-			apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+			app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 			return
 		}
 		payDate = parsed
 	} else if attachID == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_JSON")
 		return
 	}
-	accountID := ""
-	if req.AccountID != nil {
-		accountID = strings.TrimSpace(*req.AccountID)
+	walletID := ""
+	if req.WalletID != nil {
+		walletID = strings.TrimSpace(*req.WalletID)
 	}
 	existing, err := GetByIDForOwners(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), id, false)
 	if writeCreditError(w, r, err) {
 		return
 	}
 	c, err := PayNextScheduled(r.Context(), h.Store.DB(), existing.OwnerUserID, id, PayPaymentInput{
-		Amount: amount, PaymentDate: payDate, AccountID: accountID, TransactionID: attachID,
+		Amount: amount, PaymentDate: payDate, WalletID: walletID, TransactionID: attachID,
 	})
 	if writeCreditError(w, r, err) {
 		return
 	}
-	c.Scope = scope.AccountScope(info.Scope, c.OwnerUserID)
-	_ = h.Audit.Log("credit.pay", info.User.ID, info.User.Login, clientIP(r), map[string]any{
+	c.Scope = scope.WalletScope(info.Scope, c.OwnerUserID)
+	_ = h.Audit.Log("credit.pay", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{
 		"credit_id": id, "amount": amount, "transaction_id": attachID,
 	})
-	writeJSON(w, http.StatusOK, c)
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) DeletePayment(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	creditID := chi.URLParam(r, "id")
@@ -291,23 +282,21 @@ func (h *Handler) DeletePayment(w http.ResponseWriter, r *http.Request) {
 	if writeCreditError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("credit.payment.delete", info.User.ID, info.User.Login, clientIP(r), map[string]any{
+	_ = h.Audit.Log("credit.payment.delete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{
 		"credit_id": creditID, "payment_id": paymentID,
 	})
-	writeJSON(w, http.StatusOK, c)
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) Close(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req completeCreditRequest
 	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+		if !app_error.DecodeJSON(w, r, &req) {
 			return
 		}
 	}
@@ -317,9 +306,9 @@ func (h *Handler) Close(w http.ResponseWriter, r *http.Request) {
 	}
 	var payDate time.Time
 	if req.PaymentDate != "" {
-		parsed, err := timeutil.ParseUTC(req.PaymentDate)
+		parsed, err := time_util.ParseUTC(req.PaymentDate)
 		if err != nil {
-			apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+			app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 			return
 		}
 		payDate = parsed
@@ -335,16 +324,15 @@ func (h *Handler) Close(w http.ResponseWriter, r *http.Request) {
 	if writeCreditError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("credit.complete", info.User.ID, info.User.Login, clientIP(r), map[string]any{
+	_ = h.Audit.Log("credit.complete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{
 		"credit_id": id, "affects_balance": affectsBalance,
 	})
-	writeJSON(w, http.StatusOK, c)
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -356,20 +344,19 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := Delete(r.Context(), h.Store.DB(), existing.OwnerUserID, id, mode); writeCreditError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("credit.delete", info.User.ID, info.User.Login, clientIP(r), map[string]any{"credit_id": id, "mode": mode})
+	_ = h.Audit.Log("credit.delete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"credit_id": id, "mode": mode})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	schedule, err := loadSchedule(r.Context(), h.Store.DB(), id)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if _, err := GetByIDForOwners(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), id, false); writeCreditError(w, r, err) {
@@ -378,30 +365,28 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	if schedule == nil {
 		schedule = []CreditPayment{}
 	}
-	writeJSON(w, http.StatusOK, schedule)
+	app_error.WriteJSON(w, http.StatusOK, schedule)
 }
 
 func (h *Handler) UpdateSchedule(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req updateScheduleRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	updates := make([]ScheduleAmountUpdate, 0, len(req.Payments))
 	for _, p := range req.Payments {
 		if p.ID == "" {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_JSON")
 			return
 		}
 		amount, err := money.ParseAmount(p.Amount)
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_AMOUNT")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_AMOUNT")
 			return
 		}
 		updates = append(updates, ScheduleAmountUpdate{PaymentID: p.ID, Amount: amount})
@@ -414,34 +399,31 @@ func (h *Handler) UpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	if writeCreditError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("credit.schedule.update", info.User.ID, info.User.Login, clientIP(r), map[string]any{
+	_ = h.Audit.Log("credit.schedule.update", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{
 		"credit_id": id, "count": len(updates),
 	})
-	writeJSON(w, http.StatusOK, c)
+	app_error.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *Handler) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
-	_, ok := auth.FromContext(r.Context())
-	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
+	if _, ok := auth.Require(w, r); !ok {
 		return
 	}
 	var req previewScheduleRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	in, err := parsePreviewInput(req)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	result, err := PreviewSchedule(in)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{
 		"schedule_preview":                   result.Schedule,
 		"calculated_monthly_payment":         result.CalculatedMonthly,
 		"calculated_monthly_payment_display": money.FormatRubles(result.CalculatedMonthly),
@@ -451,15 +433,13 @@ func (h *Handler) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// E2EApplyDue applies the next due credit auto-payment immediately (BUHGALTER_E2E=1 only).
 func (h *Handler) E2EApplyDue(w http.ResponseWriter, r *http.Request) {
 	if os.Getenv("BUHGALTER_E2E") != "1" {
 		http.NotFound(w, r)
 		return
 	}
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	creditID := chi.URLParam(r, "id")
@@ -472,34 +452,34 @@ func (h *Handler) E2EApplyDue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if creditRow.DebitTimeLocal == nil || strings.TrimSpace(*creditRow.DebitTimeLocal) == "" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_DEBIT_TIME")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_DEBIT_TIME")
 		return
 	}
 	n, err := sqlcdb.New(sqlDB).BackdateFirstUnappliedScheduledPayment(ctx, creditID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if n == 0 {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 	tz, err := userTimezone(ctx, sqlDB, info.User.ID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	cutoff, err := TodayCutoffUTC(tz, timeutil.NowUTC())
+	cutoff, err := TodayCutoffUTC(tz, time_util.NowUTC())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	applied, err := ApplyDuePayments(ctx, sqlDB, creditRow.OwnerUserID, cutoff, strings.TrimSpace(*creditRow.DebitTimeLocal))
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"applied": applied})
+	app_error.WriteJSON(w, http.StatusOK, map[string]any{"applied": applied})
 }
 
 func parseCreateInput(req createCreditRequest) (CreateInput, error) {
@@ -514,7 +494,7 @@ func parseCreateInput(req createCreditRequest) (CreateInput, error) {
 			return CreateInput{}, errors.New("некорректная уплаченная сумма")
 		}
 	}
-	issueDate, err := timeutil.ParseUTC(req.IssueDate)
+	issueDate, err := time_util.ParseUTC(req.IssueDate)
 	if err != nil {
 		return CreateInput{}, err
 	}
@@ -528,7 +508,7 @@ func parseCreateInput(req createCreditRequest) (CreateInput, error) {
 	if req.TermMonths <= 0 {
 		return CreateInput{}, errors.New("срок должен быть положительным")
 	}
-	if req.DebitAccountID == "" {
+	if req.DebitWalletID == "" {
 		return CreateInput{}, errors.New("укажите счёт списания")
 	}
 
@@ -540,7 +520,7 @@ func parseCreateInput(req createCreditRequest) (CreateInput, error) {
 	in := CreateInput{
 		Name: req.Name, CreditKind: req.CreditKind, PrincipalAmount: principal, IssueDate: issueDate,
 		TermMonths: req.TermMonths, InterestRate: req.InterestRate,
-		PaymentInterval: interval, PaidAmount: paid, DebitAccountID: req.DebitAccountID,
+		PaymentInterval: interval, PaidAmount: paid, DebitWalletID: req.DebitWalletID,
 		DebitTimeLocal: req.DebitTimeLocal, BankID: req.BankID,
 		AddedRetroactively: req.AddedRetroactively, CreateTransactions: createTx,
 	}
@@ -561,8 +541,8 @@ func parseCreateInput(req createCreditRequest) (CreateInput, error) {
 	if req.DownPaymentAffectsBalance != nil {
 		in.DownPaymentAffectsBalance = *req.DownPaymentAffectsBalance
 	}
-	if req.DownPaymentAccountID != nil {
-		in.DownPaymentAccountID = req.DownPaymentAccountID
+	if req.DownPaymentWalletID != nil {
+		in.DownPaymentWalletID = req.DownPaymentWalletID
 	}
 	if req.RetroactiveDebitCount != nil {
 		in.RetroactiveDebitCount = *req.RetroactiveDebitCount
@@ -581,7 +561,7 @@ func parseCreateInput(req createCreditRequest) (CreateInput, error) {
 		in.MonthlyPayment = &mp
 	}
 	for _, seed := range req.ScheduleSeed {
-		d, err := timeutil.ParseUTC(seed.PaymentDate)
+		d, err := time_util.ParseUTC(seed.PaymentDate)
 		if err != nil {
 			return CreateInput{}, err
 		}
@@ -605,7 +585,7 @@ func parsePreviewInput(req previewScheduleRequest) (PreviewInput, error) {
 	if err != nil {
 		return PreviewInput{}, errors.New("некорректная сумма")
 	}
-	issueDate, err := timeutil.ParseUTC(req.IssueDate)
+	issueDate, err := time_util.ParseUTC(req.IssueDate)
 	if err != nil {
 		return PreviewInput{}, err
 	}
@@ -632,7 +612,7 @@ func parsePreviewInput(req previewScheduleRequest) (PreviewInput, error) {
 		in.MonthlyPayment = &mp
 	}
 	for _, seed := range req.SeedPayments {
-		d, err := timeutil.ParseUTC(seed.PaymentDate)
+		d, err := time_util.ParseUTC(seed.PaymentDate)
 		if err != nil {
 			return PreviewInput{}, err
 		}
@@ -657,69 +637,59 @@ func writeCreditError(w http.ResponseWriter, r *http.Request, err error) bool {
 	}
 	switch {
 	case errors.Is(err, ErrNotFound):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 	case errors.Is(err, ErrInvalidAmount):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_AMOUNT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_INVALID_AMOUNT")
 	case errors.Is(err, ErrInvalidTerm):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_TERM")
-	case errors.Is(err, ErrInvalidAccount):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_TERM")
+	case errors.Is(err, ErrInvalidWallet):
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_NOT_FOUND")
 	case errors.Is(err, ErrCurrencyMismatch):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY_MISMATCH")
-	case errors.Is(err, ErrAccountArchived):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_ARCHIVED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY_MISMATCH")
+	case errors.Is(err, ErrWalletArchived):
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_ARCHIVED")
 	case errors.Is(err, ErrAlreadyClosed):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_CLOSED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_CLOSED")
 	case errors.Is(err, ErrInvalidInterval):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_INTERVAL")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_INTERVAL")
 	case errors.Is(err, ErrInvalidDebitTime):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_DEBIT_TIME")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_DEBIT_TIME")
 	case errors.Is(err, ErrInvalidBank):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_BANK_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_BANK_NOT_FOUND")
 	case errors.Is(err, ErrPlannedNotAllowed):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SYSTEM_CATEGORY_PLANNED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SYSTEM_CATEGORY_PLANNED")
 	case errors.Is(err, ErrInvalidCreditKind):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_KIND")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_KIND")
 	case errors.Is(err, ErrInvalidMortgageFields):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_MORTGAGE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_MORTGAGE")
 	case errors.Is(err, ErrPrincipalIncomePastPayment):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_PRINCIPAL_INCOME_PAST_PAYMENT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_PRINCIPAL_INCOME_PAST_PAYMENT")
 	case errors.Is(err, ErrInvalidPrincipalIncome):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_PRINCIPAL_INCOME")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_PRINCIPAL_INCOME")
 	case errors.Is(err, ErrCreditBankLocked):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "CONFLICT_CREDIT_BANK_LOCKED")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "CONFLICT_CREDIT_BANK_LOCKED")
 	case errors.Is(err, ErrNoPendingPayment):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_NO_PENDING_PAYMENT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_NO_PENDING_PAYMENT")
 	case errors.Is(err, ErrAttachForbidden):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_ATTACH_FORBIDDEN")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_ATTACH_FORBIDDEN")
 	case errors.Is(err, ErrTransactionNotFound):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound, "ERR_TRANSACTION_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound, "ERR_TRANSACTION_NOT_FOUND")
 	case errors.Is(err, ErrCannotRemoveRetroactive):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_CANNOT_REMOVE_RETRO")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_CANNOT_REMOVE_RETRO")
 	case errors.Is(err, ErrOnlyLatestPaymentDelete):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_ONLY_LATEST_DELETE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_ONLY_LATEST_DELETE")
 	case errors.Is(err, ErrInvalidRetroactiveDebit):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_RETRO_DEBIT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_RETRO_DEBIT")
 	case errors.Is(err, ErrCannotEditPayment):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_CANNOT_EDIT_PAYMENT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_CANNOT_EDIT_PAYMENT")
 	case errors.Is(err, ErrCompleteParamsRequired):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_COMPLETE_DATE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_COMPLETE_DATE")
 	case errors.Is(err, ErrMonthlyPaymentTooLowForInterest):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
 	case errors.Is(err, ErrMonthlyPaymentTooHighForTerm):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CREDIT_INVALID_PAYMENT")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func clientIP(r *http.Request) string {
-	return r.RemoteAddr
 }

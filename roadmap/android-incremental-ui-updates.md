@@ -46,7 +46,7 @@
 
 ### 2. Подписка на конкретный path кеша (реализовано)
 
-Вместо одного глобального `refCacheTick` — `refCacheUpdate` с path (`/api/v1/dashboard`, `/api/v1/accounts?status=active`, …). Хелпер `refCachePathMatches` в `ref-cache-watch.ts`.
+Вместо одного глобального `refCacheTick` — `refCacheUpdate` с path (`/api/v2/dashboard`, `/api/v2/wallets?status=active`, …). Хелпер `refCachePathMatches` в `ref-cache-watch.ts`.
 
 **Эффект:** главная реагирует только на dashboard; список счетов — только на accounts.
 
@@ -54,7 +54,7 @@
 
 ### 3. Независимые виджеты на экране
 
-Разбить тяжёлые страницы (главная, `/accounts/[id]`) на блоки со своим `$state` и своим `load()`: сводка, группы счетов, блок «последние операции».
+Разбить тяжёлые страницы (главная, `/wallets/[id]`) на блоки со своим `$state` и своим `load()`: сводка, группы счетов, блок «последние операции».
 
 **Эффект:** обновление транзакций не трогает карточки счетов.
 

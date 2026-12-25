@@ -40,14 +40,14 @@ describe('assignIfChanged', () => {
 		const prev = {
 			total_balance: 100,
 			total_forecast: 100,
-			accounts: [{ id: 'a1', balance: 100, balance_display: '100,00 ₽' }],
+			wallets: [{ id: 'a1', balance: 100, balance_display: '100,00 ₽' }],
 			debts_summary: { i_owe: 0 },
 			recent_transactions: []
 		};
 		const next = {
 			total_balance: 100,
 			total_forecast: 100,
-			accounts: [{ id: 'a1', balance: 100, balance_display: '100.00 RUB' }],
+			wallets: [{ id: 'a1', balance: 100, balance_display: '100.00 RUB' }],
 			debts_summary: { i_owe: 0 },
 			recent_transactions: []
 		};
@@ -57,12 +57,12 @@ describe('assignIfChanged', () => {
 	it('updates dashboard when balance changes', () => {
 		const prev = {
 			total_balance: 100,
-			accounts: [],
+			wallets: [],
 			debts_summary: {}
 		};
 		const next = {
 			total_balance: 200,
-			accounts: [],
+			wallets: [],
 			debts_summary: {}
 		};
 		expect(assignIfChanged(prev, next)).toBe(next);
@@ -88,10 +88,10 @@ describe('stableEqual / stripDisplayFields', () => {
 
 describe('isDashboardRefPath / isDashboardShape', () => {
 	it('matches dashboard path and shape', () => {
-		expect(isDashboardRefPath('/api/v1/dashboard')).toBe(true);
-		expect(isDashboardRefPath('/api/v1/dashboard?x=1')).toBe(true);
-		expect(isDashboardRefPath('/api/v1/accounts')).toBe(false);
-		expect(isDashboardShape({ total_balance: 0, accounts: [], debts_summary: {} })).toBe(true);
+		expect(isDashboardRefPath('/api/v2/dashboard')).toBe(true);
+		expect(isDashboardRefPath('/api/v2/dashboard?x=1')).toBe(true);
+		expect(isDashboardRefPath('/api/v2/wallets')).toBe(false);
+		expect(isDashboardShape({ total_balance: 0, wallets: [], debts_summary: {} })).toBe(true);
 		expect(isDashboardShape({ total: 1 })).toBe(false);
 	});
 });

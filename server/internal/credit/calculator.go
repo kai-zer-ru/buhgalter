@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// MonthlyPayment calculates the annuity payment in kopecks.
 // principal — сумма в копейках; annualRate — годовая ставка в процентах; termMonths — число платежей.
 func MonthlyPayment(principal int64, annualRate float64, termMonths int) int64 {
 	if termMonths <= 0 || principal <= 0 {
@@ -87,13 +86,13 @@ func mortgagePeriodInterestFloat(balance float64, annualRate float64, from, to t
 	return int64(balance * dailyRate * float64(days))
 }
 
-// RemainingAmount returns principal minus paid amount, floored at zero.
+// Floored at zero.
 func RemainingAmount(principal, paid int64) int64 {
-	return principal - capPaidToPrincipal(principal, paid)
+	return principal - CapPaidToPrincipal(principal, paid)
 }
 
-// capPaidToPrincipal clamps paid_amount to [0, principal].
-func capPaidToPrincipal(principal, paid int64) int64 {
+// paid_amount is clamped to [0, principal].
+func CapPaidToPrincipal(principal, paid int64) int64 {
 	if paid < 0 {
 		return 0
 	}

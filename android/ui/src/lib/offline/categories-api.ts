@@ -61,7 +61,7 @@ function localCategory(id: string, payload: CategoryPayload): Category {
 }
 
 export async function createCategory(payload: CategoryPayload): Promise<Category> {
-	if (payload.scope === 'household' || !shouldUseOfflineQueue()) {
+	if (payload.scope === 'family' || !shouldUseOfflineQueue()) {
 		const category = await apiCreateCategory(payload);
 		onCategoryCreated(category);
 		void refreshMergeMeta();

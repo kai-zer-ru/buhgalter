@@ -174,7 +174,7 @@ flowchart LR
 
 | Действие | Кто | Эффект |
 |----------|-----|--------|
-| Создать семейный | любой member/owner | `household_id` set; нет личного владельца-источника (или `original_owner` = создатель — на усмотрение реализации, для роспуска см. выше) |
+| Создать семейный | любой member/owner | `family_id` set; нет личного владельца-источника (или `original_owner` = создатель — на усмотрение реализации, для роспуска см. выше) |
 | Сделать общим | владелец личного счёта (член группы) | счёт переходит household; виден всем членам; запомнить исходного user |
 | Сделать личным (unshare) | только owner группы | счёт возвращается исходному `original_owner_user_id` |
 
@@ -186,13 +186,13 @@ flowchart LR
 
 ## API-контур (зафиксирован в BMAD, реализовано)
 
-Контракт части 1 — `bmad_docs/specs/spec-team-1-household/api-surface.md`. Части 2–3 добавляют поля `scope` / `created_by` и `POST /accounts/{id}/share|unshare` (`api-changes.md`, `exit-rules.md`).
+Контракт части 1 — `bmad_docs/specs/spec-team-1-household/api-surface.md`. Части 2–3 добавляют поля `scope` / `created_by` и `POST /wallets/{id}/share|unshare` (`api-changes.md`, `exit-rules.md`).
 
-Часть 1 (`/api/v1`, feature `household`):
+Часть 1 (`/api/v2`, feature `family`):
 
-- `GET/POST /households`, `GET/PATCH /households/me`
-- Invites: `GET/POST /households/me/invites`, `DELETE /households/me/invites/{id}`, `POST /household-invites/preview`, `POST /household-invites/accept`
-- Members: `POST /households/me/leave`, `DELETE /households/me/members/{user_id}`, `POST /households/me/transfer`, `POST /households/me/dissolve`
+- `GET/POST /family`, `GET/PATCH /family/me`
+- Invites: `GET/POST /family/me/invites`, `DELETE /family/me/invites/{id}`, `POST /family-invites/preview`, `POST /family-invites/accept`
+- Members: `POST /family/me/leave`, `DELETE /family/me/members/{user_id}`, `POST /family/me/transfer`, `POST /family/me/dissolve`
 
 Доступ: сессия/API-токен user; видимое множество = личное + принципал семьи (после части 2).
 
@@ -230,7 +230,7 @@ flowchart LR
 - «Сделать общим» переносит счёт вместе с историей, кредитами, подписками, периодическими операциями и бюджетами этого счёта. Категории и продавцы сопоставляются с каталогом семьи по имени, недостающие создаются. Если счёт связан с другими личными счетами (кредитка, автопополнение, кредит, долг), share запрещён, пока связь не снята.
 - При роспуске счёт возвращается исходному владельцу, если он ещё в группе, иначе — owner.
 - Семейный счёт не может быть основным.
-- Feature flag `household` (по умолчанию включён).
+- Feature flag `family` (по умолчанию включён).
 - Android: http-ссылку на инвайт открывает web. В приложении приглашение принимается встроенным сканером QR, вводом кода или ссылкой `ru.kai_zer.buhgalter://invite/{code}`.
 
 ## Этапы реализации

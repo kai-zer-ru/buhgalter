@@ -135,7 +135,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- external FNS check URL -->
 				<a
 					class="btn-ghost inline-flex min-h-11 items-center"
-					href={detail.fns_check_url}
+					href={detail.check_url}
 					target="_blank"
 					rel="noopener noreferrer"
 				>

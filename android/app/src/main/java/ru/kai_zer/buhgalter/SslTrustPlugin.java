@@ -93,9 +93,9 @@ public class SslTrustPlugin extends Plugin {
         HTTP_EXECUTOR.execute(
                 () -> {
                     try {
-                        // Multipart matches the JS budget in ssl-trust.ts (photo upload).
+                        // Multipart and backup/restore/import/export match the JS budget in ssl-trust.ts.
                         OkHttpClient client =
-                                buildClient(skipVerify, hasMultipart ? 180 : 12);
+                                buildClient(skipVerify, hasMultipart || isLongRunningUrl(url) ? 180 : 12);
                         Request.Builder builder = new Request.Builder().url(url);
 
                         if (headersObj != null) {
@@ -254,5 +254,14 @@ public class SslTrustPlugin extends Plugin {
             // fall back to default client
         }
         return builder.build();
+    }
+
+    private static boolean isLongRunningUrl(String url) {
+        if (url == null) return false;
+        return url.contains("/admin/backups/run")
+                || url.contains("/admin/backups/restore")
+                || url.contains("/setup/restore")
+                || url.contains("/import")
+                || url.contains("/export");
     }
 }

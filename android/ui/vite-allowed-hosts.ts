@@ -19,7 +19,7 @@ function hostsFromEnv(): EnvHosts {
 }
 
 async function hostFromExternalURL(): Promise<string | null> {
-	const res = await fetch(`${DEV_API}/api/v1/setup/status`, {
+	const res = await fetch(`${DEV_API}/api/v2/setup/status`, {
 		signal: AbortSignal.timeout(1500)
 	});
 	if (!res.ok) return null;

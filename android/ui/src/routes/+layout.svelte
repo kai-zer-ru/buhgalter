@@ -18,7 +18,7 @@
 	} from '$lib/stores/auth';
 	import { isPublicAppRoute, sessionExpiredTick } from '$lib/auth/session-expired';
 	import { invalidateApiCache } from '$lib/api/cache';
-	import { listCurrencies } from '$lib/api/client';
+	import { getSetupStatus, listCurrencies } from '$lib/api/client';
 	import { initTheme, syncThemeFromUser } from '$lib/stores/theme';
 	import { initUiStyle } from '$lib/ui-style';
 	import { setLocale } from '$lib/i18n';
@@ -37,7 +37,7 @@
 	} from '$lib/platform/app-lock';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import PromptDialog from '$lib/components/PromptDialog.svelte';
-	import AccountTransferConfirmDialog from '$lib/components/AccountTransferConfirmDialog.svelte';
+	import WalletTransferConfirmDialog from '$lib/components/WalletTransferConfirmDialog.svelte';
 	import AndroidShell from '$lib/android/AndroidShell.svelte';
 	import AppLockScreen from '$lib/android/AppLockScreen.svelte';
 	import VersionBlockScreen from '$lib/android/VersionBlockScreen.svelte';
@@ -180,6 +180,19 @@
 		void refreshActiveServerUrl();
 
 		const currentPath = $page.url.pathname;
+
+		try {
+			const status = await getSetupStatus();
+			if (status.restore_running) {
+				if (currentPath !== '/admin/backups') {
+					await goto(resolve('/admin/backups'), { replaceState: true });
+				}
+				ready = true;
+				return;
+			}
+		} catch {
+			// Status is optional if the database is closed mid-restore; backups page resumes the job.
+		}
 
 		if (!hasServerUrl()) {
 			await clearAuthToken();
@@ -349,5 +362,5 @@
 
 <ConfirmDialog />
 <PromptDialog />
-<AccountTransferConfirmDialog />
+<WalletTransferConfirmDialog />
 <ToastContainer />

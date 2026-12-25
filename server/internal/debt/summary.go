@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 type Summary struct {
@@ -28,22 +28,22 @@ type CurrencySummary struct {
 	Currency        string `json:"currency"`
 }
 
-type summaryRow struct {
+type SummaryRow struct {
 	Direction string
 	Amount    int64
 	DueDate   string
 	Currency  string
 }
 
-func ComputeSummary(rows []summaryRow, tz string, now time.Time) (Summary, error) {
+func ComputeSummary(rows []SummaryRow, tz string, now time.Time) (Summary, error) {
 	var s Summary
 	for _, row := range rows {
 		s.ActiveCount++
-		due, err := timeutil.ParseUTC(row.DueDate)
+		due, err := time_util.ParseUTC(row.DueDate)
 		if err != nil {
 			return Summary{}, err
 		}
-		overdue, err := timeutil.IsOverdueInTZ(due, now, tz)
+		overdue, err := time_util.IsOverdueInTZ(due, now, tz)
 		if err != nil {
 			return Summary{}, err
 		}
@@ -63,10 +63,6 @@ func ComputeSummary(rows []summaryRow, tz string, now time.Time) (Summary, error
 	return s, nil
 }
 
-func SummaryForUser(ctx context.Context, db *sql.DB, userID string) (Summary, error) {
-	return SummaryForOwners(ctx, db, userID, []string{userID})
-}
-
 func SummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, ownerIDs []string) (Summary, error) {
 	if len(ownerIDs) == 0 {
 		return Summary{}, nil
@@ -79,25 +75,25 @@ func SummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, ownerIDs
 	if err != nil {
 		return Summary{}, err
 	}
-	input := make([]summaryRow, 0, len(rows))
+	input := make([]SummaryRow, 0, len(rows))
 	for _, row := range rows {
-		input = append(input, summaryRow{
+		input = append(input, SummaryRow{
 			Direction: row.Direction,
 			Amount:    row.Amount,
 			DueDate:   row.DueDate,
 			Currency:  money.ProfileOrDefault(row.Currency),
 		})
 	}
-	now := timeutil.NowUTC()
-	profile, err := account.ProfileCurrency(ctx, db, tzUserID)
+	now := time_util.NowUTC()
+	profile, err := wallet.ProfileCurrency(ctx, db, tzUserID)
 	if err != nil {
 		return Summary{}, err
 	}
 	return summarizeByCurrency(input, tz, now, profile)
 }
 
-func summarizeByCurrency(rows []summaryRow, tz string, now time.Time, profile string) (Summary, error) {
-	by := map[string][]summaryRow{}
+func summarizeByCurrency(rows []SummaryRow, tz string, now time.Time, profile string) (Summary, error) {
+	by := map[string][]SummaryRow{}
 	for _, row := range rows {
 		by[row.Currency] = append(by[row.Currency], row)
 	}

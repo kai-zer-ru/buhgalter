@@ -1,7 +1,7 @@
 import type { Dashboard } from '$lib/api/client';
 import { readRefCache } from '$lib/ref-cache';
 
-export const DASHBOARD_REF_PATH = '/api/v1/dashboard';
+export const DASHBOARD_REF_PATH = '/api/v2/dashboard';
 
 /** Inbox queue size from last cached dashboard snapshot. */
 export function readInboxCount(): number {

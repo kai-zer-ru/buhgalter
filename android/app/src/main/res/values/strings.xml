@@ -45,11 +45,11 @@
     <string name="widget_upcoming_description">Ближайшие платежи и сроки</string>
     <string name="widget_upcoming_empty">Ближайших платежей нет</string>
 
-    <string name="widget_account_title">Счёт</string>
-    <string name="widget_account_description">Баланс выбранного счёта</string>
-    <string name="widget_account_pick">Выберите счёт</string>
-    <string name="widget_account_configure_hint">Выберите счёт для виджета</string>
-    <string name="widget_account_configure_empty">Нет счетов. Откройте приложение и синхронизируйте данные.</string>
+    <string name="widget_wallet_title">Счёт</string>
+    <string name="widget_wallet_description">Баланс выбранного счёта</string>
+    <string name="widget_wallet_pick">Выберите счёт</string>
+    <string name="widget_wallet_configure_hint">Выберите счёт для виджета</string>
+    <string name="widget_wallet_configure_empty">Нет счетов. Откройте приложение и синхронизируйте данные.</string>
 
     <string name="clone_blocked_title">Клонирование отключено</string>
     <string name="clone_blocked_message">Разработчик отключил создание клонов этого приложения.\n\nПодробности — в документации.</string>

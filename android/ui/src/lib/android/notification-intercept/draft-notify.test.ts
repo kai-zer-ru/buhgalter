@@ -47,7 +47,7 @@ describe('draft-notify payload', () => {
 	it('maps expense draft for native shade Accept', () => {
 		const draft = addInterceptDraft(
 			purchase,
-			{ accountId: 'acc-1', merchantName: 'Shop', categoryId: 'cat-1', subcategoryId: 'sub-1' },
+			{ walletId: 'acc-1', merchantName: 'Shop', categoryId: 'cat-1', subcategoryId: 'sub-1' },
 			'user-1'
 		)!;
 		const payload = toNativeDraftPayload(draft);
@@ -55,7 +55,7 @@ describe('draft-notify payload', () => {
 			id: draft.id,
 			type: 'expense',
 			amount: '50.00',
-			accountId: 'acc-1',
+			walletId: 'acc-1',
 			merchantName: 'Shop',
 			categoryId: 'cat-1',
 			subcategoryId: 'sub-1',
@@ -68,7 +68,7 @@ describe('draft-notify payload', () => {
 			id: 'd-inc',
 			createdAt: new Date().toISOString(),
 			parsed: { ...purchase, kind: 'income', merchantText: 'Пополнение', rawHash: 'inc' },
-			accountId: 'acc-1',
+			walletId: 'acc-1',
 			merchantName: 'Пополнение'
 		};
 		const payload = toNativeDraftPayload(draft);
@@ -78,7 +78,7 @@ describe('draft-notify payload', () => {
 	});
 
 	it('stores category via updateInterceptDraft', () => {
-		const draft = addInterceptDraft(purchase, { accountId: 'acc-1', merchantId: 'm1' }, 'user-1')!;
+		const draft = addInterceptDraft(purchase, { walletId: 'acc-1', shopId: 'm1' }, 'user-1')!;
 		updateInterceptDraft(draft.id, { categoryId: 'c1', subcategoryId: 's1' }, 'user-1');
 		expect(listInterceptDrafts('user-1')[0]).toMatchObject({
 			categoryId: 'c1',
@@ -89,7 +89,7 @@ describe('draft-notify payload', () => {
 	it('merges unique transfer pair into one shade item', () => {
 		const from = addInterceptDraft(
 			{ ...purchase, rawHash: 'exp', kind: 'purchase', bankId: 'tinkoff' },
-			{ accountId: 'acc-t' },
+			{ walletId: 'acc-t' },
 			'user-1'
 		)!;
 		const to = addInterceptDraft(
@@ -101,7 +101,7 @@ describe('draft-notify payload', () => {
 				packageName: 'ru.sberbankmobile',
 				merchantText: 'Пополнение'
 			},
-			{ accountId: 'acc-s' },
+			{ walletId: 'acc-s' },
 			'user-1'
 		)!;
 		const items = buildShadeNotifyItems(listInterceptDrafts('user-1'));
@@ -110,8 +110,8 @@ describe('draft-notify payload', () => {
 			id: shadeTransferItemId(from.id, to.id),
 			type: 'transfer',
 			amount: '50.00',
-			fromAccountId: 'acc-t',
-			toAccountId: 'acc-s',
+			fromWalletId: 'acc-t',
+			toWalletId: 'acc-s',
 			fromDraftId: from.id,
 			toDraftId: to.id
 		});
@@ -119,7 +119,7 @@ describe('draft-notify payload', () => {
 	});
 
 	it('keeps unpaired drafts as separate shade items', () => {
-		addInterceptDraft(purchase, { accountId: 'acc-1' }, 'user-1');
+		addInterceptDraft(purchase, { walletId: 'acc-1' }, 'user-1');
 		const items = buildShadeNotifyItems(listInterceptDrafts('user-1'));
 		expect(items).toHaveLength(1);
 		expect(items[0].type).toBe('expense');
@@ -128,7 +128,7 @@ describe('draft-notify payload', () => {
 	it('solo expense and solo income stay two shade items (no pair)', () => {
 		addInterceptDraft(
 			{ ...purchase, rawHash: 'exp-solo', kind: 'purchase', bankId: 'wbbank', amount: '500.00' },
-			{ accountId: 'acc-wb' },
+			{ walletId: 'acc-wb' },
 			'user-1'
 		);
 		addInterceptDraft(
@@ -141,7 +141,7 @@ describe('draft-notify payload', () => {
 				amount: '300.00',
 				merchantText: 'Кто-то'
 			},
-			{ accountId: 'acc-s' },
+			{ walletId: 'acc-s' },
 			'user-1'
 		);
 		const items = buildShadeNotifyItems(listInterceptDrafts('user-1'));
@@ -165,7 +165,7 @@ describe('applyNativeDraftNotifySync date format', () => {
 				{
 					kind: 'transaction',
 					draftId: 'd1',
-					account_id: 'acc-1',
+					wallet_id: 'acc-1',
 					type: 'expense',
 					amount: '10.00',
 					transaction_date: '2026-10-16T05:54:00.000Z'
@@ -188,7 +188,7 @@ describe('applyNativeDraftNotifySync date format', () => {
 				{
 					kind: 'transaction',
 					draftId: 'd1',
-					account_id: 'acc-1',
+					wallet_id: 'acc-1',
 					type: 'expense',
 					amount: '10.00',
 					transaction_date: '2026-10-16 05:54:00'
@@ -211,8 +211,8 @@ describe('applyNativeDraftNotifySync date format', () => {
 				{
 					kind: 'transfer',
 					draftIds: ['a', 'b'],
-					from_account_id: 'acc-from',
-					to_account_id: 'acc-to',
+					from_wallet_id: 'acc-from',
+					to_wallet_id: 'acc-to',
 					amount: '10.00',
 					transaction_date: '2026-10-16T05:54:00.000Z'
 				}

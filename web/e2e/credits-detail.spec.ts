@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
-import { createCashAccount, createCredit } from './helpers/setup-data';
+import { createCashWallet, createCredit } from './helpers/setup-data';
 import { rowMenuAction } from './helpers/ui';
 
 test('change credit name via header menu', async ({ page }) => {
-	const account = await createCashAccount(page);
-	const credit = await createCredit(page, account.id, 'E2E Old Credit Name');
+	const wallet = await createCashWallet(page);
+	const credit = await createCredit(page, wallet.id, 'E2E Old Credit Name');
 	const newName = `E2E New Credit ${Date.now()}`;
 
 	await page.goto(`/credits/${credit.id}`);
@@ -22,8 +22,8 @@ test('change credit name via header menu', async ({ page }) => {
 });
 
 test('complete credit closes it', async ({ page }) => {
-	const account = await createCashAccount(page);
-	const credit = await createCredit(page, account.id, `E2E Complete ${Date.now()}`);
+	const wallet = await createCashWallet(page);
+	const credit = await createCredit(page, wallet.id, `E2E Complete ${Date.now()}`);
 
 	await page.goto(`/credits/${credit.id}`);
 	await waitAppReady(page);
@@ -55,10 +55,10 @@ test('credits list: active and closed tabs', async ({ page }) => {
 	);
 });
 
-test('change debit account on credit detail', async ({ page }) => {
-	const accountA = await createCashAccount(page, 'E2E Credit Acc A');
-	const accountB = await createCashAccount(page, 'E2E Credit Acc B');
-	const credit = await createCredit(page, accountA.id, `E2E Switch Acc ${Date.now()}`);
+test('change debit wallet on credit detail', async ({ page }) => {
+	const walletA = await createCashWallet(page, 'E2E Credit Acc A');
+	const walletB = await createCashWallet(page, 'E2E Credit Acc B');
+	const credit = await createCredit(page, walletA.id, `E2E Switch Acc ${Date.now()}`);
 
 	await page.goto(`/credits/${credit.id}`);
 	await waitAppReady(page);
@@ -68,15 +68,15 @@ test('change debit account on credit detail', async ({ page }) => {
 
 	const modal = page.getByRole('dialog');
 	await modal.getByRole('combobox').click();
-	await page.getByRole('button', { name: accountB.name, exact: true }).click();
+	await page.getByRole('button', { name: walletB.name, exact: true }).click();
 	await modal.getByRole('button', { name: 'Сохранить' }).click();
 
-	await expect(page.getByText(accountB.name).first()).toBeVisible({ timeout: 10_000 });
+	await expect(page.getByText(walletB.name).first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('pay credit from schedule row menu', async ({ page }) => {
-	const account = await createCashAccount(page);
-	const credit = await createCredit(page, account.id, `E2E Pay Row ${Date.now()}`);
+	const wallet = await createCashWallet(page);
+	const credit = await createCredit(page, wallet.id, `E2E Pay Row ${Date.now()}`);
 
 	await page.goto(`/credits/${credit.id}`);
 	await waitAppReady(page);
@@ -92,8 +92,8 @@ test('pay credit from schedule row menu', async ({ page }) => {
 });
 
 test('next payment card shows the pending payment and opens pay', async ({ page }) => {
-	const account = await createCashAccount(page);
-	const credit = await createCredit(page, account.id, `E2E Next Pay ${Date.now()}`);
+	const wallet = await createCashWallet(page);
+	const credit = await createCredit(page, wallet.id, `E2E Next Pay ${Date.now()}`);
 
 	await page.goto(`/credits/${credit.id}`);
 	await waitAppReady(page);
@@ -103,7 +103,7 @@ test('next payment card shows the pending payment and opens pay', async ({ page 
 		.locator('section')
 		.filter({ has: page.getByRole('heading', { name: 'Ближайший платёж' }) });
 	await expect(nextCard).toContainText('Счёт списания');
-	await expect(nextCard).toContainText(account.name);
+	await expect(nextCard).toContainText(wallet.name);
 	// Groups are collapsed by default: the pending table rows are hidden.
 	await expect(page.locator('details').filter({ hasText: 'Неоплаченные' })).not.toHaveAttribute(
 		'open',

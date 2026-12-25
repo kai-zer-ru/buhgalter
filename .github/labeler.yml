@@ -18,5 +18,5 @@
 'area: import':
   - changed-files:
       - any-glob-to-any-file:
-          - 'server/internal/importexport/**'
+          - 'server/internal/import_export/**'
           - 'web/src/routes/import/**'

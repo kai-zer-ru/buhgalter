@@ -26,7 +26,7 @@
 	import { requireOnline } from '$lib/offline/require-online';
 	import { toast } from '$lib/toast';
 
-	const creditsPath = (status: 'active' | 'closed') => `/api/v1/credits?status=${status}`;
+	const creditsPath = (status: 'active' | 'closed') => `/api/v2/credits?status=${status}`;
 
 	let tab = $state<'active' | 'closed'>('active');
 	let credits = $state<Credit[]>([]);
@@ -53,7 +53,7 @@
 		const update = $refCacheUpdate;
 		if (!update || !ready) return;
 		const listPath = creditsPath(tab);
-		if (refCachePathMatches(update.path, [listPath, '/api/v1/banks'])) {
+		if (refCachePathMatches(update.path, [listPath, '/api/v2/banks'])) {
 			void load({ background: true });
 		}
 	});

@@ -19,12 +19,10 @@ var (
 	loadOnce   sync.Once
 )
 
-// Dir returns the directory loaded by Load (empty if not loaded).
 func Dir() string {
 	return localesDir
 }
 
-// ResolveDir picks locales directory: explicit env, then ./locales, then ./server/locales.
 func ResolveDir(configured string) string {
 	if strings.TrimSpace(configured) != "" {
 		return filepath.Clean(configured)
@@ -42,8 +40,6 @@ func hasLocaleFile(dir string) bool {
 	return err == nil
 }
 
-// Load reads ru.json and en.json from dir.
-// If files are absent, it falls back to locales embedded in the binary.
 func Load(dir string) error {
 	dir = filepath.Clean(dir)
 	localesDir = dir

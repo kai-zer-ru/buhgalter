@@ -74,14 +74,14 @@ function localTransactionFromPayload(id: string, payload: TransactionPayload): T
 	];
 	return {
 		id,
-		account_id: payload.account_id,
+		wallet_id: payload.wallet_id,
 		type: payload.type,
 		kind: 'manual',
 		amount: 0,
 		amount_display: payload.amount,
 		description: payload.description ?? null,
-		merchant_id: payload.merchant_id ?? null,
-		merchant_name: payload.merchant_name ?? null,
+		shop_id: payload.shop_id ?? null,
+		shop_name: payload.shop_name ?? null,
 		tags: tags.length ? tags : undefined,
 		category_id: payload.category_id ?? null,
 		subcategory_id: payload.subcategory_id ?? null,
@@ -115,7 +115,7 @@ export async function createTransaction(payload: TransactionPayload): Promise<Tr
 	enqueueTransactionCreate(localKey, payload);
 	const tx = localTransactionFromPayload(localKey, payload);
 	ensureMerchantsTagsFromTransaction(tx, {
-		merchantName: payload.merchant_name,
+		merchantName: payload.shop_name,
 		tagNames: payload.tag_names
 	});
 	return tx;
@@ -135,7 +135,7 @@ export async function updateTransaction(
 		enqueueTransactionUpdate(id, payload);
 		const tx = localTransactionFromPayload(id, payload);
 		ensureMerchantsTagsFromTransaction(tx, {
-			merchantName: payload.merchant_name,
+			merchantName: payload.shop_name,
 			tagNames: payload.tag_names
 		});
 		return tx;
@@ -151,7 +151,7 @@ export async function updateTransaction(
 	enqueueTransactionUpdate(id, payload);
 	const tx = localTransactionFromPayload(id, payload);
 	ensureMerchantsTagsFromTransaction(tx, {
-		merchantName: payload.merchant_name,
+		merchantName: payload.shop_name,
 		tagNames: payload.tag_names
 	});
 	return tx;
@@ -182,8 +182,8 @@ export async function deleteTransaction(id: string): Promise<void> {
 function stubTransfer(groupId: string, payload: TransferPayload): Transfer {
 	return {
 		group_id: groupId,
-		from_account_id: payload.from_account_id,
-		to_account_id: payload.to_account_id,
+		from_wallet_id: payload.from_wallet_id,
+		to_wallet_id: payload.to_wallet_id,
 		amount: 0,
 		amount_display: payload.amount,
 		to_amount: payload.to_amount ? 0 : undefined,

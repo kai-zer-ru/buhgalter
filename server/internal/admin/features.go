@@ -2,10 +2,9 @@ package admin
 
 import (
 	"database/sql"
-	"encoding/json"
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/features"
 	"github.com/kai-zer-ru/buhgalter/internal/receipt"
@@ -19,18 +18,17 @@ type adminFlagItem struct {
 	DefaultEnabled bool   `json:"default_enabled"`
 }
 
-// GetFeaturesSnapshot returns { key: bool } for authenticated clients.
 func (h *Handler) GetFeaturesSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap, err := features.Snapshot(r.Context(), h.Store.DB())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if err := enrichReceiptScannerSnapshot(r, h.Store.DB(), snap); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, snap)
+	app_error.WriteJSON(w, http.StatusOK, snap)
 }
 
 func enrichReceiptScannerSnapshot(r *http.Request, db *sql.DB, snap map[string]bool) error {
@@ -42,11 +40,10 @@ func enrichReceiptScannerSnapshot(r *http.Request, db *sql.DB, snap map[string]b
 	return nil
 }
 
-// GetFeatures returns catalog metadata + enabled state for the admin form.
 func (h *Handler) GetFeatures(w http.ResponseWriter, r *http.Request) {
 	snap, err := features.Snapshot(r.Context(), h.Store.DB())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	items := make([]adminFlagItem, 0, len(features.Registry))
@@ -59,35 +56,32 @@ func (h *Handler) GetFeatures(w http.ResponseWriter, r *http.Request) {
 			DefaultEnabled: f.DefaultEnabled,
 		})
 	}
-	writeJSON(w, http.StatusOK, items)
+	app_error.WriteJSON(w, http.StatusOK, items)
 }
 
-// PutFeatures upserts overrides from a partial or full map { key: bool }.
 func (h *Handler) PutFeatures(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	var req map[string]bool
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	if len(req) == 0 {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_FEATURES_EMPTY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_FEATURES_EMPTY")
 		return
 	}
 	for key := range req {
 		if !features.IsKnown(key) {
-			apperror.WriteField(w, http.StatusBadRequest, apperror.ValidationError, "unknown feature flag", "features")
+			app_error.WriteField(w, http.StatusBadRequest, app_error.ValidationError, "unknown feature flag", "features")
 			return
 		}
 	}
 
 	if err := features.SetMany(r.Context(), h.Store.DB(), req); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -98,8 +92,8 @@ func (h *Handler) PutFeatures(w http.ResponseWriter, r *http.Request) {
 
 	snap, err := features.Snapshot(r.Context(), h.Store.DB())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, snap)
+	app_error.WriteJSON(w, http.StatusOK, snap)
 }

@@ -21,7 +21,6 @@ type bankRecord struct {
 	SortOrder int    `json:"sort_order"`
 }
 
-// SeedIfEmpty loads banks from embedded JSON (upserts — adds new and updates existing).
 func SeedIfEmpty(ctx context.Context, db *sql.DB) error {
 	var banks []bankRecord
 	if err := json.Unmarshal(banksJSON, &banks); err != nil {

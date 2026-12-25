@@ -2,100 +2,61 @@ package db
 
 import (
 	"database/sql"
-	"fmt"
-	"io"
+	"net/url"
 	"os"
-	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-var (
-	testTemplateOnce sync.Once
-	testTemplatePath string
-	testTemplateErr  error
-)
-
-// prepareSchema ensures path has the current schema. In tests, a once-per-process
-// migrated template is copied so each Open does not re-run all goose migrations
-// (slow under Docker/act SQLite fsync, and looks like a migration loop in logs).
-func prepareSchema(path string) error {
-	if testing.Testing() {
-		if _, err := os.Stat(path); err == nil {
-			// Existing DB (e.g. Manager.Reopen after backup restore): migrate in place.
-			return runMigrations(path)
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		return materializeFromTestTemplate(path)
+func TestDatabaseURL() string {
+	if v := strings.TrimSpace(os.Getenv("BUHGALTER_TEST_DATABASE_URL")); v != "" {
+		return v
 	}
-	return runMigrations(path)
+	if v := strings.TrimSpace(os.Getenv("BUHGALTER_DATABASE_URL")); v != "" {
+		return v
+	}
+	return "postgres://buhgalter:buhgalter@127.0.0.1:5432/buhgalter?sslmode=disable"
 }
 
-func materializeFromTestTemplate(path string) error {
-	src, err := ensureTestTemplate()
+func OpenTestManager(t *testing.T) *Manager {
+	t.Helper()
+	schema := "t" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	admin, err := sql.Open("pgx", TestDatabaseURL())
 	if err != nil {
-		return err
+		t.Fatalf("open postgres: %v", err)
 	}
-	if err := copyFile(src, path); err != nil {
-		return fmt.Errorf("copy test db template: %w", err)
+	if _, err := admin.Exec(`CREATE SCHEMA ` + schema); err != nil {
+		_ = admin.Close()
+		t.Fatalf("create test schema: %v", err)
 	}
-	_ = os.Remove(path + "-wal")
-	_ = os.Remove(path + "-shm")
-	return nil
-}
+	_ = admin.Close()
 
-func ensureTestTemplate() (string, error) {
-	testTemplateOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "buhgalter-db-template-*")
+	mgr, err := NewManager(withSearchPath(TestDatabaseURL(), schema))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = mgr.Close()
+		admin, err := sql.Open("pgx", TestDatabaseURL())
 		if err != nil {
-			testTemplateErr = err
 			return
 		}
-		path := filepath.Join(dir, "template.db")
-		if err := runMigrations(path); err != nil {
-			testTemplateErr = err
-			return
-		}
-		sqlDB, err := sql.Open("sqlite", sqliteDSN(path, false))
-		if err != nil {
-			testTemplateErr = err
-			return
-		}
-		if _, err := sqlDB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-			_ = sqlDB.Close()
-			testTemplateErr = fmt.Errorf("checkpoint test template: %w", err)
-			return
-		}
-		if err := sqlDB.Close(); err != nil {
-			testTemplateErr = err
-			return
-		}
-		_ = os.Remove(path + "-wal")
-		_ = os.Remove(path + "-shm")
-		testTemplatePath = path
+		defer admin.Close()
+		_, _ = admin.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`)
 	})
-	return testTemplatePath, testTemplateErr
+	return mgr
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+func withSearchPath(databaseURL, schema string) string {
+	u, err := url.Parse(databaseURL)
 	if err != nil {
-		return err
+		return databaseURL
 	}
-	defer in.Close()
-
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	if _, err := io.Copy(out, in); err != nil {
-		return err
-	}
-	return out.Sync()
+	q := u.Query()
+	q.Set("options", "-csearch_path="+schema)
+	u.RawQuery = q.Encode()
+	return u.String()
 }

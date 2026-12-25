@@ -12,11 +12,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/kai-zer-ru/buhgalter/internal/category"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/merchant"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/receipt/fns"
+	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
+	"github.com/kai-zer-ru/buhgalter/internal/shop"
 	"github.com/kai-zer-ru/buhgalter/internal/store"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 	"github.com/kai-zer-ru/buhgalter/internal/transaction"
 )
 
@@ -31,7 +31,7 @@ var (
 )
 
 type Fetcher interface {
-	FetchReceipt(ctx context.Context, qr string) (fns.ParsedReceipt, error)
+	FetchReceipt(ctx context.Context, qr string) (fiscal.ParsedReceipt, error)
 }
 
 type ImportItemInput struct {
@@ -42,11 +42,11 @@ type ImportItemInput struct {
 }
 
 type ImportInput struct {
-	AccountID            string
+	WalletID             string
 	FiscalDriveNumber    string
 	FiscalDocumentNumber string
 	FiscalSign           string
-	Receipt              fns.ParsedReceipt
+	Receipt              fiscal.ParsedReceipt
 	Items                []ImportItemInput
 }
 
@@ -65,7 +65,7 @@ type Detail struct {
 	TotalSum             int64        `json:"total_sum"`
 	TotalSumDisplay      string       `json:"total_sum_display"`
 	Items                []DetailItem `json:"items"`
-	FNSCheckURL          string       `json:"fns_check_url"`
+	CheckURL             string       `json:"check_url"`
 	HighlightItemIndex   *int         `json:"highlight_item_index,omitempty"`
 	UserINN              string       `json:"user_inn,omitempty"`
 	RetailPlace          string       `json:"retail_place,omitempty"`
@@ -73,14 +73,6 @@ type Detail struct {
 
 func queries(db sqlcdb.DBTX) *sqlcdb.Queries {
 	return sqlcdb.New(db)
-}
-
-func Parse(ctx context.Context, fetcher Fetcher, qr string) (fns.ParsedReceipt, error) {
-	return fetcher.FetchReceipt(ctx, qr)
-}
-
-func GetByID(ctx context.Context, db *sql.DB, userID, id, transactionID string) (Detail, error) {
-	return GetByIDForOwners(ctx, db, []string{userID}, id, transactionID)
 }
 
 func GetByIDForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, id, transactionID string) (Detail, error) {
@@ -94,7 +86,7 @@ func GetByIDForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, id, tr
 	if err != nil {
 		return Detail{}, err
 	}
-	payload, err := fns.PayloadFromJSON(row.PayloadJson)
+	payload, err := fiscal.PayloadFromJSON(row.PayloadJson)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -106,7 +98,7 @@ func GetByIDForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, id, tr
 		TransactionDate:      row.TransactionDate,
 		TotalSum:             row.TotalSum,
 		TotalSumDisplay:      money.FormatRubles(row.TotalSum),
-		FNSCheckURL:          row.FnsCheckUrl,
+		CheckURL:             row.CheckUrl,
 		UserINN:              payload.UserINN,
 		RetailPlace:          payload.RetailPlace,
 	}
@@ -137,7 +129,7 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 	if len(in.Items) == 0 {
 		return ImportResult{}, ErrNoItemsSelected
 	}
-	if err := transaction.ValidateActiveAccount(ctx, db, userID, in.AccountID); err != nil {
+	if err := transaction.ValidateActiveWallet(ctx, db, userID, in.WalletID); err != nil {
 		return ImportResult{}, err
 	}
 
@@ -182,7 +174,7 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 		return ImportResult{}, err
 	}
 
-	payload := fns.ToPayload(in.Receipt)
+	payload := fiscal.ToPayload(in.Receipt)
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		return ImportResult{}, err
@@ -190,7 +182,7 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 
 	receiptID := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(in.Receipt.DateTime)
+	txDate := time_util.FormatUTC(in.Receipt.DateTime)
 	if err := q.InsertReceiptImport(ctx, sqlcdb.InsertReceiptImportParams{
 		ID:                   receiptID,
 		UserID:               userID,
@@ -201,7 +193,7 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 		StoreID:              storeID,
 		TransactionDate:      txDate,
 		PayloadJson:          string(payloadJSON),
-		FnsCheckUrl:          in.Receipt.FNSCheckURL,
+		CheckUrl:             in.Receipt.CheckURL,
 		CreatedAt:            now,
 	}); err != nil {
 		return ImportResult{}, err
@@ -213,14 +205,14 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 	}
 	desc := fmt.Sprintf("Чек №%s", in.FiscalDocumentNumber)
 	txID, err := transaction.CreateWithReceipt(ctx, tx, userID, transaction.ReceiptCreateInput{
-		AccountID:       in.AccountID,
+		WalletID:        in.WalletID,
 		Amount:          amount,
 		Description:     &desc,
 		CategoryID:      categoryID,
 		SubcategoryID:   subcategoryID,
 		TransactionDate: in.Receipt.DateTime,
 		StoreID:         storeID,
-		MerchantID:      merchantID,
+		ShopID:          merchantID,
 		ReceiptImportID: &receiptID,
 	})
 	if err != nil {
@@ -234,7 +226,7 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 	if err := tx.Commit(); err != nil {
 		return ImportResult{}, err
 	}
-	if err := transaction.RefreshAccountBalances(ctx, db, userID, in.AccountID); err != nil {
+	if err := transaction.RefreshWalletBalances(ctx, db, userID, in.WalletID); err != nil {
 		return ImportResult{}, err
 	}
 	created := make([]transaction.Transaction, 0, len(createdIDs))
@@ -248,7 +240,6 @@ func Import(ctx context.Context, db *sql.DB, userID string, in ImportInput) (Imp
 	return ImportResult{ReceiptImportID: receiptID, Transactions: created}, nil
 }
 
-// importOperation is one expense for the receipt.
 // Every line included: amount is the receipt total (discounts stay on the check).
 // A line left out: amount is the sum of the included lines, still one expense,
 // and never more than the receipt total.
@@ -319,14 +310,13 @@ func importOperation(in ImportInput) (amount int64, categoryID, subcategoryID *s
 	return amount, categoryID, subcategoryID, nil
 }
 
-// resolveReceiptMerchant maps the receipt point name onto the merchant catalog.
-// A blank name does not create a merchant. The name is the request text, so an alias matches.
+// A blank name does not create a shop. The name is the request text, so an alias matches.
 func resolveReceiptMerchant(ctx context.Context, db sqlcdb.DBTX, userID, storeName string) (*string, error) {
 	name := strings.TrimSpace(storeName)
 	if name == "" {
 		return nil, nil
 	}
-	return merchant.Resolve(ctx, db, userID, nil, &name)
+	return shop.Resolve(ctx, db, userID, nil, &name)
 }
 
 func validateExpenseCategory(ctx context.Context, db *sql.DB, userID string, categoryID *string) error {

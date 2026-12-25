@@ -1,6 +1,6 @@
 <script lang="ts">
 	import IconGlyph from '$lib/components/IconGlyph.svelte';
-	import { householdMe, householdMeLoaded, inHousehold } from '$lib/household/membership';
+	import { familyMe, familyMeLoaded, inFamily } from '$lib/family/membership';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -17,12 +17,12 @@
 		type BudgetSummaryItem,
 		type Category,
 		type Subcategory,
-		type UIMetaAccountRef,
+		type UIMetaWalletRef,
 		type Bank,
 		type CatalogScope
 	} from '$lib/api/client';
 	import CatalogScopeTabs from '$lib/components/CatalogScopeTabs.svelte';
-	import { readStoredCatalogScope, writeStoredCatalogScope } from '$lib/household/catalog-scope';
+	import { readStoredCatalogScope, writeStoredCatalogScope } from '$lib/family/catalog-scope';
 	import { formatApiError } from '$lib/api/errors';
 	import { createBudget, deleteBudget, updateBudget } from '$lib/offline/budgets-api';
 	import BackLink from '$lib/components/BackLink.svelte';
@@ -55,15 +55,15 @@
 	} from '$lib/budget-display';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import {
-		accountRefSelectOption,
+		walletRefSelectOption,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
-	import { matchRefByName, refsForAccount } from '$lib/household/refs-for-account';
+	import { matchRefByName, refsForWallet } from '$lib/family/refs-for-wallet';
 
 	let canCopyFromPrevious = $state(false);
 	let categories = $state<Category[]>([]);
-	let accounts = $state<UIMetaAccountRef[]>([]);
+	let wallets = $state<UIMetaWalletRef[]>([]);
 	let banks = $state<Bank[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
 	let loading = $state(true);
@@ -77,7 +77,7 @@
 	let scope = $state<BudgetScope>('category');
 	let categoryId = $state('');
 	let subcategoryId = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let amount = $state('');
 	let alertAtPercent = $state('90');
 	let isActive = $state(true);
@@ -112,9 +112,9 @@
 		);
 	});
 
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === accountId));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
 	const expenseCategories = $derived(
-		(accountId ? refsForAccount(selectedAcc, categories) : categories).filter(
+		(walletId ? refsForWallet(selectedAcc, categories) : categories).filter(
 			(c) => c.type === 'expense' && (!c.is_system || c.name === 'Подписки')
 		)
 	);
@@ -134,11 +134,11 @@
 	const categoryOptions = $derived(
 		categorySelectOptions(expenseCategories.filter((c) => !usedCategoryIds.has(c.id)))
 	);
-	const accountOptions = $derived([
-		{ value: '', label: $_('budget.field.account_all') },
-		...accounts
+	const walletOptions = $derived([
+		{ value: '', label: $_('budget.field.wallet_all') },
+		...wallets
 			.filter((a) => (a.currency || profileCurrency) === currency)
-			.map((a) => accountRefSelectOption(a, banks))
+			.map((a) => walletRefSelectOption(a, banks))
 	]);
 	const scopeOptions = $derived(
 		[
@@ -169,7 +169,7 @@
 		return 'bg-emerald-500';
 	}
 
-	function onBudgetAccountChange() {
+	function onBudgetWalletChange() {
 		const current = categories.find((c) => c.id === categoryId);
 		const matched = matchRefByName(current, expenseCategories);
 		if (current && !matched) {
@@ -190,7 +190,7 @@
 		scope = 'category';
 		categoryId = expenseCategories[0]?.id ?? '';
 		subcategoryId = '';
-		accountId = '';
+		walletId = '';
 		amount = '';
 		alertAtPercent = '90';
 		isActive = true;
@@ -205,7 +205,7 @@
 		scope = item.scope;
 		categoryId = item.category_id ?? '';
 		subcategoryId = item.subcategory_id ?? '';
-		accountId = item.account_id ?? '';
+		walletId = item.wallet_id ?? '';
 		amount = formatMoneyForInput(item.planned_display);
 		alertAtPercent = String(item.alert_at_percent);
 		isActive = item.is_active ?? true;
@@ -238,10 +238,10 @@
 				getBudgetSummary(month, undefined, catalogScope),
 				getUIMeta()
 			]);
-			accounts = meta.accounts.filter((a) => a.status === 'active');
+			wallets = meta.wallets.filter((a) => a.status === 'active');
 			availableCurrencies = mergeAvailableCurrencies(
 				summary.available_currencies,
-				accounts,
+				wallets,
 				profileCurrency
 			);
 			const stored =
@@ -277,7 +277,7 @@
 			scope,
 			category_id: scope === 'category' || scope === 'subcategory' ? categoryId : undefined,
 			subcategory_id: scope === 'subcategory' ? subcategoryId : undefined,
-			account_id: accountId || undefined,
+			wallet_id: walletId || undefined,
 			amount: toAPIAmount(amount),
 			currency: editId ? undefined : currency,
 			alert_at_percent: Number(alertAtPercent) || 0,
@@ -398,7 +398,7 @@
 		const previewScope = scope;
 		const previewCategoryId = categoryId;
 		const previewSubcategoryId = subcategoryId;
-		const previewAccountId = accountId;
+		const previewWalletId = walletId;
 		void getBudgetSpentPreview({
 			month: previewMonth,
 			scope: previewScope,
@@ -408,8 +408,8 @@
 					: undefined,
 			subcategory_id:
 				previewScope === 'subcategory' ? previewSubcategoryId || undefined : undefined,
-			account_id: previewAccountId || undefined,
-			currency: previewAccountId ? undefined : currency
+			wallet_id: previewWalletId || undefined,
+			currency: previewWalletId ? undefined : currency
 		})
 			.then((res) => {
 				if (seq !== spentPreviewSeq) return;
@@ -439,9 +439,9 @@
 		}
 	});
 
-	function selectCatalogScope(next: CatalogScope | 'personal' | 'household') {
+	function selectCatalogScope(next: CatalogScope | 'personal' | 'family') {
 		const scope: CatalogScope =
-			next === 'personal' || next === 'household' || next === 'all' ? next : 'all';
+			next === 'personal' || next === 'family' || next === 'all' ? next : 'all';
 		catalogScope = scope;
 		writeStoredCatalogScope(scope);
 		void loadAll();
@@ -449,7 +449,7 @@
 
 	// Left / kicked from the group: tabs are hidden, so fall back to «Все».
 	$effect(() => {
-		if ($householdMeLoaded && !inHousehold($householdMe) && catalogScope !== 'all') {
+		if ($familyMeLoaded && !inFamily($familyMe) && catalogScope !== 'all') {
 			untrack(() => selectCatalogScope('all'));
 		}
 	});
@@ -542,11 +542,11 @@
 		{/if}
 		<div class="grid items-end gap-3 md:grid-cols-2">
 			<Select
-				id="budget-account-{formPrefix}"
-				label={$_('budget.field.account')}
-				bind:value={accountId}
-				options={accountOptions}
-				onchange={() => onBudgetAccountChange()}
+				id="budget-wallet-{formPrefix}"
+				label={$_('budget.field.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
+				onchange={() => onBudgetWalletChange()}
 				usePortal
 			/>
 			<div>
@@ -626,9 +626,9 @@
 							onclick={() => {
 								budgetCurrency = code;
 								writeStoredStatsCurrency(code);
-								if (accountId) {
-									const acc = accounts.find((a) => a.id === accountId);
-									if (acc?.currency && acc.currency !== code) accountId = '';
+								if (walletId) {
+									const acc = wallets.find((a) => a.id === walletId);
+									if (acc?.currency && acc.currency !== code) walletId = '';
 								}
 							}}
 						>

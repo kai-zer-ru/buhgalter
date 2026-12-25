@@ -46,7 +46,7 @@ describe('page-load', () => {
 	});
 
 	it('capturePageLoadError hides transaction page cache-miss path', () => {
-		const err = new Error('No cached data for /api/v1/transactions?page=2');
+		const err = new Error('No cached data for /api/v2/transactions?page=2');
 		err.name = 'OfflineCacheMissError';
 		expect(capturePageLoadError(err)).toBe(
 			'Сервер недоступен. Сессия сохранена — попробуйте обновить.'

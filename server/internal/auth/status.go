@@ -3,7 +3,7 @@ package auth
 import (
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 )
 
 type UserStatus string
@@ -46,10 +46,10 @@ func CanTransition(from, to UserStatus) bool {
 func RejectIfNotActive(w http.ResponseWriter, r *http.Request, status string) bool {
 	switch status {
 	case string(UserStatusPending):
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.UserPendingModeration)
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.UserPendingModeration)
 		return true
 	case string(UserStatusBanned):
-		apperror.WriteR(w, r, http.StatusForbidden, apperror.UserBanned)
+		app_error.WriteR(w, r, http.StatusForbidden, app_error.UserBanned)
 		return true
 	default:
 		return false

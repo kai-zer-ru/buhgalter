@@ -22,9 +22,9 @@ import { debugLogWarn } from '$lib/platform/debug-log';
 import { isDashboardRefPath } from '$lib/state-utils';
 
 const TX_CHANGES_CURSOR_KEY = '__internal_tx_changes_cursor__';
-const TX_LIST_PATH = '/api/v1/transactions';
-const TX_DETAIL_PREFIX = '/api/v1/transactions/';
-const DEBTOR_DETAIL_PREFIX = '/api/v1/debtors/';
+const TX_LIST_PATH = '/api/v2/transactions';
+const TX_DETAIL_PREFIX = '/api/v2/transactions/';
+const DEBTOR_DETAIL_PREFIX = '/api/v2/debtors/';
 
 type TxChangesCursor = { user_id: string; since_id: number };
 
@@ -52,16 +52,16 @@ function listPage(params: URLSearchParams): number {
 	return Number.isFinite(page) && page > 0 ? page : 1;
 }
 
-/** Incoming transfer leg is the same operation as the outgoing one, except on a single-account list. */
+/** Incoming transfer leg is the same operation as the outgoing one, except on a single-wallet list. */
 function isCollapsedTransferInLeg(tx: Transaction, params: URLSearchParams): boolean {
-	if (params.get('account_id')) return false;
+	if (params.get('wallet_id')) return false;
 	return tx.type === 'transfer' && !!tx.transfer_group_id && tx.transfer_is_out === false;
 }
 
 function transactionMatchesListQuery(tx: Transaction, params: URLSearchParams): boolean {
 	if (isHiddenCommission(tx) || isCollapsedTransferInLeg(tx, params)) return false;
-	const accountId = params.get('account_id');
-	if (accountId && tx.account_id !== accountId) return false;
+	const walletId = params.get('wallet_id');
+	if (walletId && tx.wallet_id !== walletId) return false;
 	const type = params.get('type');
 	if (type && tx.type !== type) return false;
 	const categoryId = params.get('category_id');
@@ -74,8 +74,8 @@ function transactionMatchesListQuery(tx: Transaction, params: URLSearchParams): 
 	if (to && tx.transaction_date > to) return false;
 	const search = params.get('search');
 	if (search && !(tx.description ?? '').includes(search)) return false;
-	const merchantId = params.get('merchant_id');
-	if (merchantId && tx.merchant_id !== merchantId) return false;
+	const shopId = params.get('shop_id');
+	if (shopId && tx.shop_id !== shopId) return false;
 	const tagId = params.get('tag_id');
 	if (tagId && !(tx.tags ?? []).some((tag) => tag.id === tagId)) return false;
 	return true;
@@ -147,20 +147,20 @@ function patchTransactionList(
 }
 
 function patchDashboard(change: TransactionChange): void {
-	const dash = readRefCache<Dashboard>('/api/v1/dashboard');
+	const dash = readRefCache<Dashboard>('/api/v2/dashboard');
 	if (!dash || !Array.isArray(dash.recent_transactions)) return;
 	let recent = [...dash.recent_transactions];
 	if (change.action === 'deleted') {
 		const next = recent.filter((row) => row.id !== change.entity_id);
 		if (next.length === recent.length) return;
-		publishRefCachePath('/api/v1/dashboard', { ...dash, recent_transactions: next });
+		publishRefCachePath('/api/v2/dashboard', { ...dash, recent_transactions: next });
 		return;
 	}
 	const tx = change.transaction;
 	if (!tx || isHiddenCommission(tx)) {
 		const next = recent.filter((row) => row.id !== change.entity_id);
 		if (next.length === recent.length) return;
-		publishRefCachePath('/api/v1/dashboard', { ...dash, recent_transactions: next });
+		publishRefCachePath('/api/v2/dashboard', { ...dash, recent_transactions: next });
 		return;
 	}
 	const idx = recent.findIndex((row) => row.id === tx.id);
@@ -173,7 +173,7 @@ function patchDashboard(change: TransactionChange): void {
 		if (merged.findIndex((row) => row.id === tx.id) >= cap) return;
 		recent = merged.slice(0, cap);
 	}
-	publishRefCachePath('/api/v1/dashboard', { ...dash, recent_transactions: recent });
+	publishRefCachePath('/api/v2/dashboard', { ...dash, recent_transactions: recent });
 }
 
 function patchDebtorDetail(path: string, change: TransactionChange): void {
@@ -193,8 +193,8 @@ function patchDebtorDetail(path: string, change: TransactionChange): void {
 	txs[idx] = {
 		...txs[idx],
 		id: tx.id,
-		account_id: tx.account_id,
-		account_name: tx.account_name,
+		wallet_id: tx.wallet_id,
+		wallet_name: tx.wallet_name,
 		type: tx.type,
 		kind: tx.kind,
 		amount: tx.amount,

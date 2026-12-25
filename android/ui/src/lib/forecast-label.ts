@@ -18,10 +18,10 @@ export function forecastWithLabelKey(flags: ForecastLabelFlags): string {
 	return 'dashboard.withPlans';
 }
 
-export function aggregateForecastLabelFlags(accounts: ForecastLabelFlags[]): ForecastLabelFlags {
+export function aggregateForecastLabelFlags(wallets: ForecastLabelFlags[]): ForecastLabelFlags {
 	let hasPlanned = false;
 	let hasSubs = false;
-	for (const a of accounts) {
+	for (const a of wallets) {
 		if (a.has_planned_this_month) hasPlanned = true;
 		if (a.has_subscriptions_this_month) hasSubs = true;
 		if (hasPlanned && hasSubs) break;

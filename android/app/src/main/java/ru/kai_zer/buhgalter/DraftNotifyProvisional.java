@@ -188,7 +188,7 @@ final class DraftNotifyProvisional {
         } else if (BALANCE_ONLY.matcher(combined).find() && !hasOp) {
             return false;
         } else if (!hasOp && extractAmount(combined).isEmpty()) {
-            // Bank/wallet: need op hint or at least a currency amount (merchant + sum).
+            // Bank/wallet: need op hint or at least a currency amount (shop + sum).
             return false;
         }
         return !extractAmount(combined).isEmpty();

@@ -55,7 +55,7 @@ import {
 	reportHomeListLoadFailure
 } from './home-snapshot';
 
-const shown = { total_balance: 100, accounts: [], debts_summary: { i_owe: 0 } };
+const shown = { total_balance: 100, wallets: [], debts_summary: { i_owe: 0 } };
 
 describe('home snapshot', () => {
 	beforeEach(() => {
@@ -67,13 +67,13 @@ describe('home snapshot', () => {
 		expect(hasHomeDashboardSnapshot(shown)).toBe(true);
 		expect(homeNeedsForegroundLoad(shown)).toBe(false);
 		expect(
-			homeDashboardGateMessage(new OfflineCacheMissError('/api/v1/dashboard'), shown)
+			homeDashboardGateMessage(new OfflineCacheMissError('/api/v2/dashboard'), shown)
 		).toBeNull();
 		expect(toast.fromError).not.toHaveBeenCalled();
 	});
 
 	it('treats a ref-cache dashboard as a snapshot when the screen has not rendered one yet', () => {
-		writeRefCache('/api/v1/dashboard', shown);
+		writeRefCache('/api/v2/dashboard', shown);
 		expect(hasHomeDashboardSnapshot(null)).toBe(true);
 		expect(homeNeedsForegroundLoad(null)).toBe(false);
 		expect(
@@ -84,13 +84,13 @@ describe('home snapshot', () => {
 	it('uses a foreground load and one gate, without a toast, when there is no snapshot', () => {
 		expect(hasHomeDashboardSnapshot(null)).toBe(false);
 		expect(homeNeedsForegroundLoad(null)).toBe(true);
-		const miss = new OfflineCacheMissError('/api/v1/dashboard');
+		const miss = new OfflineCacheMissError('/api/v2/dashboard');
 		expect(homeDashboardGateMessage(miss, null)).toBe(translations['common.server_unavailable']);
 		expect(toast.fromError).not.toHaveBeenCalled();
 	});
 
 	it('does not toast cache-miss or connection errors from home lists', () => {
-		reportHomeListLoadFailure(new OfflineCacheMissError('/api/v1/transactions?limit=10'));
+		reportHomeListLoadFailure(new OfflineCacheMissError('/api/v2/transactions?limit=10'));
 		reportHomeListLoadFailure(new Error('Failed to connect to /10.0.0.2:8765'));
 		expect(toast.fromError).not.toHaveBeenCalled();
 	});
@@ -103,11 +103,11 @@ describe('home snapshot', () => {
 	});
 
 	it('clears the gate from a dashboard written during suppress and during grace', async () => {
-		const duringSuppress = { total_balance: 10, accounts: [], debts_summary: { i_owe: 0 } };
+		const duringSuppress = { total_balance: 10, wallets: [], debts_summary: { i_owe: 0 } };
 		const gated = { dashBase: null, loadError: 'Сервер недоступен', loading: true };
 
 		await runWithSuppressedRefCacheNotifications(async () => {
-			writeRefCache('/api/v1/dashboard', duringSuppress);
+			writeRefCache('/api/v2/dashboard', duringSuppress);
 		});
 		const afterSuppress = applyCachedDashboardSnapshot(gated);
 		expect(afterSuppress.dashBase).toEqual(duringSuppress);
@@ -116,8 +116,8 @@ describe('home snapshot', () => {
 
 		setWarmRefCacheActive(true);
 		setWarmRefCacheActive(false);
-		const duringGrace = { total_balance: 11, accounts: [], debts_summary: { i_owe: 0 } };
-		writeRefCache('/api/v1/dashboard', duringGrace);
+		const duringGrace = { total_balance: 11, wallets: [], debts_summary: { i_owe: 0 } };
+		writeRefCache('/api/v2/dashboard', duringGrace);
 		const afterGrace = applyCachedDashboardSnapshot({
 			dashBase: afterSuppress.dashBase,
 			loadError: 'Сервер недоступен',
@@ -128,19 +128,19 @@ describe('home snapshot', () => {
 		expect(afterGrace.loading).toBe(false);
 	});
 
-	it('does not paint the unscoped dashboard onto a household tab', () => {
-		const allDash = { total_balance: 996955, accounts: [{ id: 'p' }], debts_summary: { i_owe: 1 } };
-		const houseDash = { total_balance: 0, accounts: [{ id: 'h' }], debts_summary: { i_owe: 0 } };
-		writeRefCache('/api/v1/dashboard', allDash);
-		writeRefCache('/api/v1/dashboard?scope=household', houseDash);
+	it('does not paint the unscoped dashboard onto a family tab', () => {
+		const allDash = { total_balance: 996955, wallets: [{ id: 'p' }], debts_summary: { i_owe: 1 } };
+		const houseDash = { total_balance: 0, wallets: [{ id: 'h' }], debts_summary: { i_owe: 0 } };
+		writeRefCache('/api/v2/dashboard', allDash);
+		writeRefCache('/api/v2/dashboard?scope=family', houseDash);
 
-		const shownHousehold = applyCachedDashboardSnapshot(
+		const shownFamily = applyCachedDashboardSnapshot(
 			{ dashBase: houseDash, loadError: null, loading: false },
-			'household'
+			'family'
 		);
-		expect(shownHousehold.dashBase).toEqual(houseDash);
+		expect(shownFamily.dashBase).toEqual(houseDash);
 
-		expect(hasHomeDashboardSnapshot(null, 'household')).toBe(true);
+		expect(hasHomeDashboardSnapshot(null, 'family')).toBe(true);
 		expect(hasHomeDashboardSnapshot(null, 'personal')).toBe(false);
 	});
 

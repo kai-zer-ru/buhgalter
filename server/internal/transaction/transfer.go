@@ -9,17 +9,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/categoryseed"
+	"github.com/kai-zer-ru/buhgalter/internal/category_seed"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 type TransferInput struct {
-	FromAccountID   string
-	ToAccountID     string
+	FromWalletID    string
+	ToWalletID      string
 	Amount          int64
 	ToAmount        int64 // credited amount in the target currency; 0 = not passed
 	Commission      int64
@@ -30,8 +30,8 @@ type TransferInput struct {
 
 type Transfer struct {
 	GroupID           string        `json:"group_id"`
-	FromAccountID     string        `json:"from_account_id"`
-	ToAccountID       string        `json:"to_account_id"`
+	FromWalletID      string        `json:"from_wallet_id"`
+	ToWalletID        string        `json:"to_wallet_id"`
 	Amount            int64         `json:"amount"`
 	AmountDisplay     string        `json:"amount_display"`
 	ToAmount          int64         `json:"to_amount"`
@@ -52,8 +52,8 @@ func CreateTransfer(ctx context.Context, db *sql.DB, userID string, in TransferI
 }
 
 func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID string, in TransferInput) (Transfer, error) {
-	if in.FromAccountID == in.ToAccountID {
-		return Transfer{}, ErrSameAccount
+	if in.FromWalletID == in.ToWalletID {
+		return Transfer{}, ErrSameWallet
 	}
 	if in.Amount <= 0 {
 		return Transfer{}, ErrInvalidAmount
@@ -62,16 +62,16 @@ func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 		return Transfer{}, ErrInvalidAmount
 	}
 
-	fromOwner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, in.FromAccountID)
+	fromOwner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, in.FromWalletID)
 	if errors.Is(err, scope.ErrNotFound) {
-		return Transfer{}, ErrInvalidAccount
+		return Transfer{}, ErrInvalidWallet
 	}
 	if err != nil {
 		return Transfer{}, err
 	}
-	toOwner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, in.ToAccountID)
+	toOwner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, in.ToWalletID)
 	if errors.Is(err, scope.ErrNotFound) {
-		return Transfer{}, ErrInvalidAccount
+		return Transfer{}, ErrInvalidWallet
 	}
 	if err != nil {
 		return Transfer{}, err
@@ -81,16 +81,19 @@ func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	if err != nil {
 		return Transfer{}, err
 	}
+	if err := assertDepositTransferDate(ctx, db, in.FromWalletID, in.ToWalletID, in.TransactionDate); err != nil {
+		return Transfer{}, err
+	}
 
-	catFrom, err := categoryseed.TransferCategoryID(ctx, db, fromOwner)
+	catFrom, err := category_seed.TransferCategoryID(ctx, db, fromOwner)
 	if err != nil {
 		return Transfer{}, err
 	}
-	catTo, err := categoryseed.TransferCategoryID(ctx, db, toOwner)
+	catTo, err := category_seed.TransferCategoryID(ctx, db, toOwner)
 	if err != nil {
 		return Transfer{}, err
 	}
-	commissionCatID, err := categoryseed.CommissionCategoryID(ctx, db, fromOwner)
+	commissionCatID, err := category_seed.CommissionCategoryID(ctx, db, fromOwner)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -103,7 +106,7 @@ func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	inCreated := inNow.Format(time.RFC3339Nano)
 	commissionCreated := commissionNow.Format(time.RFC3339Nano)
 	updated := outCreated
-	txDate := timeutil.FormatUTC(in.TransactionDate)
+	txDate := time_util.FormatUTC(in.TransactionDate)
 	outID := uuid.NewString()
 	inID := uuid.NewString()
 
@@ -113,23 +116,23 @@ func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := lockOwnedAccounts(ctx, tx, map[string]string{
-		in.FromAccountID: fromOwner,
-		in.ToAccountID:   toOwner,
+	if err := lockOwnedWallets(ctx, tx, map[string]string{
+		in.FromWalletID: fromOwner,
+		in.ToWalletID:   toOwner,
 	}); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, tx, ownerIDs, in.FromAccountID, true); err != nil {
+	if err := validateWalletForTransfer(ctx, tx, ownerIDs, in.FromWalletID, true); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, tx, ownerIDs, in.ToAccountID, true); err != nil {
+	if err := validateWalletForTransfer(ctx, tx, ownerIDs, in.ToWalletID, true); err != nil {
 		return Transfer{}, err
 	}
 	toAmount, err := resolveTransferToAmount(ctx, tx, ownerIDs, in)
 	if err != nil {
 		return Transfer{}, err
 	}
-	fromType, toType, err := accountTypes(ctx, tx, ownerIDs, in.FromAccountID, in.ToAccountID)
+	fromType, toType, err := walletTypes(ctx, tx, ownerIDs, in.FromWalletID, in.ToWalletID)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -138,68 +141,45 @@ func CreateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	q := queries(tx)
 	createdBy := actorID
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: outID, UserID: fromOwner, AccountID: in.FromAccountID,
+		ID: outID, UserID: fromOwner, WalletID: in.FromWalletID,
 		Type: "transfer", Kind: kind, Amount: in.Amount, Description: in.Description,
 		CategoryID: &catFrom, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: &in.ToAccountID,
+		TransferGroupID: &groupID, TransferWalletID: &in.ToWalletID,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: &createdBy, CreatedAt: outCreated, UpdatedAt: updated,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: &createdBy, CreatedAt: outCreated, UpdatedAt: updated,
 	}); err != nil {
 		return Transfer{}, fmt.Errorf("insert transfer out: %w", err)
 	}
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: inID, UserID: toOwner, AccountID: in.ToAccountID,
+		ID: inID, UserID: toOwner, WalletID: in.ToWalletID,
 		Type: "transfer", Kind: kind, Amount: toAmount, Description: in.Description,
 		CategoryID: &catTo, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: &in.FromAccountID,
+		TransferGroupID: &groupID, TransferWalletID: &in.FromWalletID,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: &createdBy, CreatedAt: inCreated, UpdatedAt: updated,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: &createdBy, CreatedAt: inCreated, UpdatedAt: updated,
 	}); err != nil {
 		return Transfer{}, fmt.Errorf("insert transfer in: %w", err)
 	}
-	if err := insertTransferCommission(ctx, q, fromOwner, &createdBy, groupID, in.FromAccountID, commissionCatID, in.Commission, commissionDesc, kind, txDate, commissionCreated, updated); err != nil {
+	if err := insertTransferCommission(ctx, q, fromOwner, &createdBy, groupID, in.FromWalletID, commissionCatID, in.Commission, commissionDesc, kind, txDate, commissionCreated, updated); err != nil {
 		return Transfer{}, err
 	}
-	if err := refreshBalancesOnTx(ctx, tx, fromOwner, in.FromAccountID); err != nil {
+	if err := refreshBalancesOnTx(ctx, tx, fromOwner, in.FromWalletID); err != nil {
 		return Transfer{}, err
 	}
-	if err := refreshBalancesOnTx(ctx, tx, toOwner, in.ToAccountID); err != nil {
+	if err := refreshBalancesOnTx(ctx, tx, toOwner, in.ToWalletID); err != nil {
 		return Transfer{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Transfer{}, err
 	}
-	notifyBalancesAfterCommit(ctx, db, fromOwner, in.TransactionDate, in.FromAccountID)
-	notifyBalancesAfterCommit(ctx, db, toOwner, in.TransactionDate, in.ToAccountID)
+	notifyBalancesAfterCommit(ctx, db, fromOwner, in.TransactionDate, in.FromWalletID)
+	notifyBalancesAfterCommit(ctx, db, toOwner, in.TransactionDate, in.ToWalletID)
 	return GetTransferOwned(ctx, db, ownerIDs, actorID, groupID)
 }
 
-// CreateTransferForAccountDelete moves the full balance when deleting cash/bank accounts.
-// The source account may be active or archived; the target must be active.
-func CreateTransferForAccountDelete(ctx context.Context, db *sql.DB, userID string, in TransferInput) (Transfer, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return Transfer{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	tr, err := CreateTransferForAccountDeleteTx(ctx, tx, userID, in)
-	if err != nil {
-		return Transfer{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Transfer{}, err
-	}
-	if err := refreshAccountBalances(ctx, db, userID, in.TransactionDate, in.FromAccountID, in.ToAccountID); err != nil {
-		return Transfer{}, err
-	}
-	return tr, nil
-}
-
-// CreateTransferForAccountDeleteTx inserts the archive/delete transfer on an existing transaction.
-// Caller commits and refreshes balances.
-func CreateTransferForAccountDeleteTx(ctx context.Context, db sqlcdb.DBTX, userID string, in TransferInput) (Transfer, error) {
-	if in.FromAccountID == in.ToAccountID {
-		return Transfer{}, ErrSameAccount
+func CreateTransferForWalletDeleteTx(ctx context.Context, db sqlcdb.DBTX, userID string, in TransferInput) (Transfer, error) {
+	if in.FromWalletID == in.ToWalletID {
+		return Transfer{}, ErrSameWallet
 	}
 	if in.Amount <= 0 {
 		return Transfer{}, ErrInvalidAmount
@@ -207,19 +187,19 @@ func CreateTransferForAccountDeleteTx(ctx context.Context, db sqlcdb.DBTX, userI
 	if in.Commission != 0 {
 		return Transfer{}, ErrInvalidAmount
 	}
-	if err := lockOwnedAccounts(ctx, db, map[string]string{
-		in.FromAccountID: userID,
-		in.ToAccountID:   userID,
+	if err := lockOwnedWallets(ctx, db, map[string]string{
+		in.FromWalletID: userID,
+		in.ToWalletID:   userID,
 	}); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, db, []string{userID}, in.FromAccountID, false); err != nil {
+	if err := validateWalletForTransfer(ctx, db, []string{userID}, in.FromWalletID, false); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, db, []string{userID}, in.ToAccountID, true); err != nil {
+	if err := validateWalletForTransfer(ctx, db, []string{userID}, in.ToWalletID, true); err != nil {
 		return Transfer{}, err
 	}
-	fromCur, toCur, err := transferCurrencies(ctx, db, []string{userID}, in.FromAccountID, in.ToAccountID)
+	fromCur, toCur, err := transferCurrencies(ctx, db, []string{userID}, in.FromWalletID, in.ToWalletID)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -233,15 +213,15 @@ func CreateTransferForAccountDeleteTx(ctx context.Context, db sqlcdb.DBTX, userI
 		return Transfer{}, err
 	}
 
-	catID, err := categoryseed.TransferCategoryID(ctx, db, userID)
+	catID, err := category_seed.TransferCategoryID(ctx, db, userID)
 	if err != nil {
 		return Transfer{}, err
 	}
-	commissionCatID, err := categoryseed.CommissionCategoryID(ctx, db, userID)
+	commissionCatID, err := category_seed.CommissionCategoryID(ctx, db, userID)
 	if err != nil {
 		return Transfer{}, err
 	}
-	fromType, toType, err := accountTypes(ctx, db, []string{userID}, in.FromAccountID, in.ToAccountID)
+	fromType, toType, err := walletTypes(ctx, db, []string{userID}, in.FromWalletID, in.ToWalletID)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -255,45 +235,41 @@ func CreateTransferForAccountDeleteTx(ctx context.Context, db sqlcdb.DBTX, userI
 	inCreated := inNow.Format(time.RFC3339Nano)
 	commissionCreated := commissionNow.Format(time.RFC3339Nano)
 	updated := outCreated
-	txDate := timeutil.FormatUTC(in.TransactionDate)
+	txDate := time_util.FormatUTC(in.TransactionDate)
 	outID := uuid.NewString()
 	inID := uuid.NewString()
 
 	q := queries(db)
 	createdBy := userID
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: outID, UserID: userID, AccountID: in.FromAccountID,
+		ID: outID, UserID: userID, WalletID: in.FromWalletID,
 		Type: "transfer", Kind: kind, Amount: in.Amount, Description: in.Description,
 		CategoryID: &catID, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: &in.ToAccountID,
+		TransferGroupID: &groupID, TransferWalletID: &in.ToWalletID,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: &createdBy, CreatedAt: outCreated, UpdatedAt: updated,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: &createdBy, CreatedAt: outCreated, UpdatedAt: updated,
 	}); err != nil {
 		return Transfer{}, fmt.Errorf("insert transfer out: %w", err)
 	}
 	if err := q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: inID, UserID: userID, AccountID: in.ToAccountID,
+		ID: inID, UserID: userID, WalletID: in.ToWalletID,
 		Type: "transfer", Kind: kind, Amount: toAmount, Description: in.Description,
 		CategoryID: &catID, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: &in.FromAccountID,
+		TransferGroupID: &groupID, TransferWalletID: &in.FromWalletID,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: &createdBy, CreatedAt: inCreated, UpdatedAt: updated,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: &createdBy, CreatedAt: inCreated, UpdatedAt: updated,
 	}); err != nil {
 		return Transfer{}, fmt.Errorf("insert transfer in: %w", err)
 	}
-	if err := insertTransferCommission(ctx, q, userID, &createdBy, groupID, in.FromAccountID, commissionCatID, 0, commissionDesc, kind, txDate, commissionCreated, updated); err != nil {
+	if err := insertTransferCommission(ctx, q, userID, &createdBy, groupID, in.FromWalletID, commissionCatID, 0, commissionDesc, kind, txDate, commissionCreated, updated); err != nil {
 		return Transfer{}, err
 	}
 	return Transfer{GroupID: groupID}, nil
 }
 
-func UpdateTransfer(ctx context.Context, db *sql.DB, userID, groupID string, in TransferInput) (Transfer, error) {
-	return UpdateTransferOwned(ctx, db, []string{userID}, userID, groupID, in)
-}
-
 func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID, groupID string, in TransferInput) (Transfer, error) {
-	if in.FromAccountID == in.ToAccountID {
-		return Transfer{}, ErrSameAccount
+	if in.FromWalletID == in.ToWalletID {
+		return Transfer{}, ErrSameWallet
 	}
 	if in.Amount <= 0 {
 		return Transfer{}, ErrInvalidAmount
@@ -309,8 +285,8 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	if !transferGroupVisible(all, ownerIDs) {
 		return Transfer{}, ErrTransferNotFound
 	}
-	accIDs := transferGroupAccountIDs(all, in.FromAccountID, in.ToAccountID)
-	if err := requireVisibleAccounts(ctx, db, ownerIDs, accIDs...); err != nil {
+	accIDs := transferGroupWalletIDs(all, in.FromWalletID, in.ToWalletID)
+	if err := requireVisibleWallets(ctx, db, ownerIDs, accIDs...); err != nil {
 		return Transfer{}, err
 	}
 	legOwners := transferGroupOwners(all)
@@ -320,14 +296,14 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	if err != nil {
 		return Transfer{}, err
 	}
-	fromOwner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, in.FromAccountID)
+	fromOwner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, in.FromWalletID)
 	if errors.Is(err, scope.ErrNotFound) {
-		return Transfer{}, ErrInvalidAccount
+		return Transfer{}, ErrInvalidWallet
 	}
 	if err != nil {
 		return Transfer{}, err
 	}
-	commissionCatID, err := categoryseed.CommissionCategoryID(ctx, db, fromOwner)
+	commissionCatID, err := category_seed.CommissionCategoryID(ctx, db, fromOwner)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -341,20 +317,20 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	if err != nil {
 		return Transfer{}, err
 	}
-	toOwner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, in.ToAccountID)
+	toOwner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, in.ToWalletID)
 	if errors.Is(err, scope.ErrNotFound) {
-		return Transfer{}, ErrInvalidAccount
+		return Transfer{}, ErrInvalidWallet
 	}
 	if err != nil {
 		return Transfer{}, err
 	}
-	lockOwners := map[string]string{in.FromAccountID: fromOwner, in.ToAccountID: toOwner}
+	lockOwners := map[string]string{in.FromWalletID: fromOwner, in.ToWalletID: toOwner}
 	for _, row := range all {
-		lockOwners[row.AccountID] = row.UserID
+		lockOwners[row.WalletID] = row.UserID
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(in.TransactionDate)
+	txDate := time_util.FormatUTC(in.TransactionDate)
 
 	dbTx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -362,13 +338,13 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	if err := lockOwnedAccounts(ctx, dbTx, lockOwners); err != nil {
+	if err := lockOwnedWallets(ctx, dbTx, lockOwners); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, dbTx, ownerIDs, in.FromAccountID, true); err != nil {
+	if err := validateWalletForTransfer(ctx, dbTx, ownerIDs, in.FromWalletID, true); err != nil {
 		return Transfer{}, err
 	}
-	if err := validateAccountForTransfer(ctx, dbTx, ownerIDs, in.ToAccountID, true); err != nil {
+	if err := validateWalletForTransfer(ctx, dbTx, ownerIDs, in.ToWalletID, true); err != nil {
 		return Transfer{}, err
 	}
 	toAmount, err := resolveTransferToAmount(ctx, dbTx, ownerIDs, in)
@@ -380,28 +356,28 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	outCreated := time.Now().UTC().Format(time.RFC3339Nano)
 	inCreated := time.Now().UTC().Add(time.Millisecond).Format(time.RFC3339Nano)
 	for i, leg := range transferLegs {
-		var accountID string
-		var transferAccountID string
+		var walletID string
+		var transferWalletID string
 		var legCreated string
 		legAmount := in.Amount
 		if i == 0 {
-			accountID = in.FromAccountID
-			transferAccountID = in.ToAccountID
+			walletID = in.FromWalletID
+			transferWalletID = in.ToWalletID
 			legCreated = outCreated
 		} else {
-			accountID = in.ToAccountID
-			transferAccountID = in.FromAccountID
+			walletID = in.ToWalletID
+			transferWalletID = in.FromWalletID
 			legCreated = inCreated
 			legAmount = toAmount
 		}
 		if err := q.UpdateTransferLeg(ctx, sqlcdb.UpdateTransferLegParams{
-			AccountID: accountID, Amount: legAmount, Description: in.Description,
+			WalletID: walletID, Amount: legAmount, Description: in.Description,
 			TransactionDate: txDate, Kind: kind, UpdatedAt: now,
 			ID: leg.ID, UserID: leg.UserID,
 		}); err != nil {
 			return Transfer{}, err
 		}
-		if err := updateTransferAccountID(ctx, q, leg.ID, leg.UserID, transferAccountID, now); err != nil {
+		if err := updateTransferWalletID(ctx, q, leg.ID, leg.UserID, transferWalletID, now); err != nil {
 			return Transfer{}, err
 		}
 		if err := updateTransferCreatedAt(ctx, q, leg.ID, leg.UserID, legCreated); err != nil {
@@ -409,33 +385,29 @@ func UpdateTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 		}
 	}
 	commissionCreated := time.Now().UTC().Add(2 * time.Millisecond).Format(time.RFC3339Nano)
-	fromType, toType, err := accountTypes(ctx, db, ownerIDs, in.FromAccountID, in.ToAccountID)
+	fromType, toType, err := walletTypes(ctx, db, ownerIDs, in.FromWalletID, in.ToWalletID)
 	if err != nil {
 		return Transfer{}, err
 	}
 	commissionDesc := transferCommissionDescription(fromType, toType)
-	if err := syncTransferCommission(ctx, q, fromOwner, groupID, in.FromAccountID, commissionCatID, in.Commission, commissionDesc, kind, txDate, now, commissionCreated, commissionLeg); err != nil {
+	if err := syncTransferCommission(ctx, q, fromOwner, groupID, in.FromWalletID, commissionCatID, in.Commission, commissionDesc, kind, txDate, now, commissionCreated, commissionLeg); err != nil {
 		return Transfer{}, err
 	}
-	accountIDs := uniqueAccountIDs(accIDs...)
-	if err := refreshTransferBalances(ctx, dbTx, ownerIDs, accountIDs...); err != nil {
+	walletIDs := uniqueWalletIDs(accIDs...)
+	if err := refreshTransferBalances(ctx, dbTx, ownerIDs, walletIDs...); err != nil {
 		return Transfer{}, err
 	}
 	if err := dbTx.Commit(); err != nil {
 		return Transfer{}, err
 	}
-	for _, accID := range accountIDs {
-		owner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, accID)
+	for _, accID := range walletIDs {
+		owner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, accID)
 		if err != nil {
 			continue
 		}
 		notifyBalancesAfterCommit(ctx, db, owner, in.TransactionDate, accID)
 	}
 	return GetTransferOwned(ctx, db, ownerIDs, actorID, groupID)
-}
-
-func DeleteTransfer(ctx context.Context, db *sql.DB, userID, groupID string) error {
-	return DeleteTransferOwned(ctx, db, []string{userID}, userID, groupID)
 }
 
 func DeleteTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID, groupID string) error {
@@ -448,8 +420,8 @@ func DeleteTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	if !transferGroupVisible(all, ownerIDs) {
 		return ErrTransferNotFound
 	}
-	accIDs := transferGroupAccountIDs(all)
-	if err := requireVisibleAccounts(ctx, db, ownerIDs, accIDs...); err != nil {
+	accIDs := transferGroupWalletIDs(all)
+	if err := requireVisibleWallets(ctx, db, ownerIDs, accIDs...); err != nil {
 		return err
 	}
 	legOwners := transferGroupOwners(all)
@@ -465,7 +437,7 @@ func DeleteTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 	var asOf time.Time
 	for i, row := range rows {
 		if i == 0 {
-			asOf, _ = timeutil.ParseUTC(row.TransactionDate)
+			asOf, _ = time_util.ParseUTC(row.TransactionDate)
 		}
 	}
 	q := queries(db)
@@ -478,11 +450,7 @@ func DeleteTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, act
 			return ErrTransferNotFound
 		}
 	}
-	return refreshTransferAccountBalances(ctx, db, ownerIDs, asOf, accIDs...)
-}
-
-func GetTransfer(ctx context.Context, db *sql.DB, userID, groupID string) (Transfer, error) {
-	return GetTransferOwned(ctx, db, []string{userID}, userID, groupID)
+	return refreshTransferWalletBalances(ctx, db, ownerIDs, asOf, accIDs...)
 }
 
 func GetTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID, groupID string) (Transfer, error) {
@@ -497,7 +465,7 @@ func GetTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorI
 		return Transfer{}, ErrTransferNotFound
 	}
 
-	commissionCatID, err := categoryseed.CommissionCategoryID(ctx, db, rows[0].UserID)
+	commissionCatID, err := category_seed.CommissionCategoryID(ctx, db, rows[0].UserID)
 	if err != nil {
 		return Transfer{}, err
 	}
@@ -514,9 +482,9 @@ func GetTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorI
 		decorateVisible(ctx, db, actorID, ownerIDs, &leg)
 		legs = append(legs, leg)
 		if i == 0 {
-			fromID = row.AccountID
-			if row.TransferAccountID != nil {
-				toID = *row.TransferAccountID
+			fromID = row.WalletID
+			if row.TransferWalletID != nil {
+				toID = *row.TransferWalletID
 			}
 		}
 	}
@@ -535,8 +503,8 @@ func GetTransferOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorI
 	}
 	return Transfer{
 		GroupID:           groupID,
-		FromAccountID:     fromID,
-		ToAccountID:       toID,
+		FromWalletID:      fromID,
+		ToWalletID:        toID,
 		Amount:            first.Amount,
 		AmountDisplay:     money.FormatRubles(first.Amount),
 		ToAmount:          toAmount,
@@ -558,7 +526,7 @@ func insertTransferCommission(
 	q *sqlcdb.Queries,
 	userID string,
 	createdBy *string,
-	groupID, fromAccountID, commissionCatID string,
+	groupID, fromWalletID, commissionCatID string,
 	commission int64,
 	description *string,
 	kind, txDate, createdAt, updatedAt string,
@@ -568,19 +536,19 @@ func insertTransferCommission(
 	}
 	id := uuid.NewString()
 	return q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: id, UserID: userID, AccountID: fromAccountID,
+		ID: id, UserID: userID, WalletID: fromWalletID,
 		Type: "expense", Kind: kind, Amount: commission, Description: description,
 		CategoryID: &commissionCatID, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: nil,
+		TransferGroupID: &groupID, TransferWalletID: nil,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: createdBy, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: createdBy, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	})
 }
 
 func syncTransferCommission(
 	ctx context.Context,
 	q *sqlcdb.Queries,
-	userID, groupID, fromAccountID, commissionCatID string,
+	userID, groupID, fromWalletID, commissionCatID string,
 	commission int64,
 	description *string,
 	kind, txDate, updatedAt, createdAt string,
@@ -601,19 +569,19 @@ func syncTransferCommission(
 	}
 	if existing != nil {
 		return q.UpdateTransaction(ctx, sqlcdb.UpdateTransactionParams{
-			AccountID: fromAccountID, Type: "expense", Kind: kind, Amount: commission, Description: description,
+			WalletID: fromWalletID, Type: "expense", Kind: kind, Amount: commission, Description: description,
 			CategoryID: &commissionCatID, SubcategoryID: nil, StoreID: nil, TransactionDate: txDate, UpdatedAt: updatedAt,
 			ID: existing.ID, UserID: userID,
 		})
 	}
 	createdBy := userID
 	return q.InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID: uuid.NewString(), UserID: userID, AccountID: fromAccountID,
+		ID: uuid.NewString(), UserID: userID, WalletID: fromWalletID,
 		Type: "expense", Kind: kind, Amount: commission, Description: description,
 		CategoryID: &commissionCatID, SubcategoryID: nil,
-		TransferGroupID: &groupID, TransferAccountID: nil,
+		TransferGroupID: &groupID, TransferWalletID: nil,
 		StoreID: nil, ReceiptImportID: nil, ReceiptItemIndex: nil,
-		TransactionDate: txDate, AffectsBalance: 1, CreatedByUserID: &createdBy, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		TransactionDate: txDate, AffectsBalance: true, CreatedByUserID: &createdBy, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	})
 }
 
@@ -646,12 +614,12 @@ func updateTransferCreatedAt(ctx context.Context, q *sqlcdb.Queries, id, userID,
 	})
 }
 
-func updateTransferAccountID(ctx context.Context, q *sqlcdb.Queries, id, userID, transferAccountID, updatedAt string) error {
-	return q.UpdateTransferAccountID(ctx, sqlcdb.UpdateTransferAccountIDParams{
-		TransferAccountID: &transferAccountID,
-		UpdatedAt:         updatedAt,
-		ID:                id,
-		UserID:            userID,
+func updateTransferWalletID(ctx context.Context, q *sqlcdb.Queries, id, userID, transferWalletID, updatedAt string) error {
+	return q.UpdateTransferWalletID(ctx, sqlcdb.UpdateTransferWalletIDParams{
+		TransferWalletID: &transferWalletID,
+		UpdatedAt:        updatedAt,
+		ID:               id,
+		UserID:           userID,
 	})
 }
 
@@ -662,17 +630,17 @@ func transferCreatedAt(in TransferInput) time.Time {
 	return time.Now().UTC()
 }
 
-func accountTypes(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, fromID, toID string) (string, string, error) {
-	fromRow, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: fromID, OwnerIds: ownerIDs})
+func walletTypes(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, fromID, toID string) (string, string, error) {
+	fromRow, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: fromID, OwnerIds: ownerIDs})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrInvalidAccount
+		return "", "", ErrInvalidWallet
 	}
 	if err != nil {
 		return "", "", err
 	}
-	toRow, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: toID, OwnerIds: ownerIDs})
+	toRow, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: toID, OwnerIds: ownerIDs})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrInvalidAccount
+		return "", "", ErrInvalidWallet
 	}
 	if err != nil {
 		return "", "", err
@@ -681,24 +649,23 @@ func accountTypes(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, fromID
 }
 
 func legCurrency(row sqlcdb.ListTransactionsByTransferGroupRow) string {
-	if row.AccountCurrency != nil {
-		return *row.AccountCurrency
+	if row.WalletCurrency != nil {
+		return *row.WalletCurrency
 	}
 	return ""
 }
 
-// transferCurrencies returns the currencies of the source and target accounts.
 func transferCurrencies(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, fromID, toID string) (string, string, error) {
-	fromRow, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: fromID, OwnerIds: ownerIDs})
+	fromRow, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: fromID, OwnerIds: ownerIDs})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrInvalidAccount
+		return "", "", ErrInvalidWallet
 	}
 	if err != nil {
 		return "", "", err
 	}
-	toRow, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: toID, OwnerIds: ownerIDs})
+	toRow, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: toID, OwnerIds: ownerIDs})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrInvalidAccount
+		return "", "", ErrInvalidWallet
 	}
 	if err != nil {
 		return "", "", err
@@ -706,17 +673,15 @@ func transferCurrencies(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, 
 	return fromRow.Currency, toRow.Currency, nil
 }
 
-// resolveTransferToAmount applies the currency rule: same currency credits amount
-// (to_amount absent or equal), different currencies require an explicit to_amount.
 func resolveTransferToAmount(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, in TransferInput) (int64, error) {
-	fromCur, toCur, err := transferCurrencies(ctx, db, ownerIDs, in.FromAccountID, in.ToAccountID)
+	fromCur, toCur, err := transferCurrencies(ctx, db, ownerIDs, in.FromWalletID, in.ToWalletID)
 	if err != nil {
 		return 0, err
 	}
-	return transferToAmount(fromCur, toCur, in.Amount, in.ToAmount)
+	return TransferToAmount(fromCur, toCur, in.Amount, in.ToAmount)
 }
 
-func transferToAmount(fromCur, toCur string, amount, toAmount int64) (int64, error) {
+func TransferToAmount(fromCur, toCur string, amount, toAmount int64) (int64, error) {
 	if fromCur == toCur {
 		if toAmount != 0 && toAmount != amount {
 			return 0, ErrTransferToAmountMismatch
@@ -741,7 +706,7 @@ func transferCommissionDescription(fromType, toType string) *string {
 	return nil
 }
 
-func lockOwnedAccounts(ctx context.Context, db sqlcdb.DBTX, owners map[string]string) error {
+func lockOwnedWallets(ctx context.Context, db sqlcdb.DBTX, owners map[string]string) error {
 	ids := make([]string, 0, len(owners))
 	for id := range owners {
 		ids = append(ids, id)
@@ -749,9 +714,9 @@ func lockOwnedAccounts(ctx context.Context, db sqlcdb.DBTX, owners map[string]st
 	sort.Strings(ids)
 	for _, id := range ids {
 		owner := owners[id]
-		if err := account.LockRow(ctx, db, owner, id); err != nil {
-			if errors.Is(err, account.ErrNotFound) {
-				return ErrInvalidAccount
+		if err := wallet.LockRow(ctx, db, owner, id); err != nil {
+			if errors.Is(err, wallet.ErrNotFound) {
+				return ErrInvalidWallet
 			}
 			return err
 		}
@@ -772,12 +737,12 @@ func transferGroupVisible(rows []sqlcdb.ListTransferGroupRowsRow, ownerIDs []str
 	return false
 }
 
-func transferGroupAccountIDs(rows []sqlcdb.ListTransferGroupRowsRow, extra ...string) []string {
+func transferGroupWalletIDs(rows []sqlcdb.ListTransferGroupRowsRow, extra ...string) []string {
 	ids := extra
 	for _, row := range rows {
-		ids = append(ids, row.AccountID)
+		ids = append(ids, row.WalletID)
 	}
-	return uniqueAccountIDs(ids...)
+	return uniqueWalletIDs(ids...)
 }
 
 func transferGroupOwners(rows []sqlcdb.ListTransferGroupRowsRow) []string {
@@ -785,12 +750,12 @@ func transferGroupOwners(rows []sqlcdb.ListTransferGroupRowsRow) []string {
 	for _, row := range rows {
 		ids = append(ids, row.UserID)
 	}
-	return uniqueAccountIDs(ids...)
+	return uniqueWalletIDs(ids...)
 }
 
-func refreshTransferBalances(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, accountIDs ...string) error {
-	for _, id := range uniqueAccountIDs(accountIDs...) {
-		owner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, id)
+func refreshTransferBalances(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, walletIDs ...string) error {
+	for _, id := range uniqueWalletIDs(walletIDs...) {
+		owner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, id)
 		if err != nil {
 			return err
 		}
@@ -801,13 +766,13 @@ func refreshTransferBalances(ctx context.Context, db sqlcdb.DBTX, ownerIDs []str
 	return nil
 }
 
-func refreshTransferAccountBalances(ctx context.Context, db *sql.DB, ownerIDs []string, asOf time.Time, accountIDs ...string) error {
-	for _, id := range uniqueAccountIDs(accountIDs...) {
-		owner, err := scope.PrincipalForAccount(ctx, db, ownerIDs, id)
+func refreshTransferWalletBalances(ctx context.Context, db *sql.DB, ownerIDs []string, asOf time.Time, walletIDs ...string) error {
+	for _, id := range uniqueWalletIDs(walletIDs...) {
+		owner, err := scope.PrincipalForWallet(ctx, db, ownerIDs, id)
 		if err != nil {
 			return err
 		}
-		if err := refreshAccountBalances(ctx, db, owner, asOf, id); err != nil {
+		if err := refreshWalletBalances(ctx, db, owner, asOf, id); err != nil {
 			return err
 		}
 	}

@@ -4,10 +4,10 @@
 	import {
 		ApiError,
 		createCredit,
-		listAccounts,
+		listWallets,
 		listBanks,
 		previewCreditSchedule,
-		type Account,
+		type Wallet,
 		type Bank
 	} from '$lib/api/client';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
@@ -18,8 +18,8 @@
 	import ModalShell from '$lib/components/ModalShell.svelte';
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
 	import TransactionPagination from '$lib/components/TransactionPagination.svelte';
-	import { defaultAccountId } from '$lib/accounts';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { defaultWalletId } from '$lib/wallets';
+	import { walletSelectOptions, bankSelectOptions } from '$lib/select-options';
 	import { toast } from '$lib/toast';
 	import {
 		fromDatetimeLocalValue,
@@ -54,7 +54,7 @@
 	let propertyPrice = $state('');
 	let downPayment = $state('');
 	let downPaymentAffectsBalance = $state(false);
-	let downPaymentAccountId = $state('');
+	let downPaymentWalletId = $state('');
 	let issueDateLocal = $state('');
 	let termMonths = $state('12');
 	let interestRate = $state('12');
@@ -67,12 +67,12 @@
 	let firstPaymentToday = $state(false);
 
 	const supportsFirstPaymentToday = $derived(productType !== 'mortgage');
-	let debitAccountId = $state('');
+	let debitWalletId = $state('');
 	let createTransactions = $state(true);
 	let retroactive = $state(false);
 	let retroactiveDebitCount = $state(0);
 	let principalAffectsBalance = $state(false);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let banks = $state<Bank[]>([]);
 	let bankId = $state('');
 	let debitTimeLocal = $state('');
@@ -117,10 +117,10 @@
 		}
 	});
 	const termCount = $derived(Math.max(1, Number(termMonths) || 1));
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const bankOptions = $derived([
 		{ value: '', label: $_('credits.field.bankNotSelected') },
-		...banks.map((bank) => ({ value: bank.id, label: bank.name }))
+		...bankSelectOptions(banks)
 	]);
 	const intervalOptions = $derived.by(() => {
 		void $locale;
@@ -229,7 +229,7 @@
 		retroactive = false;
 		retroactiveDebitCount = 0;
 		principalAffectsBalance = false;
-		downPaymentAccountId = '';
+		downPaymentWalletId = '';
 		bankId = '';
 		debitTimeLocal = '';
 		banks = [];
@@ -263,7 +263,7 @@
 		formWasOpen = true;
 		resetForm();
 		createTransactions = true;
-		void loadAccounts();
+		void loadWallets();
 		void loadBanks();
 		issueDateLocal = todayDateLocal(tz);
 	});
@@ -326,13 +326,13 @@
 		return () => clearTimeout(timer);
 	});
 
-	async function loadAccounts() {
+	async function loadWallets() {
 		try {
-			accounts = (await listAccounts()).filter((a) => a.status === 'active');
-			debitAccountId = defaultAccountId(accounts, debitAccountId);
-			downPaymentAccountId = defaultAccountId(accounts, downPaymentAccountId || debitAccountId);
+			wallets = (await listWallets()).filter((a) => a.status === 'active');
+			debitWalletId = defaultWalletId(wallets, debitWalletId);
+			downPaymentWalletId = defaultWalletId(wallets, downPaymentWalletId || debitWalletId);
 		} catch {
-			accounts = [];
+			wallets = [];
 		}
 	}
 
@@ -498,14 +498,14 @@
 
 	$effect(() => {
 		if (!downPaymentAffectsBalance) return;
-		if (!downPaymentAccountId) {
-			downPaymentAccountId = debitAccountId;
+		if (!downPaymentWalletId) {
+			downPaymentWalletId = debitWalletId;
 		}
 	});
 
 	async function submit() {
-		if (!debitAccountId) {
-			toast.error($_('credits.error.noAccount'));
+		if (!debitWalletId) {
+			toast.error($_('credits.error.noWallet'));
 			return;
 		}
 		if (!effectivePrincipal.trim()) {
@@ -529,9 +529,9 @@
 				down_payment: productType === 'mortgage' ? toAPIAmount(downPayment || '0') : null,
 				down_payment_affects_balance:
 					productType === 'mortgage' ? downPaymentAffectsBalance : false,
-				down_payment_account_id:
+				down_payment_wallet_id:
 					productType === 'mortgage' && downPaymentAffectsBalance
-						? downPaymentAccountId || debitAccountId
+						? downPaymentWalletId || debitWalletId
 						: null,
 				issue_date: fromDatetimeLocalValue(issueDateLocal, tz),
 				term_months: Number(termMonths),
@@ -539,7 +539,7 @@
 				payment_interval: interval,
 				paid_amount: '0',
 				monthly_payment: !isManualInterval && paymentOverride ? toAPIAmount(paymentOverride) : null,
-				debit_account_id: debitAccountId,
+				debit_wallet_id: debitWalletId,
 				debit_time_local: showDebitTimeField
 					? debitTimeLocal.trim() || defaultAutoDebitTimeLocal
 					: null,
@@ -674,9 +674,9 @@
 				{#if downPaymentAffectsBalance}
 					<div class="mt-2">
 						<Select
-							label={$_('credits.field.downPaymentAccount')}
-							bind:value={downPaymentAccountId}
-							options={accountOptions}
+							label={$_('credits.field.downPaymentWallet')}
+							bind:value={downPaymentWalletId}
+							options={walletOptions}
 							usePortal
 						/>
 					</div>
@@ -950,9 +950,9 @@
 
 		<div class="grid gap-4 sm:grid-cols-2">
 			<Select
-				label={$_('credits.field.debitAccount')}
-				bind:value={debitAccountId}
-				options={accountOptions}
+				label={$_('credits.field.debitWallet')}
+				bind:value={debitWalletId}
+				options={walletOptions}
 				usePortal
 			/>
 			<Select

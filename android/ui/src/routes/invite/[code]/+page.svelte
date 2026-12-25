@@ -5,6 +5,6 @@
 
 	onMount(() => {
 		const code = $page.params.code ?? '';
-		void gotoReplace(`/settings/household/accept?code=${encodeURIComponent(code)}`);
+		void gotoReplace(`/settings/family/accept?code=${encodeURIComponent(code)}`);
 	});
 </script>

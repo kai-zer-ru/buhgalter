@@ -33,7 +33,7 @@ export default defineConfig({
 	],
 	webServer: {
 		command: `BUHGALTER_ADDR=:${port} bash ../scripts/e2e-server.sh`,
-		url: `${baseURL}/api/v1/health`,
+		url: `${baseURL}/api/v2/health`,
 		reuseExistingServer: false,
 		timeout: 120_000,
 		cwd: import.meta.dirname

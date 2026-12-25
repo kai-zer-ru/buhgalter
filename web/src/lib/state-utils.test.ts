@@ -26,12 +26,12 @@ describe('assignIfChanged', () => {
 	it('treats dashboard display-only diffs as unchanged', () => {
 		const prev = {
 			total_balance: 100,
-			accounts: [{ id: 'a1', balance: 100, balance_display: '100,00 ₽' }],
+			wallets: [{ id: 'a1', balance: 100, balance_display: '100,00 ₽' }],
 			debts_summary: { i_owe: 0 }
 		};
 		const next = {
 			total_balance: 100,
-			accounts: [{ id: 'a1', balance: 100, balance_display: '100.00 RUB' }],
+			wallets: [{ id: 'a1', balance: 100, balance_display: '100.00 RUB' }],
 			debts_summary: { i_owe: 0 }
 		};
 		expect(assignIfChanged(prev, next)).toBe(prev);

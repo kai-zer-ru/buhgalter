@@ -1,19 +1,18 @@
 package budget
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/audit"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 	"github.com/kai-zer-ru/buhgalter/internal/scope"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 type Handler struct {
@@ -27,7 +26,7 @@ type upsertRequest struct {
 	CategoryID     *string `json:"category_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Amount         string  `json:"amount"`
-	AccountID      *string `json:"account_id"`
+	WalletID       *string `json:"wallet_id"`
 	AlertAtPercent *int64  `json:"alert_at_percent"`
 	IsActive       *bool   `json:"is_active"`
 	CopyForward    *bool   `json:"copy_forward"`
@@ -35,9 +34,8 @@ type upsertRequest struct {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	month := r.URL.Query().Get("month")
@@ -45,13 +43,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+	app_error.WriteJSON(w, http.StatusOK, items)
 }
 
 func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	month := r.URL.Query().Get("month")
@@ -59,16 +56,16 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	available, err := account.ActiveCurrenciesOwned(r.Context(), h.Store.DB(), info.User.ID, info.Scope.OwnerIDs())
+	available, err := wallet.ActiveCurrenciesOwned(r.Context(), h.Store.DB(), info.User.ID, info.Scope.OwnerIDs())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	result.AvailableCurrencies = available
 	if raw := strings.TrimSpace(r.URL.Query().Get("currency")); raw != "" {
 		code, err := money.ParseQueryCurrency(raw, "")
 		if err != nil {
-			apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY")
+			app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY")
 			return
 		}
 		filtered := make([]SummaryItem, 0, len(result.Items))
@@ -79,13 +76,12 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 		}
 		result.Items = filtered
 	}
-	writeJSON(w, http.StatusOK, result)
+	app_error.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) SpentPreview(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	q := r.URL.Query()
@@ -94,13 +90,13 @@ func (h *Handler) SpentPreview(w http.ResponseWriter, r *http.Request) {
 		Scope:         q.Get("scope"),
 		CategoryID:    optionalQuery(q.Get("category_id")),
 		SubcategoryID: optionalQuery(q.Get("subcategory_id")),
-		AccountID:     optionalQuery(q.Get("account_id")),
+		WalletID:      optionalQuery(q.Get("wallet_id")),
 		Currency:      q.Get("currency"),
 	})
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	app_error.WriteJSON(w, http.StatusOK, result)
 }
 
 func optionalQuery(v string) *string {
@@ -112,19 +108,17 @@ func optionalQuery(v string) *string {
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	var req upsertRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	in, err := parseInput(req)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	month, err := resolveMonth(r.Context(), h.Store.DB(), info.User.ID, r.URL.Query().Get("month"))
@@ -134,14 +128,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Month = month
 	ownerID := info.User.ID
-	if in.AccountID != nil && strings.TrimSpace(*in.AccountID) != "" {
-		oid, err := scope.PrincipalForAccount(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), strings.TrimSpace(*in.AccountID))
+	if in.WalletID != nil && strings.TrimSpace(*in.WalletID) != "" {
+		oid, err := scope.PrincipalForWallet(r.Context(), h.Store.DB(), info.Scope.OwnerIDs(), strings.TrimSpace(*in.WalletID))
 		if err != nil {
 			if errors.Is(err, scope.ErrNotFound) {
-				writeBudgetError(w, r, ErrInvalidAccount)
+				writeBudgetError(w, r, ErrInvalidWallet)
 				return
 			}
-			apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+			app_error.WriteInternal(w, r, err)
 			return
 		}
 		ownerID = oid
@@ -150,25 +144,23 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("budget.create", info.User.ID, info.User.Login, clientIP(r), map[string]any{"id": item.ID})
-	writeJSON(w, http.StatusCreated, item)
+	_ = h.Audit.Log("budget.create", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"id": item.ID})
+	app_error.WriteJSON(w, http.StatusCreated, item)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var req upsertRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 	in, err := parseInput(req)
 	if err != nil {
-		apperror.WriteDetail(w, r, http.StatusBadRequest, apperror.ValidationError, apperror.ValidationError, err.Error())
+		app_error.WriteDetail(w, r, http.StatusBadRequest, app_error.ValidationError, app_error.ValidationError, err.Error())
 		return
 	}
 	month := r.URL.Query().Get("month")
@@ -180,14 +172,13 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("budget.update", info.User.ID, info.User.Login, clientIP(r), map[string]any{"id": item.ID})
-	writeJSON(w, http.StatusOK, item)
+	_ = h.Audit.Log("budget.update", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"id": item.ID})
+	app_error.WriteJSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -198,14 +189,13 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := Delete(r.Context(), h.Store.DB(), existing.OwnerUserID, id); writeBudgetError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("budget.delete", info.User.ID, info.User.Login, clientIP(r), map[string]any{"id": id})
+	_ = h.Audit.Log("budget.delete", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"id": id})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) CopyNext(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -217,14 +207,13 @@ func (h *Handler) CopyNext(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("budget.copy_next", info.User.ID, info.User.Login, clientIP(r), map[string]any{"id": item.ID, "from": id})
-	writeJSON(w, http.StatusCreated, item)
+	_ = h.Audit.Log("budget.copy_next", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"id": item.ID, "from": id})
+	app_error.WriteJSON(w, http.StatusCreated, item)
 }
 
 func (h *Handler) CopyFromPrevious(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	month := r.URL.Query().Get("month")
@@ -232,8 +221,8 @@ func (h *Handler) CopyFromPrevious(w http.ResponseWriter, r *http.Request) {
 	if writeBudgetError(w, r, err) {
 		return
 	}
-	_ = h.Audit.Log("budget.copy_from_previous", info.User.ID, info.User.Login, clientIP(r), map[string]any{"month": month, "count": len(items)})
-	writeJSON(w, http.StatusCreated, map[string]any{"items": items})
+	_ = h.Audit.Log("budget.copy_from_previous", info.User.ID, info.User.Login, auth.ClientIP(r), map[string]any{"month": month, "count": len(items)})
+	app_error.WriteJSON(w, http.StatusCreated, map[string]any{"items": items})
 }
 
 func parseInput(req upsertRequest) (Input, error) {
@@ -264,7 +253,7 @@ func parseInput(req upsertRequest) (Input, error) {
 		CategoryID:     req.CategoryID,
 		SubcategoryID:  req.SubcategoryID,
 		Amount:         amount,
-		AccountID:      req.AccountID,
+		WalletID:       req.WalletID,
 		CopyForward:    copyForward,
 		AlertAtPercent: alertAt,
 		IsActive:       active,
@@ -278,47 +267,33 @@ func writeBudgetError(w http.ResponseWriter, r *http.Request, err error) bool {
 	}
 	switch {
 	case errors.Is(err, ErrNotFound):
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 	case errors.Is(err, ErrDuplicateActive):
-		apperror.WriteR(w, r, http.StatusConflict, apperror.Conflict, "ERR_BUDGET_DUPLICATE")
+		app_error.WriteR(w, r, http.StatusConflict, app_error.Conflict, "ERR_BUDGET_DUPLICATE")
 	case errors.Is(err, ErrNothingToCopy):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_BUDGET_NOTHING_TO_COPY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_BUDGET_NOTHING_TO_COPY")
 	case errors.Is(err, ErrInvalidScope):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_BUDGET_SCOPE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_BUDGET_SCOPE")
 	case errors.Is(err, ErrInvalidAmount):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_TX_AMOUNT_POSITIVE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_TX_AMOUNT_POSITIVE")
 	case errors.Is(err, ErrInvalidMonth):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_BUDGET_MONTH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_BUDGET_MONTH")
 	case errors.Is(err, ErrInvalidCategory):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CATEGORY_NOT_FOUND")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CATEGORY_NOT_FOUND")
 	case errors.Is(err, ErrInvalidSub):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_SUBCATEGORY_NOT_FOUND")
-	case errors.Is(err, ErrInvalidAccount):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_NOT_FOUND")
-	case errors.Is(err, ErrAccountArchived):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_ACCOUNT_ARCHIVED")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_SUBCATEGORY_NOT_FOUND")
+	case errors.Is(err, ErrInvalidWallet):
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_NOT_FOUND")
+	case errors.Is(err, ErrWalletArchived):
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_WALLET_ARCHIVED")
 	case errors.Is(err, ErrInvalidCurrency):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY")
 	case errors.Is(err, ErrCurrencyImmutable):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_BUDGET_CURRENCY_IMMUTABLE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_BUDGET_CURRENCY_IMMUTABLE")
 	case errors.Is(err, ErrCurrencyMismatch):
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CURRENCY_MISMATCH")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CURRENCY_MISMATCH")
 	default:
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 	}
 	return true
-}
-
-func clientIP(r *http.Request) string {
-	ip := r.RemoteAddr
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		ip = strings.Split(fwd, ",")[0]
-	}
-	return strings.TrimSpace(ip)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

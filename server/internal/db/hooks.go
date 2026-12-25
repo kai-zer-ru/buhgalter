@@ -5,12 +5,10 @@ import (
 	"database/sql"
 )
 
-// OpenHook runs once after migrations when a database connection is opened.
 type OpenHook func(ctx context.Context, db *sql.DB) error
 
 var openHooks []OpenHook
 
-// RegisterOpenHook adds a startup hook. Intended for init() in feature packages.
 func RegisterOpenHook(hook OpenHook) {
 	openHooks = append(openHooks, hook)
 }

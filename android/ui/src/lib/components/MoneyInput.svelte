@@ -23,6 +23,7 @@
 		placeholder?: string;
 		class?: string;
 		autoFocus?: boolean;
+		readonly?: boolean;
 	};
 
 	let {
@@ -31,7 +32,8 @@
 		required = false,
 		placeholder = '0.00',
 		class: className = 'input w-full tabular-nums',
-		autoFocus = false
+		autoFocus = false,
+		readonly = false
 	}: Props = $props();
 
 	let inputEl = $state<HTMLInputElement | null>(null);
@@ -51,6 +53,7 @@
 	}
 
 	async function onInput(e: Event) {
+		if (readonly) return;
 		const el = e.currentTarget as HTMLInputElement;
 		const raw = el.value;
 		const sel = el.selectionStart ?? raw.length;
@@ -87,10 +90,12 @@
 	}
 
 	function onFocus() {
+		if (readonly) return;
 		openKeypad();
 	}
 
 	function onBlur() {
+		if (readonly) return;
 		if (keypadPointerDown) {
 			void tick().then(() => {
 				inputEl?.focus();
@@ -163,7 +168,7 @@
 	});
 
 	$effect(() => {
-		if (!autoFocus || prevAutoFocus) {
+		if (!autoFocus || prevAutoFocus || readonly) {
 			prevAutoFocus = autoFocus;
 			return;
 		}
@@ -187,6 +192,7 @@
 	autocomplete="off"
 	{required}
 	{placeholder}
+	{readonly}
 	{value}
 	oninput={onInput}
 	onfocus={onFocus}

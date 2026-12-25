@@ -3,17 +3,21 @@ package notify
 import sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 
 const (
-	TriggerDebtOverdue        = "debt_overdue"
-	TriggerDebtDueSoon        = "debt_due_soon"
-	TriggerCreditPayment      = "credit_payment"
-	TriggerSubscriptionCharge = "subscription_charge"
-	TriggerPlannedOp          = "planned_operation"
-	TriggerBalanceShortfall   = "balance_shortfall"
-	TriggerBudgetThreshold    = "budget_threshold"
-	TriggerAutoTopupDisabled  = "auto_topup_disabled"
-	TriggerUserRegistration   = "user_registration"
-	TriggerPasswordReset      = "password_reset"
-	TriggerTest               = "test"
+	TriggerDebtOverdue           = "debt_overdue"
+	TriggerDebtDueSoon           = "debt_due_soon"
+	TriggerCreditPayment         = "credit_payment"
+	TriggerSubscriptionCharge    = "subscription_charge"
+	TriggerPlannedOp             = "planned_operation"
+	TriggerBalanceShortfall      = "balance_shortfall"
+	TriggerBudgetThreshold       = "budget_threshold"
+	TriggerAutoTopupDisabled     = "auto_topup_disabled"
+	TriggerUserRegistration      = "user_registration"
+	TriggerPasswordReset         = "password_reset"
+	TriggerTest                  = "test"
+	TriggerSavingsNear           = "savings_goal_near"
+	TriggerSavingsReached        = "savings_goal_reached"
+	TriggerSavingsDeadlineSoon   = "savings_deadline_soon"
+	TriggerSavingsDeadlinePassed = "savings_deadline_passed"
 )
 
 const (
@@ -26,7 +30,7 @@ const (
 	MaxProviderOfficial = "official"
 )
 
-var triggerOrder = []string{
+var TriggerOrder = []string{
 	TriggerDebtOverdue,
 	TriggerDebtDueSoon,
 	TriggerCreditPayment,
@@ -37,21 +41,29 @@ var triggerOrder = []string{
 	TriggerAutoTopupDisabled,
 	TriggerUserRegistration,
 	TriggerPasswordReset,
+	TriggerSavingsNear,
+	TriggerSavingsReached,
+	TriggerSavingsDeadlineSoon,
+	TriggerSavingsDeadlinePassed,
 	TriggerTest,
 }
 
 var triggerPlaceholders = map[string][]string{
-	TriggerDebtOverdue:        {"debtor", "amount", "due_date", "debt_url"},
-	TriggerDebtDueSoon:        {"debtor", "amount", "due_date", "days", "when", "action", "debt_url"},
-	TriggerCreditPayment:      {"credit", "amount", "payment_date", "when", "credit_url"},
-	TriggerSubscriptionCharge: {"name", "amount", "date", "account", "description", "website_url", "subscription_url", "when"},
-	TriggerPlannedOp:          {"type", "amount", "description", "date", "transaction_url"},
-	TriggerBalanceShortfall:   {"amount", "account_url"},
-	TriggerBudgetThreshold:    {"name", "spent", "planned", "percent", "budget_url"},
-	TriggerAutoTopupDisabled:  {"account", "source_account", "amount", "source_balance", "account_url"},
-	TriggerUserRegistration:   {"login", "display_name", "registered_at", "moderation_url"},
-	TriggerPasswordReset:      {"login", "display_name", "requested_at", "reset_url"},
-	TriggerTest:               {"channel", "settings_url"},
+	TriggerDebtOverdue:           {"debtor", "amount", "due_date", "debt_url"},
+	TriggerDebtDueSoon:           {"debtor", "amount", "due_date", "days", "when", "action", "debt_url"},
+	TriggerCreditPayment:         {"credit", "amount", "payment_date", "when", "credit_url"},
+	TriggerSubscriptionCharge:    {"name", "amount", "date", "wallet", "description", "website_url", "subscription_url", "when"},
+	TriggerPlannedOp:             {"type", "amount", "description", "date", "transaction_url"},
+	TriggerBalanceShortfall:      {"amount", "wallet_url"},
+	TriggerBudgetThreshold:       {"name", "spent", "planned", "percent", "budget_url"},
+	TriggerAutoTopupDisabled:     {"wallet", "source_wallet", "amount", "source_balance", "wallet_url"},
+	TriggerUserRegistration:      {"login", "display_name", "registered_at", "moderation_url"},
+	TriggerPasswordReset:         {"login", "display_name", "requested_at", "reset_url"},
+	TriggerTest:                  {"channel", "settings_url"},
+	TriggerSavingsNear:           {"name", "balance", "target", "percent", "wallet_url"},
+	TriggerSavingsReached:        {"name", "balance", "target", "wallet_url"},
+	TriggerSavingsDeadlineSoon:   {"name", "balance", "target", "due_date", "days", "wallet_url"},
+	TriggerSavingsDeadlinePassed: {"name", "balance", "target", "due_date", "wallet_url"},
 }
 
 func IsAdminOnlyTrigger(triggerType string) bool {
@@ -65,23 +77,25 @@ func RequiresRegistrationEnabled(triggerType string) bool {
 func TemplateSettingEnabled(settings sqlcdb.NotificationSetting, triggerType string) bool {
 	switch triggerType {
 	case TriggerDebtOverdue, TriggerDebtDueSoon:
-		return settings.TriggerDebt == 1
+		return settings.TriggerDebt
 	case TriggerCreditPayment:
-		return settings.TriggerCredit == 1
+		return settings.TriggerCredit
 	case TriggerSubscriptionCharge:
-		return settings.TriggerSubscription == 1
+		return settings.TriggerSubscription
 	case TriggerPlannedOp:
-		return settings.TriggerPlanned == 1
+		return settings.TriggerPlanned
 	case TriggerBalanceShortfall:
-		return settings.TriggerNegativeBalance == 1
+		return settings.TriggerNegativeBalance
 	case TriggerBudgetThreshold:
-		return settings.TriggerBudget == 1
+		return settings.TriggerBudget
 	case TriggerAutoTopupDisabled:
-		return settings.TriggerAutoTopupDisabled == 1
+		return settings.TriggerAutoTopupDisabled
 	case TriggerPasswordReset:
-		return settings.TriggerPasswordReset == 1
+		return settings.TriggerPasswordReset
 	case TriggerUserRegistration:
-		return settings.TriggerUserRegistration == 1
+		return settings.TriggerUserRegistration
+	case TriggerSavingsNear, TriggerSavingsReached, TriggerSavingsDeadlineSoon, TriggerSavingsDeadlinePassed:
+		return settings.TriggerSavings
 	default:
 		return true
 	}

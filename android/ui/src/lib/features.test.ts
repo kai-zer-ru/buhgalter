@@ -18,9 +18,9 @@ describe('android feature flags', () => {
 	it('maps paths to features', () => {
 		expect(featureRequiredForPath('/budget')).toBe('budget');
 		expect(featureRequiredForPath('/settings/import')).toBe('import_export');
-		expect(featureRequiredForPath('/settings/household')).toBe('household');
-		expect(featureRequiredForPath('/invite/ABC-DEF-GHJ')).toBe('household');
+		expect(featureRequiredForPath('/settings/family')).toBe('family');
+		expect(featureRequiredForPath('/invite/ABC-DEF-GHJ')).toBe('family');
 		expect(featureRequiredForPath('/transaction-templates')).toBe('transaction_templates');
-		expect(featureRequiredForPath('/accounts/1/auto-topup')).toBe('balance_maintenance');
+		expect(featureRequiredForPath('/wallets/1/auto-topup')).toBe('balance_maintenance');
 	});
 });

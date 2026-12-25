@@ -6,7 +6,7 @@ const E2E_FISCAL_QR = 't=20260115T1030&s=150.00&fn=7288940700123456&i=12345&fp=9
 
 /**
  * Photo upload decodes the QR in the page (`BarcodeDetector`) and POSTs `{ qr }` to
- * `/api/v1/receipts/parse`. Call before navigation so the stub is installed.
+ * `/api/v2/receipts/parse`. Call before navigation so the stub is installed.
  */
 export async function mockReceiptParseRoute(page: Page, scannedReceipt: Record<string, unknown>) {
 	await page.addInitScript((qr: string) => {
@@ -19,7 +19,7 @@ export async function mockReceiptParseRoute(page: Page, scannedReceipt: Record<s
 			BarcodeDetector;
 	}, E2E_FISCAL_QR);
 
-	await page.route('**/api/v1/receipts/parse', async (route) => {
+	await page.route('**/api/v2/receipts/parse', async (route) => {
 		if (route.request().method() !== 'POST') {
 			await route.continue();
 			return;
@@ -34,13 +34,13 @@ export async function mockReceiptParseRoute(page: Page, scannedReceipt: Record<s
 
 /** Enables receipt scanner module + API token on the server (e2e admin session). */
 export async function enableReceiptScannerFeatures(page: Page) {
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		receipt_scanner: true
 	});
-	await apiJSON(page, 'PUT', '/api/v1/admin/settings/receipt-api-token', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/settings/receipt-api-token', {
 		receipt_api_token: 'e2e-receipt-api-token'
 	});
-	await page.route('**/api/v1/features', async (route) => {
+	await page.route('**/api/v2/features', async (route) => {
 		if (route.request().method() !== 'GET') {
 			await route.continue();
 			return;

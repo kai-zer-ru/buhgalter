@@ -2,9 +2,9 @@ import { writable } from 'svelte/store';
 import {
 	isLocalEntityKey,
 	makeLocalKey,
-	type AccountCreatePayload,
-	type AccountStatusPayload,
-	type AccountUpdatePayload,
+	type WalletCreatePayload,
+	type WalletStatusPayload,
+	type WalletUpdatePayload,
 	type BudgetPayload,
 	type CategoryPayload,
 	type CategoryUpdatePayload,
@@ -308,50 +308,50 @@ export function enqueueDebtDelete(entityKey: string) {
 	enqueueServerMutation(entityKey, 'debt', 'delete');
 }
 
-export function enqueueAccountCreate(localKey: string, payload: AccountCreatePayload): OutboxEntry {
-	enqueueLocalCreate(localKey, 'account', payload);
+export function enqueueWalletCreate(localKey: string, payload: WalletCreatePayload): OutboxEntry {
+	enqueueLocalCreate(localKey, 'wallet', payload);
 	return findEntry(localKey)!;
 }
 
-export function enqueueAccountUpdate(entityKey: string, payload: AccountUpdatePayload) {
+export function enqueueWalletUpdate(entityKey: string, payload: WalletUpdatePayload) {
 	if (isLocalEntityKey(entityKey)) {
 		const existing = findEntry(entityKey);
 		const base =
 			existing?.payload && 'type' in existing.payload
-				? (existing.payload as AccountCreatePayload)
+				? (existing.payload as WalletCreatePayload)
 				: null;
-		const merged: AccountCreatePayload = {
+		const merged: WalletCreatePayload = {
 			name: payload.name,
 			type: base?.type ?? 'cash',
 			bank_id: payload.bank_id ?? base?.bank_id,
 			initial_balance: payload.initial_balance ?? base?.initial_balance ?? '0',
 			credit_limit: payload.credit_limit ?? base?.credit_limit,
-			payment_account_id:
-				payload.payment_account_id === null
+			payment_wallet_id:
+				payload.payment_wallet_id === null
 					? undefined
-					: (payload.payment_account_id ?? base?.payment_account_id)
+					: (payload.payment_wallet_id ?? base?.payment_wallet_id)
 		};
-		enqueueLocalCreate(entityKey, 'account', merged);
+		enqueueLocalCreate(entityKey, 'wallet', merged);
 		return;
 	}
-	enqueueServerMutation(entityKey, 'account', 'update', payload);
+	enqueueServerMutation(entityKey, 'wallet', 'update', payload);
 }
 
-export function enqueueAccountArchive(entityKey: string, transferToAccountId?: string) {
+export function enqueueWalletArchive(entityKey: string, transferToWalletId?: string) {
 	if (isLocalEntityKey(entityKey)) {
 		enqueueLocalDelete(entityKey);
 		return;
 	}
-	const payload: AccountStatusPayload = {
+	const payload: WalletStatusPayload = {
 		action: 'archive',
-		transfer_to_account_id: transferToAccountId
+		transfer_to_wallet_id: transferToWalletId
 	};
-	enqueueServerMutation(entityKey, 'account', 'update', payload);
+	enqueueServerMutation(entityKey, 'wallet', 'update', payload);
 }
 
-export function enqueueAccountUnarchive(entityKey: string) {
-	const payload: AccountStatusPayload = { action: 'unarchive' };
-	enqueueServerMutation(entityKey, 'account', 'update', payload);
+export function enqueueWalletUnarchive(entityKey: string) {
+	const payload: WalletStatusPayload = { action: 'unarchive' };
+	enqueueServerMutation(entityKey, 'wallet', 'update', payload);
 }
 
 export function enqueueBudgetCreate(localKey: string, payload: BudgetPayload): OutboxEntry {

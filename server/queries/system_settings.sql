@@ -31,38 +31,35 @@ SELECT backup_enabled, backup_time, backup_retention FROM system_settings WHERE 
 
 -- name: UpdateAdminSettings :exec
 UPDATE system_settings
-SET external_url = ?, updated_at = datetime('now')
+SET external_url = $1, updated_at = utc_now_text()
 WHERE id = 1;
 
 -- name: UpdateNotificationSecretKey :exec
 UPDATE system_settings
-SET notification_secret_key = ?, updated_at = datetime('now')
+SET notification_secret_key = $1, updated_at = utc_now_text()
 WHERE id = 1;
 
 -- name: UpdateReceiptAPIToken :exec
 UPDATE system_settings
-SET receipt_api_token_encrypted = ?, updated_at = datetime('now')
+SET receipt_api_token_encrypted = $1, updated_at = utc_now_text()
 WHERE id = 1;
 
 -- name: CompleteSetup :exec
 UPDATE system_settings
-SET is_configured = 1, external_url = ?, updated_at = datetime('now')
+SET is_configured = TRUE, external_url = $1, updated_at = utc_now_text()
 WHERE id = 1;
-
--- name: UpdateDBPath :exec
-UPDATE system_settings SET db_path = ? WHERE id = 1;
 
 -- name: SetAppVersionFirst :exec
 UPDATE system_settings
-SET app_version = ?, previous_app_version = NULL, updated_at = datetime('now')
+SET app_version = $1, previous_app_version = NULL, updated_at = utc_now_text()
 WHERE id = 1;
 
 -- name: SetAppVersionUpgrade :exec
 UPDATE system_settings
-SET previous_app_version = ?, app_version = ?, updated_at = datetime('now')
+SET previous_app_version = $1, app_version = $2, updated_at = utc_now_text()
 WHERE id = 1;
 
 -- name: UpdateBackupSettings :exec
 UPDATE system_settings
-SET backup_enabled = ?, backup_time = ?, backup_retention = ?, updated_at = datetime('now')
+SET backup_enabled = $1, backup_time = $2, backup_retention = $3, updated_at = utc_now_text()
 WHERE id = 1;

@@ -6,7 +6,7 @@
 
 - Основной язык — **русский** (кроме идентификаторов кода, путей, имён API).
 - Короткие предложения; списки задач — глагол в инфинитиве («Добавить», «Проверить»).
-- Термины проекта единообразно: **счёт**, **операция**, **категория**, **self-hosted**, API — `GET /api/v1/...`.
+- Термины проекта единообразно: **счёт**, **операция**, **категория**, **self-hosted**, API — `GET /api/v2/...`.
 
 ## Структура файла
 
@@ -40,7 +40,7 @@
 | [categories-and-icons.md](categories-and-icons.md) | Категории, подкатегории, иконки |
 | [budget.md](budget.md) | Бюджет: модель и API |
 | [transactions-display.md](transactions-display.md) | Отображение операций |
-| [accounts-archive-delete.md](accounts-archive-delete.md) | Архивация и удаление счетов |
+| [wallets-archive-delete.md](wallets-archive-delete.md) | Архивация и удаление счетов |
 | [balance-maintenance.md](balance-maintenance.md) | Автопополнение банковского счёта |
 | [notifications.md](notifications.md) | Уведомления Telegram / MAX |
 | [android-client.md](android-client.md) | Android: обзор |
@@ -64,7 +64,7 @@
 | [ui-sveltekit-checks.md](ui-sveltekit-checks.md) | Typed `resolve`, vitest-моки |
 | [import/cubux.md](import/cubux.md) | Импорт формата Cubux |
 | [import/buhgalter.md](import/buhgalter.md) | Нативный секционный CSV / полный перенос учёта |
-| [api/openapi.yaml](api/openapi.yaml) | OpenAPI v1 |
+| [api/openapi.yaml](api/openapi.yaml) | OpenAPI v2 |
 | [api/authentication.md](api/authentication.md) | Авторизация, сессии, API-токены |
 | [api/user-status.md](api/user-status.md) | Статус пользователя |
 | [install/manual.md](install/manual.md) | Ручная установка |

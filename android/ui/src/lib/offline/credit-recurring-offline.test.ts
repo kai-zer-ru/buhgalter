@@ -63,10 +63,10 @@ describe('credit / recurring ref-cache mutations', () => {
 			name: 'Кредит'
 		} as Credit;
 		const sibling = { id: 'c2', status: 'active', name: 'Ипотека' } as Credit;
-		writeRefCache('/api/v1/credits?status=active', [sibling, credit]);
+		writeRefCache('/api/v2/credits?status=active', [sibling, credit]);
 		onCreditUpdated({ ...credit, name: 'Обновлён' });
-		expect(readRefCache('/api/v1/credits/c1')).toMatchObject({ id: 'c1', name: 'Обновлён' });
-		expect(readRefCache<Credit[]>('/api/v1/credits?status=active')?.map((c) => c.id)).toEqual([
+		expect(readRefCache('/api/v2/credits/c1')).toMatchObject({ id: 'c1', name: 'Обновлён' });
+		expect(readRefCache<Credit[]>('/api/v2/credits?status=active')?.map((c) => c.id)).toEqual([
 			'c1',
 			'c2'
 		]);
@@ -79,34 +79,34 @@ describe('credit / recurring ref-cache mutations', () => {
 			name: 'Кредит'
 		} as Credit;
 		onCreditUpdated(credit);
-		expect(readRefCache('/api/v1/credits/c1')).toEqual(credit);
-		expect(readRefCache('/api/v1/credits?status=active')).toBeNull();
+		expect(readRefCache('/api/v2/credits/c1')).toEqual(credit);
+		expect(readRefCache('/api/v2/credits?status=active')).toBeNull();
 	});
 
 	it('onCreditDeleted removes detail and lists', () => {
 		const credit = { id: 'c1', status: 'active' } as Credit;
-		writeRefCache('/api/v1/credits/c1', credit);
-		writeRefCache('/api/v1/credits?status=active', [credit]);
+		writeRefCache('/api/v2/credits/c1', credit);
+		writeRefCache('/api/v2/credits?status=active', [credit]);
 		onCreditDeleted('c1');
-		expect(readRefCache('/api/v1/credits/c1')).toBeNull();
-		expect(readRefCache<Credit[]>('/api/v1/credits?status=active')).toEqual([]);
+		expect(readRefCache('/api/v2/credits/c1')).toBeNull();
+		expect(readRefCache<Credit[]>('/api/v2/credits?status=active')).toEqual([]);
 	});
 
 	it('onRecurringCreated / Deleted patch list', () => {
 		const item = { id: 'r1', amount: 100 } as RecurringOperation;
 		onRecurringCreated(item);
-		expect(readRefCache<RecurringOperation[]>('/api/v1/recurring-operations')?.[0]?.id).toBe('r1');
+		expect(readRefCache<RecurringOperation[]>('/api/v2/recurring-operations')?.[0]?.id).toBe('r1');
 		onRecurringDeleted('r1');
-		expect(readRefCache<RecurringOperation[]>('/api/v1/recurring-operations')).toEqual([]);
+		expect(readRefCache<RecurringOperation[]>('/api/v2/recurring-operations')).toEqual([]);
 	});
 
 	it('onSubscriptionCreated / Deleted patch list', () => {
 		const item = { id: 's1', amount: 100 } as Subscription;
-		writeRefCache('/api/v1/subscriptions/summary?upcoming_days=14', { monthly_total: 1 });
+		writeRefCache('/api/v2/subscriptions/summary?upcoming_days=14', { monthly_total: 1 });
 		onSubscriptionCreated(item);
-		expect(readRefCache<Subscription[]>('/api/v1/subscriptions')?.[0]?.id).toBe('s1');
-		expect(readRefCache('/api/v1/subscriptions/summary?upcoming_days=14')).toBeNull();
+		expect(readRefCache<Subscription[]>('/api/v2/subscriptions')?.[0]?.id).toBe('s1');
+		expect(readRefCache('/api/v2/subscriptions/summary?upcoming_days=14')).toBeNull();
 		onSubscriptionDeleted('s1');
-		expect(readRefCache<Subscription[]>('/api/v1/subscriptions')).toEqual([]);
+		expect(readRefCache<Subscription[]>('/api/v2/subscriptions')).toEqual([]);
 	});
 });

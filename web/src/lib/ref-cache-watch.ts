@@ -9,7 +9,7 @@ export function refCachePathMatches(updated: string, watch: string | string[]): 
 		if (updated === p) return true;
 		const base = (p.split('?')[0] ?? p).replace(/\/$/, '');
 		if (updatedBase === base) return true;
-		// hint /accounts → open /accounts/{id}; hint /accounts/{id} → list /accounts
+		// hint /wallets → open /wallets/{id}; hint /wallets/{id} → list /wallets
 		if (base.startsWith(updatedBase + '/')) return true;
 		if (updatedBase.startsWith(base + '/')) return true;
 		return false;

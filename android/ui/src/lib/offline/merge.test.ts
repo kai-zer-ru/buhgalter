@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-	mergeMetaAccounts,
+	mergeMetaWallets,
 	mergeMetaCategories,
 	mergeOutboxTransactions,
 	refreshMergeMeta
@@ -14,7 +14,7 @@ vi.mock('$lib/api/client', () => ({
 }));
 
 const uiMeta = {
-	accounts: [{ id: 'cash', name: 'Наличные', type: 'cash', status: 'active' as const }],
+	wallets: [{ id: 'cash', name: 'Наличные', type: 'cash', status: 'active' as const }],
 	banks: [],
 	expense_categories: [
 		{
@@ -31,7 +31,7 @@ const uiMeta = {
 	],
 	income_categories: [],
 	debtors: [],
-	merchants: [],
+	shops: [],
 	tags: [],
 	active_credits: [],
 	closed_credits: []
@@ -44,10 +44,10 @@ beforeEach(() => {
 });
 
 describe('merge meta', () => {
-	it('refreshMergeMeta exposes accounts and categories for pending lookup', async () => {
+	it('refreshMergeMeta exposes wallets and categories for pending lookup', async () => {
 		await refreshMergeMeta();
 
-		expect(mergeMetaAccounts()[0]).toMatchObject({ id: 'cash', name: 'Наличные' });
+		expect(mergeMetaWallets()[0]).toMatchObject({ id: 'cash', name: 'Наличные' });
 		expect(mergeMetaCategories()).toHaveLength(1);
 		expect(mergeMetaCategories()[0]?.name).toBe('Еда');
 	});
@@ -56,7 +56,7 @@ describe('merge meta', () => {
 		await refreshMergeMeta();
 		const id = makeLocalKey();
 		enqueueTransactionCreate(id, {
-			account_id: 'cash',
+			wallet_id: 'cash',
 			type: 'expense',
 			amount: '50.00',
 			transaction_date: '2026-07-09 12:00:00'

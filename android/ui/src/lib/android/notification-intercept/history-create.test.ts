@@ -71,10 +71,10 @@ describe('history-create', () => {
 		).toBe(false);
 	});
 
-	it('draftFromHistoryItem resolves account via last4 binding', () => {
+	it('draftFromHistoryItem resolves wallet via last4 binding', () => {
 		const settings: InterceptSettings = {
 			...emptySettings,
-			cardBindings: [{ bankId: 'tinkoff', last4: '4321', accountId: 'acc-t' }]
+			cardBindings: [{ bankId: 'tinkoff', last4: '4321', walletId: 'acc-t' }]
 		};
 		const draft = draftFromHistoryItem(
 			history({
@@ -86,8 +86,8 @@ describe('history-create', () => {
 			[{ id: 'm1', name: 'Магнит' }]
 		);
 		expect(draft).not.toBeNull();
-		expect(draft!.accountId).toBe('acc-t');
-		expect(draft!.merchantId).toBe('m1');
+		expect(draft!.walletId).toBe('acc-t');
+		expect(draft!.shopId).toBe('m1');
 		expect(draft!.parsed.amount).toBe('99.00');
 	});
 
@@ -98,12 +98,12 @@ describe('history-create', () => {
 				{
 					packageName: 'com.idamob.tinkoff.android',
 					bankId: 'tinkoff',
-					accountId: 'acc-t'
+					walletId: 'acc-t'
 				},
 				{
 					packageName: 'ru.sberbankmobile',
 					bankId: 'sberbank',
-					accountId: 'acc-s'
+					walletId: 'acc-s'
 				}
 			]
 		};
@@ -123,8 +123,8 @@ describe('history-create', () => {
 		const prefill = transferPrefillFromHistory(expense, [expense, income], settings, []);
 		expect(prefill).not.toBeNull();
 		expect(prefill!.amount).toBe('1500.00');
-		expect(prefill!.fromAccountId).toBe('acc-t');
-		expect(prefill!.toAccountId).toBe('acc-s');
+		expect(prefill!.fromWalletId).toBe('acc-t');
+		expect(prefill!.toWalletId).toBe('acc-s');
 		expect(prefill!.draftIds).toBeUndefined();
 	});
 
@@ -135,7 +135,7 @@ describe('history-create', () => {
 				{
 					packageName: 'com.idamob.tinkoff.android',
 					bankId: 'tinkoff',
-					accountId: 'acc-t'
+					walletId: 'acc-t'
 				}
 			]
 		};
@@ -153,12 +153,12 @@ describe('history-create', () => {
 				{
 					packageName: 'com.wildberries.ru',
 					bankId: 'wbbank',
-					accountId: 'acc-wb'
+					walletId: 'acc-wb'
 				},
 				{
 					packageName: 'ru.sberbankmobile',
 					bankId: 'sberbank',
-					accountId: 'acc-s'
+					walletId: 'acc-s'
 				}
 			]
 		};
@@ -181,14 +181,14 @@ describe('history-create', () => {
 		const prefill = transferPrefillFromHistory(expense, [expense, income], settings, []);
 		expect(prefill).not.toBeNull();
 		expect(prefill!.amount).toBe('500.00');
-		expect(prefill!.fromAccountId).toBe('acc-wb');
-		expect(prefill!.toAccountId).toBe('acc-s');
+		expect(prefill!.fromWalletId).toBe('acc-wb');
+		expect(prefill!.toWalletId).toBe('acc-s');
 	});
 
 	it('prefillFromHistoryItem omits draftId', async () => {
 		const settings: InterceptSettings = {
 			...emptySettings,
-			cardBindings: [{ bankId: 'tinkoff', last4: '4321', accountId: 'acc-t' }]
+			cardBindings: [{ bankId: 'tinkoff', last4: '4321', walletId: 'acc-t' }]
 		};
 		const prefill = await prefillFromHistoryItem(
 			history({
@@ -201,7 +201,7 @@ describe('history-create', () => {
 		);
 		expect(prefill).not.toBeNull();
 		expect(prefill!.amount).toBe('10.00');
-		expect(prefill!.accountId).toBe('acc-t');
+		expect(prefill!.walletId).toBe('acc-t');
 		expect(prefill!.type).toBe('expense');
 		expect(prefill!.draftId).toBeUndefined();
 	});

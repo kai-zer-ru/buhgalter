@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import { changeAccountCreditLimit, type Account } from '$lib/api/client';
+	import { changeWalletCreditLimit, type Wallet } from '$lib/api/client';
 	import ModalShell from '$lib/components/ModalShell.svelte';
 	import MoneyInput from '$lib/components/MoneyInput.svelte';
 	import MoneyDisplay from '$lib/components/MoneyDisplay.svelte';
@@ -11,19 +11,19 @@
 
 	type Props = {
 		open: boolean;
-		account: Account;
+		wallet: Wallet;
 		onclose: () => void;
 		onsaved: () => void;
 	};
 
-	let { open = $bindable(), account, onclose, onsaved }: Props = $props();
+	let { open = $bindable(), wallet, onclose, onsaved }: Props = $props();
 
 	let newLimit = $state('');
 	let saving = $state(false);
 
 	const currency = $derived($user?.currency ?? 'RUB');
 	const decreaseBlocked = $derived.by(() => {
-		if (!newLimit.trim() || account.credit_limit == null) return false;
+		if (!newLimit.trim() || wallet.credit_limit == null) return false;
 		let parsed: number;
 		try {
 			parsed = toCents(newLimit);
@@ -31,12 +31,12 @@
 			return false;
 		}
 		if (parsed <= 0) return false;
-		return parsed < account.credit_limit && !isCreditCardFullyPaid(account);
+		return parsed < wallet.credit_limit && !isCreditCardFullyPaid(wallet);
 	});
 
 	$effect(() => {
 		if (!open) return;
-		newLimit = account.credit_limit_display ?? '';
+		newLimit = wallet.credit_limit_display ?? '';
 	});
 
 	async function save(e: Event) {
@@ -44,7 +44,7 @@
 		if (decreaseBlocked) return;
 		saving = true;
 		try {
-			await changeAccountCreditLimit(account.id, toAPIAmount(newLimit));
+			await changeWalletCreditLimit(wallet.id, toAPIAmount(newLimit));
 			open = false;
 			toast($_('common.saved'));
 			onsaved();
@@ -61,15 +61,15 @@
 	}
 </script>
 
-<ModalShell bind:open title={$_('accounts.creditCard.changeLimit')} onclose={close}>
+<ModalShell bind:open title={$_('wallets.creditCard.changeLimit')} onclose={close}>
 	<form id="cc-change-limit-form" class="space-y-4" onsubmit={save}>
 		<div>
 			<p class="mb-1 text-sm" style:color="var(--text-muted)">
-				{$_('accounts.creditCard.currentLimit')}
+				{$_('wallets.creditCard.currentLimit')}
 			</p>
 			<p class="text-lg font-semibold tabular-nums">
-				{#if account.credit_limit_display}
-					<MoneyDisplay value={account.credit_limit_display} {currency} class="" />
+				{#if wallet.credit_limit_display}
+					<MoneyDisplay value={wallet.credit_limit_display} {currency} class="" />
 				{:else}
 					—
 				{/if}
@@ -77,12 +77,12 @@
 		</div>
 		<div>
 			<label class="mb-1 block text-sm font-medium" for="cc-new-limit">
-				{$_('accounts.creditCard.newLimit')}
+				{$_('wallets.creditCard.newLimit')}
 			</label>
 			<MoneyInput id="cc-new-limit" bind:value={newLimit} required />
 		</div>
 		<p class="text-sm" style:color="var(--text-muted)">
-			{$_('accounts.creditCard.changeLimitHint')}
+			{$_('wallets.creditCard.changeLimitHint')}
 		</p>
 		{#if decreaseBlocked}
 			<p class="text-sm" style:color="var(--danger)">

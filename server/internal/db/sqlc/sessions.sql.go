@@ -10,7 +10,7 @@ import (
 )
 
 const deleteSessionByID = `-- name: DeleteSessionByID :exec
-DELETE FROM sessions WHERE id = ?
+DELETE FROM sessions WHERE id = $1
 `
 
 func (q *Queries) DeleteSessionByID(ctx context.Context, id string) error {
@@ -19,7 +19,7 @@ func (q *Queries) DeleteSessionByID(ctx context.Context, id string) error {
 }
 
 const deleteSessionByTokenHash = `-- name: DeleteSessionByTokenHash :exec
-DELETE FROM sessions WHERE token_hash = ?
+DELETE FROM sessions WHERE token_hash = $1
 `
 
 func (q *Queries) DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error {
@@ -28,7 +28,7 @@ func (q *Queries) DeleteSessionByTokenHash(ctx context.Context, tokenHash string
 }
 
 const deleteSessionsByUserID = `-- name: DeleteSessionsByUserID :exec
-DELETE FROM sessions WHERE user_id = ?
+DELETE FROM sessions WHERE user_id = $1
 `
 
 func (q *Queries) DeleteSessionsByUserID(ctx context.Context, userID string) error {
@@ -37,7 +37,7 @@ func (q *Queries) DeleteSessionsByUserID(ctx context.Context, userID string) err
 }
 
 const deleteSessionsByUserIDExcept = `-- name: DeleteSessionsByUserIDExcept :exec
-DELETE FROM sessions WHERE user_id = ? AND id != ?
+DELETE FROM sessions WHERE user_id = $1 AND id != $2
 `
 
 type DeleteSessionsByUserIDExceptParams struct {
@@ -52,7 +52,7 @@ func (q *Queries) DeleteSessionsByUserIDExcept(ctx context.Context, arg DeleteSe
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
 SELECT id, user_id, last_activity, expires_at
-FROM sessions WHERE token_hash = ?
+FROM sessions WHERE token_hash = $1
 `
 
 type GetSessionByTokenHashRow struct {
@@ -80,7 +80,7 @@ SELECT s.id, s.user_id, s.last_activity, s.expires_at,
        u.language, u.currency, u.timezone, u.theme
 FROM sessions s
 JOIN users u ON u.id = s.user_id
-WHERE s.token_hash = ?
+WHERE s.token_hash = $1
 `
 
 type GetSessionWithUserRow struct {
@@ -90,7 +90,7 @@ type GetSessionWithUserRow struct {
 	ExpiresAt    string `json:"expires_at"`
 	Login        string `json:"login"`
 	DisplayName  string `json:"display_name"`
-	IsAdmin      int64  `json:"is_admin"`
+	IsAdmin      bool   `json:"is_admin"`
 	Status       string `json:"status"`
 	Language     string `json:"language"`
 	Currency     string `json:"currency"`
@@ -120,7 +120,7 @@ func (q *Queries) GetSessionWithUser(ctx context.Context, tokenHash string) (Get
 
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO sessions (id, user_id, token_hash, last_activity, expires_at, ip_address, user_agent)
-VALUES (?, ?, ?, datetime('now'), ?, ?, ?)
+VALUES ($1, $2, $3, utc_now_text(), $4, $5, $6)
 `
 
 type InsertSessionParams struct {
@@ -146,8 +146,8 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 
 const touchSession = `-- name: TouchSession :exec
 UPDATE sessions
-SET last_activity = datetime('now'), expires_at = ?
-WHERE id = ?
+SET last_activity = utc_now_text(), expires_at = $1
+WHERE id = $2
 `
 
 type TouchSessionParams struct {

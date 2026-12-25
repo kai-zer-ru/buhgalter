@@ -9,24 +9,20 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/money"
 )
 
-// SpentPreview is the fact amount for a budget scope without an existing budget row.
 type SpentPreview struct {
 	Spent        int64  `json:"spent"`
 	SpentDisplay string `json:"spent_display"`
 }
 
-// SpentPreviewInput selects scope/month filters for PreviewSpent.
 type SpentPreviewInput struct {
 	Month         string
 	Scope         string
 	CategoryID    *string
 	SubcategoryID *string
-	AccountID     *string
+	WalletID      *string
 	Currency      string
 }
 
-// PreviewSpent returns expense total for the given scope in a calendar month
-// (same filters as budget summary spent).
 func PreviewSpent(ctx context.Context, db *sql.DB, userID string, in SpentPreviewInput) (SpentPreview, error) {
 	month, err := resolveMonth(ctx, db, userID, in.Month)
 	if err != nil {
@@ -36,7 +32,7 @@ func PreviewSpent(ctx context.Context, db *sql.DB, userID string, in SpentPrevie
 		Scope:         in.Scope,
 		CategoryID:    in.CategoryID,
 		SubcategoryID: in.SubcategoryID,
-		AccountID:     in.AccountID,
+		WalletID:      in.WalletID,
 		Month:         month,
 		IsActive:      true,
 	}
@@ -52,8 +48,8 @@ func PreviewSpent(ctx context.Context, db *sql.DB, userID string, in SpentPrevie
 		return SpentPreview{}, err
 	}
 	currency := in.Currency
-	if scopeIn.AccountID != nil && *scopeIn.AccountID != "" {
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: *scopeIn.AccountID, OwnerIds: []string{userID}})
+	if scopeIn.WalletID != nil && *scopeIn.WalletID != "" {
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: *scopeIn.WalletID, OwnerIds: []string{userID}})
 		if err != nil {
 			return SpentPreview{}, err
 		}
@@ -70,7 +66,7 @@ func PreviewSpent(ctx context.Context, db *sql.DB, userID string, in SpentPrevie
 	}
 	spent, err := spentForBudget(
 		ctx, db, userID, scopeIn.Scope,
-		scopeIn.CategoryID, scopeIn.SubcategoryID, scopeIn.AccountID,
+		scopeIn.CategoryID, scopeIn.SubcategoryID, scopeIn.WalletID,
 		periodStart, periodEnd, currency,
 	)
 	if err != nil {
@@ -113,16 +109,16 @@ func validateSpentPreviewInput(ctx context.Context, db *sql.DB, userID string, i
 			return err
 		}
 	}
-	if in.AccountID != nil && *in.AccountID != "" {
-		acc, err := queries(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: *in.AccountID, OwnerIds: []string{userID}})
+	if in.WalletID != nil && *in.WalletID != "" {
+		acc, err := queries(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: *in.WalletID, OwnerIds: []string{userID}})
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrInvalidAccount
+			return ErrInvalidWallet
 		}
 		if err != nil {
 			return err
 		}
 		if acc.Status != "active" {
-			return ErrAccountArchived
+			return ErrWalletArchived
 		}
 	}
 	return nil
@@ -133,15 +129,15 @@ func spentForBudget(
 	db *sql.DB,
 	userID string,
 	scope string,
-	categoryID, subcategoryID, accountID *string,
+	categoryID, subcategoryID, walletID *string,
 	periodStart, periodEndExclusive string,
 	currency string,
 ) (int64, error) {
 	accCol := ""
 	accVal := ""
-	if accountID != nil && *accountID != "" {
-		accCol = *accountID
-		accVal = *accountID
+	if walletID != nil && *walletID != "" {
+		accCol = *walletID
+		accVal = *walletID
 	}
 	catCol := ""
 	var catPtr *string
@@ -162,11 +158,11 @@ func spentForBudget(
 	default:
 		return 0, ErrInvalidScope
 	}
-	return queries(db).BudgetSpent(ctx, sqlcdb.BudgetSpentParams{
+	n, err := queries(db).BudgetSpent(ctx, sqlcdb.BudgetSpentParams{
 		Currency:          money.ProfileOrDefault(currency),
 		UserID:            userID,
 		Column3:           accCol,
-		AccountID:         accVal,
+		WalletID:          accVal,
 		Column5:           catCol,
 		CategoryID:        catPtr,
 		Column7:           subCol,
@@ -174,4 +170,5 @@ func spentForBudget(
 		TransactionDate:   periodStart,
 		TransactionDate_2: periodEndExclusive,
 	})
+	return int64(n), err
 }

@@ -30,7 +30,7 @@ final class WidgetViews {
     }
 
     static void bindBalance(Context context, RemoteViews views) {
-        views.setOnClickPendingIntent(R.id.widget_root, WidgetDeepLinks.open(context, 201, "/accounts"));
+        views.setOnClickPendingIntent(R.id.widget_root, WidgetDeepLinks.open(context, 201, "/wallets"));
         views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_balance_title));
         if (needLogin(context)) {
             views.setViewVisibility(R.id.widget_status, View.VISIBLE);
@@ -151,46 +151,46 @@ final class WidgetViews {
         }
     }
 
-    static void bindAccount(Context context, RemoteViews views, int appWidgetId) {
-        String accountId = AccountWidgetPrefs.getAccountId(context, appWidgetId);
-        views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_account_title));
+    static void bindWallet(Context context, RemoteViews views, int appWidgetId) {
+        String walletId = AccountWidgetPrefs.getWalletId(context, appWidgetId);
+        views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_wallet_title));
         if (needLogin(context)) {
             views.setTextViewText(R.id.widget_primary, context.getString(R.string.widget_need_login));
             views.setOnClickPendingIntent(R.id.widget_root, WidgetDeepLinks.open(context, 500 + appWidgetId, "/"));
             return;
         }
         JSONObject snap = WidgetSnapshotStore.getSnapshot(context);
-        JSONObject account = findAccount(snap, accountId);
-        if (account == null) {
-            views.setTextViewText(R.id.widget_primary, context.getString(R.string.widget_account_pick));
-            views.setOnClickPendingIntent(R.id.widget_root, WidgetDeepLinks.open(context, 500 + appWidgetId, "/accounts"));
+        JSONObject wallet = findWallet(snap, walletId);
+        if (wallet == null) {
+            views.setTextViewText(R.id.widget_primary, context.getString(R.string.widget_wallet_pick));
+            views.setOnClickPendingIntent(R.id.widget_root, WidgetDeepLinks.open(context, 500 + appWidgetId, "/wallets"));
             return;
         }
-        views.setTextViewText(R.id.widget_title, account.optString("name", ""));
+        views.setTextViewText(R.id.widget_title, wallet.optString("name", ""));
         if (amountsHidden(context)) {
             views.setTextViewText(R.id.widget_primary, context.getString(R.string.widget_locked));
         } else {
-            views.setTextViewText(R.id.widget_primary, account.optString("balance_display", "—"));
+            views.setTextViewText(R.id.widget_primary, wallet.optString("balance_display", "—"));
         }
         views.setOnClickPendingIntent(
                 R.id.widget_root,
-                WidgetDeepLinks.open(context, 500 + appWidgetId, "/accounts/" + account.optString("id")));
+                WidgetDeepLinks.open(context, 500 + appWidgetId, "/wallets/" + wallet.optString("id")));
     }
 
-    private static JSONObject findAccount(JSONObject snap, String accountId) {
+    private static JSONObject findWallet(JSONObject snap, String walletId) {
         if (snap == null) return null;
-        JSONArray accounts = snap.optJSONArray("accounts");
-        if (accounts == null || accounts.length() == 0) return null;
-        if (accountId != null && !accountId.isEmpty()) {
-            for (int i = 0; i < accounts.length(); i++) {
-                JSONObject a = accounts.optJSONObject(i);
-                if (a != null && accountId.equals(a.optString("id"))) return a;
+        JSONArray wallets = snap.optJSONArray("wallets");
+        if (wallets == null || wallets.length() == 0) return null;
+        if (walletId != null && !walletId.isEmpty()) {
+            for (int i = 0; i < wallets.length(); i++) {
+                JSONObject a = wallets.optJSONObject(i);
+                if (a != null && walletId.equals(a.optString("id"))) return a;
             }
         }
-        for (int i = 0; i < accounts.length(); i++) {
-            JSONObject a = accounts.optJSONObject(i);
+        for (int i = 0; i < wallets.length(); i++) {
+            JSONObject a = wallets.optJSONObject(i);
             if (a != null && a.optBoolean("is_primary", false)) return a;
         }
-        return accounts.optJSONObject(0);
+        return wallets.optJSONObject(0);
     }
 }

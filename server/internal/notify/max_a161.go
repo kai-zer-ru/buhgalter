@@ -46,7 +46,7 @@ func (n *MaxA161Notifier) Send(ctx context.Context, recipient string, text strin
 	if baseURL == "" {
 		baseURL = "https://notify.a161.ru"
 	}
-	endpoint, err := buildMaxA161MessageEndpoint(baseURL, target)
+	endpoint, err := BuildMaxA161MessageEndpoint(baseURL, target)
 	if err != nil {
 		return err
 	}
@@ -69,14 +69,14 @@ func (n *MaxA161Notifier) Send(ctx context.Context, recipient string, text strin
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("max a161 send failed: status=%d", resp.StatusCode)
 	}
 	return nil
 }
 
-func buildMaxA161MessageEndpoint(baseURL, recipient string) (string, error) {
+func BuildMaxA161MessageEndpoint(baseURL, recipient string) (string, error) {
 	rid := strings.TrimSpace(recipient)
 	if rid == "" {
 		return "", ErrInvalidConfig

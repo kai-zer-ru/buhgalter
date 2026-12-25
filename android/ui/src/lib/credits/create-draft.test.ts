@@ -54,7 +54,7 @@ describe('credit create draft', () => {
 			termMonths: '12',
 			interestRate: '12',
 			interval: 'month',
-			debitAccountId: 'acc-1',
+			debitWalletId: 'acc-1',
 			createTransactions: true,
 			debitTimeLocal: '08:00',
 			scheduleRows: [
@@ -65,7 +65,7 @@ describe('credit create draft', () => {
 		const payload = buildCreatePayload(d, tz);
 		expect(payload.credit_kind).toBe('consumer');
 		expect(payload.principal_amount).toBe('120000.00');
-		expect(payload.debit_account_id).toBe('acc-1');
+		expect(payload.debit_wallet_id).toBe('acc-1');
 		expect(payload.first_payment_today).toBe(false);
 		expect(payload.schedule_seed).toEqual([]);
 	});

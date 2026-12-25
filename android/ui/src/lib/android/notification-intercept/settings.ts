@@ -17,17 +17,17 @@ const DEFAULT_SETTINGS: InterceptSettings = {
 };
 
 /**
- * Bind account → bank. Several accounts may share the same bank
- * (disambiguation for drafts is last4 → account, else first bank match).
+ * Bind wallet → bank. Several wallets may share the same bank
+ * (disambiguation for drafts is last4 → wallet, else first bank match).
  */
-export function setAccountBankBinding(
+export function setWalletBankBinding(
 	bankBindings: BankBinding[],
-	accountId: string,
+	walletId: string,
 	opts: { bankId: string; packageName: string } | null
 ): BankBinding[] {
-	const withoutAccount = bankBindings.filter((b) => b.accountId !== accountId);
-	if (!opts) return withoutAccount;
-	return [...withoutAccount, { bankId: opts.bankId, packageName: opts.packageName, accountId }];
+	const withoutWallet = bankBindings.filter((b) => b.walletId !== walletId);
+	if (!opts) return withoutWallet;
+	return [...withoutWallet, { bankId: opts.bankId, packageName: opts.packageName, walletId }];
 }
 
 function storageKey(userId: string): string {
@@ -110,12 +110,12 @@ function bindingsPayload(settings: InterceptSettings): NotificationInterceptBind
 		bank_bindings: settings.bankBindings.map((b) => ({
 			package_name: b.packageName,
 			bank_id: b.bankId,
-			account_id: b.accountId
+			wallet_id: b.walletId
 		})),
 		card_bindings: settings.cardBindings.map((c) => ({
 			bank_id: c.bankId,
 			last4: c.last4,
-			account_id: c.accountId
+			wallet_id: c.walletId
 		}))
 	};
 }
@@ -127,12 +127,12 @@ function bindingsFromServer(
 		bankBindings: (remote.bank_bindings ?? []).map((b) => ({
 			packageName: b.package_name,
 			bankId: b.bank_id,
-			accountId: b.account_id
+			walletId: b.wallet_id
 		})),
 		cardBindings: (remote.card_bindings ?? []).map((c) => ({
 			bankId: c.bank_id,
 			last4: normalizeLast4(c.last4),
-			accountId: c.account_id
+			walletId: c.wallet_id
 		}))
 	};
 }
@@ -142,14 +142,14 @@ function hasBindings(settings: Pick<InterceptSettings, 'bankBindings' | 'cardBin
 }
 
 function bankBindingKey(b: BankBinding): string {
-	return b.accountId;
+	return b.walletId;
 }
 
 function cardBindingKey(c: { bankId: string; last4: string }): string {
 	return `${c.bankId}:${c.last4}`;
 }
 
-/** Union of local and remote; same account / same card → local wins (active device). */
+/** Union of local and remote; same wallet / same card → local wins (active device). */
 export function mergeInterceptBindings(
 	local: Pick<InterceptSettings, 'bankBindings' | 'cardBindings'>,
 	remote: Pick<InterceptSettings, 'bankBindings' | 'cardBindings'>
@@ -172,7 +172,7 @@ function bindingsPayloadEqual(
 ): boolean {
 	const norm = (p: NotificationInterceptBindings) =>
 		JSON.stringify({
-			bank_bindings: [...p.bank_bindings].sort((x, y) => x.account_id.localeCompare(y.account_id)),
+			bank_bindings: [...p.bank_bindings].sort((x, y) => x.wallet_id.localeCompare(y.wallet_id)),
 			card_bindings: [...p.card_bindings].sort((x, y) =>
 				`${x.bank_id}:${x.last4}`.localeCompare(`${y.bank_id}:${y.last4}`)
 			)
@@ -239,15 +239,15 @@ export function saveInterceptSettings(
 		bankBindings: settings.bankBindings.map((b) => ({
 			packageName: b.packageName,
 			bankId: b.bankId,
-			accountId: b.accountId
+			walletId: b.walletId
 		})),
 		cardBindings: settings.cardBindings
 			.map((c) => ({
 				bankId: c.bankId,
 				last4: normalizeLast4(c.last4),
-				accountId: c.accountId
+				walletId: c.walletId
 			}))
-			.filter((c) => c.last4.length === 4 && c.accountId)
+			.filter((c) => c.last4.length === 4 && c.walletId)
 	};
 	writeStorage(storageKey(userId), JSON.stringify(normalized));
 	if (!opts?.skipServer) {

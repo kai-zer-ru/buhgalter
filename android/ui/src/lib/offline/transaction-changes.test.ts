@@ -10,7 +10,7 @@ import type { Transaction, TransactionList } from '$lib/api/client';
 
 function tx(partial: Partial<Transaction> & { id: string }): Transaction {
 	return {
-		account_id: 'acc-1',
+		wallet_id: 'acc-1',
 		type: 'expense',
 		kind: 'manual',
 		amount: 1000,
@@ -38,7 +38,7 @@ describe('applyTransactionChanges', () => {
 	it('removes a deleted old operation from every cached list', () => {
 		const old = tx({ id: 'old-1', transaction_date: '2025-04-01 10:00:00' });
 		writeRefCache(HOME_PAST_TRANSACTIONS_PATH, listOf([old]));
-		writeRefCache('/api/v1/transactions?account_id=acc-1&page=1', listOf([old]));
+		writeRefCache('/api/v2/transactions?wallet_id=acc-1&page=1', listOf([old]));
 		applyTransactionChanges([
 			{
 				id: 0,
@@ -55,7 +55,7 @@ describe('applyTransactionChanges', () => {
 
 		expect(readRefCache<TransactionList>(HOME_PAST_TRANSACTIONS_PATH)?.data).toEqual([]);
 		expect(
-			readRefCache<TransactionList>('/api/v1/transactions?account_id=acc-1&page=1')?.data
+			readRefCache<TransactionList>('/api/v2/transactions?wallet_id=acc-1&page=1')?.data
 		).toEqual([]);
 		expect(lookupServerTransaction('old-1')).toBeNull();
 	});
@@ -86,7 +86,7 @@ describe('applyTransactionChanges', () => {
 	});
 
 	it('does not insert into page 2 lists', () => {
-		const path = '/api/v1/transactions?limit=10&page=2&sort=date_desc';
+		const path = '/api/v2/transactions?limit=10&page=2&sort=date_desc';
 		writeRefCache(path, listOf([tx({ id: 'page2' })]));
 		applyTransactionChanges([
 			{
@@ -116,7 +116,7 @@ describe('applyTransactionChanges', () => {
 	});
 
 	it('does not recount an older operation already covered by meta.total', () => {
-		const path = '/api/v1/transactions?kind=manual&limit=1&page=1&sort=date_desc';
+		const path = '/api/v2/transactions?kind=manual&limit=1&page=1&sort=date_desc';
 		const recent = tx({ id: 'new', transaction_date: '2026-09-01 10:00:00' });
 		writeRefCache(path, { data: [recent], meta: { page: 1, limit: 1, total: 10 } });
 		const older = tx({ id: 'old', transaction_date: '2020-01-01 10:00:00' });
@@ -172,8 +172,8 @@ describe('applyTransactionChanges', () => {
 		expect(cached?.meta.total).toBe(6);
 	});
 
-	it('keeps the incoming transfer leg on that account list', () => {
-		const path = '/api/v1/transactions?account_id=acc-2&limit=10&page=1&sort=date_desc';
+	it('keeps the incoming transfer leg on that wallet list', () => {
+		const path = '/api/v2/transactions?wallet_id=acc-2&limit=10&page=1&sort=date_desc';
 		writeRefCache(path, { data: [], meta: { page: 1, limit: 10, total: 0 } });
 		applyTransactionChanges([
 			{
@@ -183,7 +183,7 @@ describe('applyTransactionChanges', () => {
 				occurred_at: '2026-09-07 10:00:00',
 				transaction: tx({
 					id: 'in',
-					account_id: 'acc-2',
+					wallet_id: 'acc-2',
 					type: 'transfer',
 					transfer_group_id: 'g',
 					transfer_is_out: false

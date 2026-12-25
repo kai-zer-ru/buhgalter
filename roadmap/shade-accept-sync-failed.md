@@ -15,7 +15,7 @@
 
 ## Причина
 
-Shade Accept (`DraftNotifyHttp`) отправляет `transaction_date` в RFC3339 (ISO из `occurredAt`). API `POST /transactions` / `/transfers` принимает только `YYYY-MM-DD HH:MM:SS` (`timeutil.ParseUTC`). Ответ 400 → native fallback в JS outbox с тем же ISO → `markOutboxFailed`.
+Shade Accept (`DraftNotifyHttp`) отправляет `transaction_date` в RFC3339 (ISO из `occurredAt`). API `POST /transactions` / `/transfers` принимает только `YYYY-MM-DD HH:MM:SS` (`time_util.ParseUTC`). Ответ 400 → native fallback в JS outbox с тем же ISO → `markOutboxFailed`.
 
 Форма использует `fromDatetimeLocalValue` → Layout, поэтому правка помогает.
 

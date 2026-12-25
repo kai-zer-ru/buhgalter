@@ -26,7 +26,7 @@ describe('intercept drafts', () => {
 	});
 
 	it('adds and lists drafts', () => {
-		const d = addInterceptDraft(purchase, { accountId: 'a1' }, 'user-1');
+		const d = addInterceptDraft(purchase, { walletId: 'a1' }, 'user-1');
 		expect(d).not.toBeNull();
 		expect(listInterceptDrafts('user-1')).toHaveLength(1);
 		expect(countInterceptDrafts('user-1')).toBe(1);
@@ -35,7 +35,7 @@ describe('intercept drafts', () => {
 	it('counts a unique transfer pair as one item', () => {
 		addInterceptDraft(
 			{ ...purchase, rawHash: 'exp', kind: 'purchase', bankId: 'tinkoff' },
-			{ accountId: 'acc-t' },
+			{ walletId: 'acc-t' },
 			'user-1'
 		);
 		addInterceptDraft(
@@ -47,7 +47,7 @@ describe('intercept drafts', () => {
 				packageName: 'ru.sberbankmobile',
 				merchantText: 'Пополнение'
 			},
-			{ accountId: 'acc-s' },
+			{ walletId: 'acc-s' },
 			'user-1'
 		);
 		expect(listInterceptDrafts('user-1')).toHaveLength(2);
@@ -60,7 +60,7 @@ describe('intercept drafts', () => {
 		expect(listInterceptDrafts('user-1')).toHaveLength(1);
 	});
 
-	it('dedupes push vs SMS by amount/merchant within 2h', () => {
+	it('dedupes push vs SMS by amount/shop within 2h', () => {
 		addInterceptDraft(purchase, { merchantName: 'Shop' }, 'user-1');
 		const fromSms: ParsedPurchase = {
 			...purchase,
@@ -71,7 +71,7 @@ describe('intercept drafts', () => {
 		expect(listInterceptDrafts('user-1')).toHaveLength(1);
 	});
 
-	it('allows same amount different merchant', () => {
+	it('allows same amount different shop', () => {
 		addInterceptDraft(purchase, { merchantName: 'Shop A' }, 'user-1');
 		const other: ParsedPurchase = {
 			...purchase,
@@ -140,7 +140,7 @@ describe('intercept drafts', () => {
 		expect(listInterceptDrafts('user-1')).toHaveLength(0);
 	});
 
-	it('removes draft matching cancel by amount and merchant', () => {
+	it('removes draft matching cancel by amount and shop', () => {
 		addInterceptDraft(
 			{
 				bankId: 'yandex',

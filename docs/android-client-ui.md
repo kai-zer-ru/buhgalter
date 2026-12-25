@@ -29,12 +29,12 @@
 | `/transfers/[groupId]/edit` | Редактирование перевода |
 | `/debts/new?direction=lent\|borrowed` | Дать в долг / взять в долг |
 | `/debts/[id]/settle` | Погашение долга |
-| `/accounts/[id]/charge-fee` | Комиссия по кредитной карте |
-| `/accounts/[id]/change-limit` | Изменить кредитный лимит (только онлайн) |
-| `/accounts/[id]/auto-topup` | Автопополнение счёта |
+| `/wallets/[id]/charge-fee` | Комиссия по кредитной карте |
+| `/wallets/[id]/change-limit` | Изменить кредитный лимит (только онлайн) |
+| `/wallets/[id]/auto-topup` | Автопополнение счёта |
 | `/credits/[id]/pay` | Платёж по кредиту |
 | `/credits/[id]/complete` | Досрочное закрытие |
-| `/credits/[id]/change-account` | Смена счёта списания |
+| `/credits/[id]/change-wallet` | Смена счёта списания |
 | `/credits/[id]/debit-time` | Время автосписания |
 | `/credits/[id]/change-name` | Переименование |
 | `/credits/[id]/change-bank` | Смена банка |
@@ -55,7 +55,7 @@
 | **Мастер кредита** (`/credits/new/*`) | Шаги и финал — `gotoReplace` (один слот мастера) |
 | **Отмена / «Назад» в шапке** (`FormPageShell`) | `onback` или `leaveForm(backHref)` / `history.back()` |
 
-Ссылки на формы передают `from` (напр. «Новый счёт» с `/accounts` → `/accounts/new?from=%2Faccounts`).
+Ссылки на формы передают `from` (напр. «Новый счёт» с `/wallets` → `/wallets/new?from=%2Fwallets`).
 
 Хелперы URL — `$lib/android/form-routes.ts` (`AppHref`); динамический `goto`/`resolve` — `resolveAppPath` / `gotoReplace` / `leaveForm` в `form-nav.ts`. Не оборачивать произвольный `string` в typed `resolve` — см. [ui-sveltekit-checks.md](ui-sveltekit-checks.md).
 
@@ -63,13 +63,13 @@
 
 ### Баланс счёта после мутаций
 
-На карточке счёта (`/accounts/[id]`) после сохранения операции `dataRefreshTick` перезагружает **счёт + баланс + список** (не только операции). Успешный `POST`/`PUT`/`PATCH`/`DELETE` в Android `client.ts` вызывает `clearRefCache({ preserveAuthMe: true })` + `invalidateApiCache`: снимки разделов **остаются** (офлайн-карточки должника/счёта/кредита не пропадают), следующий онлайн-GET идёт в сеть. Если `/accounts` пуст — seed из `ui/meta`. Онлайн-write во всех offline wrappers → `afterOnlineWrite` (`dataRefreshTick`); без этого delete/save на списке (без remount формы) оставлял stale UI до sync.
+На карточке счёта (`/wallets/[id]`) после сохранения операции `dataRefreshTick` перезагружает **счёт + баланс + список** (не только операции). Успешный `POST`/`PUT`/`PATCH`/`DELETE` в Android `client.ts` вызывает `clearRefCache({ preserveAuthMe: true })` + `invalidateApiCache`: снимки разделов **остаются** (офлайн-карточки должника/счёта/кредита не пропадают), следующий онлайн-GET идёт в сеть. Если `/wallets` пуст — seed из `ui/meta`. Онлайн-write во всех offline wrappers → `afterOnlineWrite` (`dataRefreshTick`); без этого delete/save на списке (без remount формы) оставлял stale UI до sync.
 
 ### Селект счетов в формах
 
-В списках счетов форм (`accountSelectOptions`, `transferAccountOptions`) порядок как на главной и `/accounts`: `cash` → `bank` (внутри типа основной первым), затем кредитные карты. Хелпер `sortAccountsForSelect` — через `groupAccountsByType`.flat(). Кредитную карту нельзя сделать основной (`canSetAsPrimary`).
+В списках счетов форм (`walletSelectOptions`, `transferWalletOptions`) порядок как на главной и `/wallets`: `cash` → `bank` (внутри типа основной первым), затем кредитные карты и накопления `deposit`. Хелпер `sortWalletsForSelect` — через `groupWalletsByType`.flat(). Кредитную карту и `deposit` нельзя сделать основными (`canSetAsPrimary`).
 
-На главной и `/accounts` блок «Мои средства» — `groupAccountsByType`: сначала `cash`, затем `bank`, внутри типа основной первым.
+На главной и `/wallets` блоки — `groupWalletsByType`: «Мои средства» (`cash`, затем `bank`, внутри типа основной первым), «Кредитные средства», «Накопления».
 
 ### Создание кредита (пошаговый мастер)
 
@@ -98,7 +98,7 @@
 | Раздел | Маршруты |
 |--------|----------|
 | Главная | `/` |
-| Счета | `/accounts`, `/accounts/new`, `/accounts/[id]` — редактирование: поле «Начальный баланс» из `initial_balance`, не `balance_display` ([data-model.md](data-model.md)) |
+| Счета | `/wallets`, `/wallets/new`, `/wallets/[id]` — редактирование: поле «Начальный баланс» из `initial_balance`, не `balance_display` ([data-model.md](data-model.md)). На `/wallets/[id]` поля правки стоят сеткой: с `sm` по два в ряд, на широком экране по три. Подписи — `.field-label`, поля одного ряда на одной высоте. У кредитки лимит в форме правки — `MoneyInput` только для чтения |
 | Операции | `/transactions`, `/transactions/new`, `/transactions/[id]/edit`, `/transfers/new`, `/transfers/[groupId]/edit` |
 | Долги | `/debts`, `/debts/[id]/settle`, `/debtors/[id]` |
 | Кредиты | `/credits`, `/credits/new/*` (мастер), `/credits/[id]` и подмаршруты действий. Деталь кредита в SWR (`GET /credits/{id}`); слушает **path-aware** `refCacheUpdate` (+ `dataRefreshTick`), **не** `refCacheTick` — иначе без `assignIfChanged` залипал «Обновляем данные…». Фоновый soft-refresh через `assignIfChanged`. После оплаты список активных не подменяется одним кредитом (`onCreditUpdated` патчит только уже лежащий GET) |
@@ -128,7 +128,7 @@
 | Безопасность | `/settings/security` |
 | Сервер | `/settings/server` |
 | API-токены | `/settings/tokens` |
-| Семья / команда | `/settings/household` (флаг `household`); `kind` family/team; accept `/settings/household/accept?code=`; scheme `ru.kai_zer.buhgalter://invite/{code}` → `/invite/{code}` → accept. QR: камера и файл, `parseInviteQr`. Чужой host — предупреждение и блок, только если задан внешний URL профиля и host не LAN и не он; без внешнего URL код принимается на текущем сервере. Online-only. После смены membership, share и unshare — `resetCachesAfterMembershipChange` (ref-cache, ledger, виджеты). Счета: бейдж «Семья», share/unshare, тумблер семейного счёта; личные «Мои средства» и «Кредитные» под одним заголовком. Главная/статистика/бюджет — сегмент Всё/Личное/Семья (или Команда); виджеты `scope=all`. См. [household.md](household.md) |
+| Семья / команда | `/settings/family` (флаг `family`); `kind` family/team; accept `/settings/family/accept?code=`; scheme `ru.kai_zer.buhgalter://invite/{code}` → `/invite/{code}` → accept. QR: камера и файл, `parseInviteQr`. Чужой host — предупреждение и блок, только если задан внешний URL профиля и host не LAN и не он; без внешнего URL код принимается на текущем сервере. Online-only. После смены membership, share и unshare — `resetCachesAfterMembershipChange` (ref-cache, ledger, виджеты). Счета: бейдж «Семья», share/unshare, тумблер семейного счёта; личные «Мои средства» и «Кредитные» под одним заголовком. Главная/статистика/бюджет — сегмент Всё/Личное/Семья (или Команда); виджеты `scope=all`. См. [household.md](household.md) |
 | Банковские уведомления | `/settings/bank-notifications` (push банков и кошельков + SMS; тумблер «Уведомления в шторке» — Accept/Reject без открытия приложения; черновики — `/settings/bank-notifications/drafts`; уникальная пара расход+пополнение — одна карточка перевода) |
 | Импорт / экспорт | `/settings/import` — Cubux (операции) и [«Бухгалтер»](import/buhgalter.md) (полный перенос учёта) |
 
@@ -141,7 +141,7 @@
 | Раздел | Маршрут |
 |--------|---------|
 | Система | `/admin/system` |
-| Бэкапы | `/admin/backups` |
+| Бэкапы | `/admin/backups`. Восстановление — фоновая задача: пока она идёт, форма недоступна, в том числе после перезапуска экрана. Статус идёт по WebSocket `/api/v2/restore/ws`, без опроса `GET /restore/jobs/{id}`. |
 | Диагностика | `/admin/diagnostics` |
 
 Управление пользователями (`/admin/users`) и переключатели модулей (`PUT /admin/features`) — только в веб-версии. Android читает `GET /features` и скрывает выключенные разделы, но не даёт их настраивать.
@@ -152,9 +152,9 @@
 - **Выйти** слева, **версия APK** справа (`android/ui/package.json` → `__APP_VERSION__` при сборке)
 - Клик по версии **закрывает drawer**, открывает попап «Версии» и **сразу** запрашивает `GET /version/check` (обход суточного кэша)
 - Попап: версия сервера, версия приложения, ссылка «Скачать APK» (GitHub release серверной версии), предупреждение при рассинхроне версий
-- Значок **!** у версии в drawer — когда версия приложения **старше** `current_version` с `GET /api/v1/version/check` (`app < server`)
+- Значок **!** у версии в drawer — когда версия приложения **старше** `current_version` с `GET /api/v2/version/check` (`app < server`)
 - При офлайне в попапе версия сервера «Недоступно», ссылка на APK скрыта
-- При `app < server` клиент подтягивает UI-строки с `GET /api/v1/ui/i18n/{lang}` (см. [android-client-platform.md](android-client-platform.md#локализация-android))
+- При `app < server` клиент подтягивает UI-строки с `GET /api/v2/ui/i18n/{lang}` (см. [android-client-platform.md](android-client-platform.md#локализация-android))
 - **«Поделиться»** из другого приложения (текст / изображение) открывает `/transactions/new?type=expense` с префиллом описания
 
 ## Блокировка приложения
@@ -184,7 +184,7 @@
 
 1. Требуется **Wi‑Fi** (не мобильная сеть).
 2. Параллельно: **mDNS** (`_buhgalter._tcp`, ~4 с, plugin `LanDiscovery`) и **скан /24** на порту API (8765).
-3. Каждый кандидат проверяется через `GET /api/v1/health`.
+3. Каждый кандидат проверяется через `GET /api/v2/health`.
 4. В списке: LAN-адрес (`192.168.x.x:8765`), версия, статус БД; если сервер вернул `external_url` (внешний URL из админки) — строка «Внешний: domain» (reverse DNS по IP **не** используется).
 5. Тап по строке подставляет **LAN URL** в форму (не HTTPS-домен).
 
@@ -192,7 +192,7 @@
 
 ## Главная
 
-- Сводка по счетам (включая кредитные карты), карточка долгов, виджет бюджета месяца — как в веб-дашборде. «Итого» — строки `totals_by_currency` (валюта профиля первая). На `/accounts/new` — селектор валюты из `GET /currencies`; на `/stats` и `/budget` — чипы валюты при нескольких счетах разных валют.
+- Сводка по счетам (включая кредитные карты), карточка долгов, виджет бюджета месяца — как в веб-дашборде. «Итого» — строки `totals_by_currency` (валюта профиля первая). На `/wallets/new` — селектор валюты из `GET /currencies`; на `/stats` и `/budget` — чипы валюты при нескольких счетах разных валют.
 - Последние операции (ручные и плановые)
 - Создание дохода / расхода / перевода; из меню операции — повтор, «сделать периодической» (`/recurring-operations?from_tx=`), «сделать подпиской» / «прикрепить к подписке» (`/subscriptions/new?from_tx=` / `/subscriptions?attach_tx=`), **«прикрепить чек»** (`/receipts/attach?attach_tx=` — online-only, модуль `receipt_scanner` + токен на сервере; см. [receipt-scanner.md](receipt-scanner.md)). У платежа кредита (`credit_payment_linked`) пунктов подписки нет: **«Изменить время»** меняет только час и минуту этой операции, день и время автосписания кредита остаются
 - **Import чека** — кнопка **«Чек»** → `/receipts/import` (online-only). **Attach / просмотр / открепление** — меню операции, маршруты `/receipts/attach`, `/receipts/[id]`. Подробно: [android-client-receipts.md](android-client-receipts.md), [receipt-scanner.md](receipt-scanner.md).
@@ -219,7 +219,7 @@
 4. **Первая загрузка без кеша** — inline-ошибка в `PageLoadGate`, toast **не** дублируется.
 5. **Шапка, крошки, фильтры** — остаются видимыми; gate оборачивает только тело списка / формы (как пустые состояния в [ui-empty-states.md](ui-empty-states.md)).
 6. **Повторить** — `onretry` вызывает ту же `load()` / `loadAll()`, что и при mount.
-7. **Главная** — `PageLoadGate` с «Повторить» и `common.server_unavailable` только без снимка dashboard (уже показанная сводка или `GET /api/v1/dashboard` в ref-cache). Снимок есть — сводка остаётся, офлайн показывает полоску `offline.noConnection` («Нет соединения»); неудачный refresh заглушку не ставит; списки главной не тостят `common.server_unavailable`. Успешный `getDashboard` или запись снимка прогревом снимает заглушку в том же процессе. Неготовые списки не прячут сводку и не запускают foreground-загрузку, которая её прячет. Прочие экраны без изменений: фон с уже показанными данными — toast (п. 3), первая загрузка без кеша — gate без второго toast (п. 4).
+7. **Главная** — `PageLoadGate` с «Повторить» и `common.server_unavailable` только без снимка dashboard (уже показанная сводка или `GET /api/v2/dashboard` в ref-cache). Снимок есть — сводка остаётся, офлайн показывает полоску `offline.noConnection` («Нет соединения»); неудачный refresh заглушку не ставит; списки главной не тостят `common.server_unavailable`. Успешный `getDashboard` или запись снимка прогревом снимает заглушку в том же процессе. Неготовые списки не прячут сводку и не запускают foreground-загрузку, которая её прячет. Прочие экраны без изменений: фон с уже показанными данными — toast (п. 3), первая загрузка без кеша — gate без второго toast (п. 4).
 
 ### Пример
 

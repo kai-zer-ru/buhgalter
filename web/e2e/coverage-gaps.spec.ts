@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { login, apiJSON, restoreAdminSession, waitAppReady } from './helpers/auth';
 import { advanceImportToPreview, commitImportFromPreview } from './helpers/import';
-import { createCashAccount, createIncome } from './helpers/setup-data';
+import { createCashWallet, createIncome } from './helpers/setup-data';
 import {
 	confirmDialog,
 	expectToast,
@@ -33,10 +33,146 @@ test('setup redirects when already configured', async ({ page }) => {
 	await expect(page).not.toHaveURL(/\/setup\/?$/);
 });
 
-test('register creates account when registration is enabled', async ({ page }) => {
+async function mockUnconfiguredSetup(
+	page: import('@playwright/test').Page,
+	candidates: { filename: string }[] = []
+) {
+	const state = { configured: false };
+	await page.route('**/api/v2/setup/status', async (route) => {
+		await route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				configured: state.configured,
+				database: 'PostgreSQL',
+				registration_enabled: false,
+				external_url: '',
+				user_data_empty: !state.configured,
+				v1_import_candidates: state.configured ? [] : candidates
+			})
+		});
+	});
+	return state;
+}
+
+test('unconfigured root opens setup instead of login', async ({ page }) => {
+	await page.context().clearCookies();
+	await mockUnconfiguredSetup(page);
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/setup\/?$/, { timeout: 20_000 });
+	await expect(page.getByRole('heading', { name: 'Создайте администратора' })).toBeVisible();
+});
+
+test('old db import opens login when setup completes', async ({ page }) => {
+	await page.context().clearCookies();
+	const setup = await mockUnconfiguredSetup(page, [{ filename: 'buhgalter.db' }]);
+	let restorePosted = false;
+	await page.route('**/api/v2/setup/restore', async (route) => {
+		setup.configured = true;
+		restorePosted = true;
+		await route.fulfill({
+			status: 202,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				id: 'restore-job-1',
+				status: 'queued',
+				source: 'setup',
+				created_at: '2026-01-01T00:00:00Z'
+			})
+		});
+	});
+	await page.routeWebSocket('**/api/v2/restore/ws', (ws) => {
+		ws.send(
+			JSON.stringify({
+				v: 1,
+				type: 'hello'
+			})
+		);
+		if (!restorePosted) return;
+		ws.send(
+			JSON.stringify({
+				v: 1,
+				type: 'restore.done',
+				job_id: 'restore-job-1',
+				status: 'done',
+				source: 'setup',
+				configured: true
+			})
+		);
+	});
+	await page.goto('/setup');
+	await page.getByRole('button', { name: 'Импортировать' }).click();
+	await expect(page).toHaveURL(/\/login\/?$/, { timeout: 20_000 });
+	await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+});
+
+test('setup restore in progress stays locked after reload', async ({ page }) => {
+	await page.context().clearCookies();
+	await page.route('**/api/v2/setup/status', async (route) => {
+		await route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				configured: false,
+				database: 'PostgreSQL',
+				registration_enabled: false,
+				external_url: '',
+				user_data_empty: true,
+				v1_import_candidates: [{ filename: 'buhgalter.db' }],
+				restore_running: true,
+				restore_job: {
+					id: 'restore-job-reload',
+					status: 'running',
+					source: 'setup',
+					created_at: '2026-01-01T00:00:00Z'
+				}
+			})
+		});
+	});
+	await page.routeWebSocket('**/api/v2/restore/ws', (ws) => {
+		ws.send(JSON.stringify({ v: 1, type: 'hello' }));
+		ws.send(
+			JSON.stringify({
+				v: 1,
+				type: 'restore.progress',
+				job_id: 'restore-job-reload',
+				status: 'running',
+				source: 'setup'
+			})
+		);
+	});
+	await page.goto('/setup');
+	await expect(page.getByRole('button', { name: 'Восстановление…' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Импортировать' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Завершить настройку' })).toBeDisabled();
+});
+
+test('already configured restore opens login instead of staying on setup', async ({ page }) => {
+	await page.context().clearCookies();
+	const setup = await mockUnconfiguredSetup(page, [{ filename: 'buhgalter.db' }]);
+	await page.route('**/api/v2/setup/restore', async (route) => {
+		setup.configured = true;
+		await route.fulfill({
+			status: 409,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				error: {
+					code: 'ALREADY_CONFIGURED',
+					message: 'Начальная настройка уже выполнена'
+				}
+			})
+		});
+	});
+	await page.goto('/setup');
+	await page.getByRole('button', { name: 'Импортировать' }).click();
+	await expect(page).toHaveURL(/\/login\/?$/, { timeout: 20_000 });
+	await expect(page.getByText('Начальная настройка уже выполнена')).toHaveCount(0);
+});
+
+test('register creates wallet when registration is enabled', async ({ page }) => {
 	const tag = Date.now();
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: true
 	});
 
@@ -57,11 +193,11 @@ test('register creates account when registration is enabled', async ({ page }) =
 	const users = await apiJSON<{ id: string; login: string; status: string }[]>(
 		page,
 		'GET',
-		'/api/v1/admin/users'
+		'/api/v2/admin/users'
 	);
 	const created = users.find((u) => u.login === loginName);
 	expect(created).toBeTruthy();
-	await apiJSON(page, 'PUT', `/api/v1/admin/users/${created!.id}/status`, { status: 'active' });
+	await apiJSON(page, 'PUT', `/api/v2/admin/users/${created!.id}/status`, { status: 'active' });
 
 	await page.context().clearCookies();
 	await page.goto('/login');
@@ -77,7 +213,7 @@ test('register creates account when registration is enabled', async ({ page }) =
 	await expect(page.locator('#display')).toHaveValue(`E2E Reg ${tag}`);
 
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: false
 	});
 });
@@ -107,7 +243,7 @@ test('admin root saves system settings', async ({ page }) => {
 
 test('create credit from credits list UI', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Credit UI Acc ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Credit UI Acc ${tag}`);
 	const creditName = `E2E UI Credit ${tag}`;
 
 	await page.goto('/credits');
@@ -118,7 +254,7 @@ test('create credit from credits list UI', async ({ page }) => {
 	await expect(modal.getByRole('heading', { name: 'Новый кредит' })).toBeVisible();
 	await modal.getByRole('textbox', { name: 'Название' }).fill(creditName);
 	await modal.getByRole('textbox', { name: 'Сумма кредита' }).fill('5000');
-	await selectLabeledCombobox(page, 'Счёт списания', { label: account.name });
+	await selectLabeledCombobox(page, 'Счёт списания', { label: wallet.name });
 	await expect(modal.getByText(/Сумма:\s*\d/)).toBeVisible({ timeout: 15_000 });
 	await modal.getByRole('button', { name: 'Сохранить' }).click();
 	await expect(modal).toHaveCount(0, { timeout: 15_000 });
@@ -128,15 +264,15 @@ test('create credit from credits list UI', async ({ page }) => {
 
 test('edit income on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Inc Edit ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Inc Edit ${tag}`);
 	const description = `E2E income edit ${tag}`;
-	await createIncome(page, account.id, '145.50', description);
+	await createIncome(page, wallet.id, '145.50', description);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*145\\.50`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*145\\.50`) });
 	await rowMenuAction(page, row, 'Изменить');
 
 	const dialog = page.getByRole('dialog');
@@ -148,14 +284,14 @@ test('edit income on /transactions', async ({ page }) => {
 
 test('delete income on /transactions', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Inc Del ${tag}`);
-	await createIncome(page, account.id, '167.25', `E2E income delete ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Inc Del ${tag}`);
+	await createIncome(page, wallet.id, '167.25', `E2E income delete ${tag}`);
 
 	await page.goto('/transactions');
 	await waitAppReady(page);
-	await selectCombobox(page, 'tx-filter-account', { label: account.name });
+	await selectCombobox(page, 'tx-filter-wallet', { label: wallet.name });
 
-	const row = page.getByRole('row', { name: new RegExp(`${account.name}.*167\\.25`) });
+	const row = page.getByRole('row', { name: new RegExp(`${wallet.name}.*167\\.25`) });
 	await rowMenuAction(page, row, 'Удалить');
 	await confirmDialog(page);
 
@@ -164,10 +300,10 @@ test('delete income on /transactions', async ({ page }) => {
 
 test('edit expense from dashboard recent list', async ({ page }) => {
 	const tag = Date.now();
-	const account = await createCashAccount(page, `E2E Dash Edit ${tag}`);
+	const wallet = await createCashWallet(page, `E2E Dash Edit ${tag}`);
 	const description = `E2E dash edit ${tag}`;
-	await apiJSON(page, 'POST', '/api/v1/transactions', {
-		account_id: account.id,
+	await apiJSON(page, 'POST', '/api/v2/transactions', {
+		wallet_id: wallet.id,
 		type: 'expense',
 		amount: '55.40',
 		description,
@@ -195,29 +331,29 @@ test('edit expense from dashboard recent list', async ({ page }) => {
 	).toBeVisible({ timeout: 10_000 });
 });
 
-test('account detail desktop: create income', async ({ page }) => {
-	const account = await createCashAccount(page, `E2E Acc Income ${Date.now()}`);
+test('wallet detail desktop: create income', async ({ page }) => {
+	const wallet = await createCashWallet(page, `E2E Acc Income ${Date.now()}`);
 
 	await page.setViewportSize({ width: 1280, height: 720 });
-	await page.goto(`/accounts/${account.id}`);
+	await page.goto(`/wallets/${wallet.id}`);
 	await waitAppReady(page);
 
 	await page.getByRole('button', { name: 'Доход', exact: true }).click();
-	await fillTransactionForm(page, { amount: '120', account: account.name });
+	await fillTransactionForm(page, { amount: '120', wallet: wallet.name });
 	await expect(page.getByText('120.00').first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('import CSV commits transactions', async ({ page }) => {
 	const tag = Date.now();
-	const accountName = `E2E Import ${tag}`;
+	const walletName = `E2E Import ${tag}`;
 	const description = `E2E import row ${tag}`;
-	await createCashAccount(page, accountName);
+	await createCashWallet(page, walletName);
 
 	const today = new Date();
 	const dateStr = `${String(today.getDate()).padStart(2, '0')}.${String(today.getMonth() + 1).padStart(2, '0')}.${today.getFullYear()}`;
 	const csv = [
 		'Тип,Дата,Сумма списания,Валюта списания,Счет списания,Сумма пополнения,Валюта назначения,Счет пополнения,Категория,Subcategory,Описание,Проект,Пользователь',
-		`Расходы,${dateStr},75.00,RUB,${accountName},,,,Продукты,Молоко,${description},,Tester`
+		`Расходы,${dateStr},75.00,RUB,${walletName},,,,Продукты,Молоко,${description},,Tester`
 	].join('\n');
 	const csvPath = path.join(os.tmpdir(), `e2e-import-${tag}.csv`);
 	fs.writeFileSync(csvPath, csv, 'utf8');
@@ -235,7 +371,7 @@ test('import CSV commits transactions', async ({ page }) => {
 		const listed = await apiJSON<{ data: unknown[] }>(
 			page,
 			'GET',
-			`/api/v1/transactions?search=${encodeURIComponent(description)}`
+			`/api/v2/transactions?search=${encodeURIComponent(description)}`
 		);
 		expect(listed.data.length).toBeGreaterThan(0);
 	} finally {
@@ -244,11 +380,11 @@ test('import CSV commits transactions', async ({ page }) => {
 });
 
 test('login page shows register link when registration enabled', async ({ page }) => {
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: true
 	});
 
-	const status = await page.request.get('/api/v1/setup/status');
+	const status = await page.request.get('/api/v2/setup/status');
 	expect((await status.json()).registration_enabled).toBe(true);
 
 	await page.context().clearCookies();
@@ -260,7 +396,7 @@ test('login page shows register link when registration enabled', async ({ page }
 
 	await login(page);
 	await restoreAdminSession(page);
-	await apiJSON(page, 'PUT', '/api/v1/admin/features', {
+	await apiJSON(page, 'PUT', '/api/v2/admin/features', {
 		registration: false
 	});
 });

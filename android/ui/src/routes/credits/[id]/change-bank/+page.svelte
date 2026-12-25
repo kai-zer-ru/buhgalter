@@ -8,6 +8,7 @@
 	import FormPageShell from '$lib/components/FormPageShell.svelte';
 	import PageLoadGate from '$lib/components/PageLoadGate.svelte';
 	import Select from '$lib/components/Select.svelte';
+	import { bankSelectOptions } from '$lib/select-options';
 	import { toast } from '$lib/toast';
 	import { dataRefreshTick } from '$lib/offline/sync';
 	import { reportPageLoadFailure } from '$lib/page-load';
@@ -26,7 +27,7 @@
 
 	const bankOptions = $derived([
 		{ value: '', label: $_('credits.field.bankNotSelected') },
-		...banks.map((bank) => ({ value: bank.id, label: bank.name }))
+		...bankSelectOptions(banks)
 	]);
 
 	$effect(() => {

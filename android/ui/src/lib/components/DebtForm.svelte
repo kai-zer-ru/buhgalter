@@ -4,10 +4,10 @@
 	import { createDebt } from '$lib/offline/debts-api';
 	import {
 		getDebtor,
-		listAccounts,
+		listWallets,
 		listDebtors,
 		listDebts,
-		type Account,
+		type Wallet,
 		type Debt,
 		type Debtor
 	} from '$lib/api/client';
@@ -19,9 +19,9 @@
 	import FormPageShell from '$lib/components/FormPageShell.svelte';
 	import ModalShell from '$lib/components/ModalShell.svelte';
 	import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
-	import { defaultAccountId } from '$lib/accounts';
-	import { accountSelectOptions } from '$lib/select-options';
-	import { matchRefByName, refsForAccount } from '$lib/household/refs-for-account';
+	import { defaultWalletId } from '$lib/wallets';
+	import { walletSelectOptions } from '$lib/select-options';
+	import { matchRefByName, refsForWallet } from '$lib/family/refs-for-wallet';
 	import { toast } from '$lib/toast';
 	import {
 		fromDateLocalEnd,
@@ -69,10 +69,10 @@
 	let debtDateLocal = $state('');
 	let dueDateLocal = $state('');
 	let skipBalance = $state(false);
-	let accountId = $state('');
+	let walletId = $state('');
 	let description = $state('');
 	let debtors = $state<Debtor[]>([]);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let activeDebts = $state<Debt[]>([]);
 	let saving = $state(false);
 
@@ -85,9 +85,9 @@
 			{ value: 'borrowed', label: tr('debts.direction.borrowed') }
 		];
 	});
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === accountId));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
 	const scopedDebtors = $derived(
-		refsForAccount(skipBalance ? { scope: 'personal' } : selectedAcc, debtors)
+		refsForWallet(skipBalance ? { scope: 'personal' } : selectedAcc, debtors)
 	);
 	const debtorOptions = $derived.by(() => {
 		void $locale;
@@ -96,7 +96,7 @@
 			...scopedDebtors.map((debtor) => ({ value: debtor.id, label: debtor.name }))
 		];
 	});
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 
 	const pageTitle = $derived.by(() => {
 		void $locale;
@@ -122,7 +122,7 @@
 	$effect(() => {
 		const update = $refCacheUpdate;
 		if (!update || compact) return;
-		if (!refCachePathMatches(update.path, '/api/v1/debtors')) return;
+		if (!refCachePathMatches(update.path, '/api/v2/debtors')) return;
 		void reloadDebtors();
 	});
 
@@ -158,11 +158,11 @@
 		dueDateLocal = todayDateLocal(tz);
 		skipBalance = false;
 		description = '';
-		const [accountsRes, activeRes] = await Promise.allSettled([
-			listAccounts('active'),
+		const [walletsRes, activeRes] = await Promise.allSettled([
+			listWallets('active'),
 			listDebts({ settled: 'false' })
 		]);
-		accounts = accountsRes.status === 'fulfilled' ? accountsRes.value : [];
+		wallets = walletsRes.status === 'fulfilled' ? walletsRes.value : [];
 		activeDebts = activeRes.status === 'fulfilled' ? activeRes.value : [];
 		if (!compact) {
 			try {
@@ -178,10 +178,10 @@
 				// title falls back without name
 			}
 		}
-		accountId = defaultAccountId(accounts);
+		walletId = defaultWalletId(wallets);
 	}
 
-	function onDebtAccountChange() {
+	function onDebtWalletChange() {
 		const current = debtors.find((d) => d.id === debtorId);
 		const matched = matchRefByName(current, scopedDebtors);
 		if (current && !matched) {
@@ -227,7 +227,7 @@
 				due_date,
 				affects_balance: !skipBalance,
 				description: description.trim() || undefined,
-				account_id: !skipBalance ? accountId : undefined
+				wallet_id: !skipBalance ? walletId : undefined
 			});
 			if (variant !== 'page') {
 				open = false;
@@ -301,7 +301,7 @@
 					label={$_('debts.field.noBalance')}
 					onchange={() => {
 						skipBalance = !skipBalance;
-						onDebtAccountChange();
+						onDebtWalletChange();
 					}}
 				/>
 			</div>
@@ -309,10 +309,10 @@
 
 		{#if !skipBalance}
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={accountId}
-				options={accountOptions}
-				onchange={() => onDebtAccountChange()}
+				label={$_('transactions.field.wallet')}
+				bind:value={walletId}
+				options={walletOptions}
+				onchange={() => onDebtWalletChange()}
 				usePortal
 			/>
 		{/if}

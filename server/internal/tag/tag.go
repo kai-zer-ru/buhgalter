@@ -56,7 +56,7 @@ func ListByScope(ctx context.Context, db *sql.DB, sc auth.Scope, view, q string)
 	out := make([]Tag, 0, len(rows))
 	for _, row := range rows {
 		t := fromRow(row)
-		t.Scope = scope.AccountScope(sc, t.OwnerUserID)
+		t.Scope = scope.WalletScope(sc, t.OwnerUserID)
 		out = append(out, t)
 	}
 	return out, nil
@@ -126,7 +126,7 @@ func GetByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id string) (Tag,
 		return Tag{}, err
 	}
 	t := fromRow(row)
-	t.Scope = scope.AccountScope(sc, t.OwnerUserID)
+	t.Scope = scope.WalletScope(sc, t.OwnerUserID)
 	return t, nil
 }
 
@@ -167,7 +167,6 @@ func Delete(ctx context.Context, db *sql.DB, userID, id string) error {
 	return nil
 }
 
-// ResolveIDs merges tag_ids and tag_names (get-or-create), returns unique ids.
 func ResolveIDs(ctx context.Context, db *sql.DB, userID string, tagIDs, tagNames []string) ([]string, error) {
 	seen := make(map[string]struct{})
 	var out []string

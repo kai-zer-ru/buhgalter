@@ -13,13 +13,13 @@ export function parseFormReturnPath(raw: string | null, fallback = '/'): AppHref
 
 export function transactionNewPath(opts: {
 	type: 'expense' | 'income';
-	accountId?: string;
+	walletId?: string;
 	repeatId?: string;
 	templateId?: string;
 	from?: string;
 }): AppHref {
 	const params = new URLSearchParams({ type: opts.type });
-	if (opts.accountId) params.set('account', opts.accountId);
+	if (opts.walletId) params.set('wallet', opts.walletId);
 	if (opts.repeatId) params.set('repeat', opts.repeatId);
 	if (opts.templateId) params.set('template', opts.templateId);
 	if (opts.from) params.set('from', opts.from);
@@ -32,14 +32,14 @@ export function transactionEditPath(id: string, from?: string): AppHref {
 }
 
 export function transferNewPath(opts: {
-	accountId?: string;
+	walletId?: string;
 	payCardId?: string;
 	repeatId?: string;
 	templateId?: string;
 	from?: string;
 }): AppHref {
 	const params = new URLSearchParams();
-	if (opts.accountId) params.set('account', opts.accountId);
+	if (opts.walletId) params.set('wallet', opts.walletId);
 	if (opts.payCardId) params.set('payCard', opts.payCardId);
 	if (opts.repeatId) params.set('repeat', opts.repeatId);
 	if (opts.templateId) params.set('template', opts.templateId);
@@ -53,9 +53,9 @@ export function transferEditPath(groupId: string, from?: string): AppHref {
 	return href(`/transfers/${groupId}/edit${params}`);
 }
 
-export function accountNewPath(from?: string): AppHref {
-	if (!from) return href('/accounts/new');
-	return href(`/accounts/new?from=${encodeURIComponent(from)}`);
+export function walletNewPath(from?: string): AppHref {
+	if (!from) return href('/wallets/new');
+	return href(`/wallets/new?from=${encodeURIComponent(from)}`);
 }
 
 export function debtNewPath(opts: {
@@ -90,22 +90,22 @@ export function subscriptionEditPath(id: string, from?: string): AppHref {
 	return withFromQuery(`/subscriptions/${id}/edit`, from);
 }
 
-export function accountChargeFeePath(accountId: string, from?: string): AppHref {
-	return withFromQuery(`/accounts/${accountId}/charge-fee`, from);
+export function walletChargeFeePath(walletId: string, from?: string): AppHref {
+	return withFromQuery(`/wallets/${walletId}/charge-fee`, from);
 }
 
-export function accountChangeLimitPath(accountId: string, from?: string): AppHref {
-	return withFromQuery(`/accounts/${accountId}/change-limit`, from);
+export function walletChangeLimitPath(walletId: string, from?: string): AppHref {
+	return withFromQuery(`/wallets/${walletId}/change-limit`, from);
 }
 
-export function accountAutoTopupPath(accountId: string, from?: string): AppHref {
-	return withFromQuery(`/accounts/${accountId}/auto-topup`, from);
+export function walletAutoTopupPath(walletId: string, from?: string): AppHref {
+	return withFromQuery(`/wallets/${walletId}/auto-topup`, from);
 }
 
 export type CreditFormAction =
 	| 'pay'
 	| 'complete'
-	| 'change-account'
+	| 'change-wallet'
 	| 'debit-time'
 	| 'change-name'
 	| 'change-bank';
@@ -120,10 +120,10 @@ export function creditCreateStepPath(step: CreditCreateStep, from?: string): App
 	return withFromQuery(`/credits/new/${step}`, from);
 }
 
-export function receiptImportPath(opts?: { from?: string; accountId?: string }): AppHref {
+export function receiptImportPath(opts?: { from?: string; walletId?: string }): AppHref {
 	const params = new URLSearchParams();
 	if (opts?.from) params.set('from', opts.from);
-	if (opts?.accountId) params.set('account', opts.accountId);
+	if (opts?.walletId) params.set('wallet', opts.walletId);
 	const q = params.toString();
 	return href(q ? `/receipts/import?${q}` : '/receipts/import');
 }

@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady } from './helpers/auth';
-import { createCashAccount, createExpense } from './helpers/setup-data';
+import { createCashWallet, createExpense } from './helpers/setup-data';
 import { selectCombobox } from './helpers/transactions';
 
 test('stats filters by type expense', async ({ page }) => {
-	const account = await createCashAccount(page);
-	await createExpense(page, account.id, '31.00', 'E2E stats expense');
+	const wallet = await createCashWallet(page);
+	await createExpense(page, wallet.id, '31.00', 'E2E stats expense');
 
 	await page.goto('/stats');
 	await waitAppReady(page);
@@ -24,9 +24,9 @@ test('stats group by day updates period section', async ({ page }) => {
 });
 
 test('stats search shows matching operations', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const unique = `E2E stats search ${Date.now()}`;
-	await createExpense(page, account.id, '19.00', unique);
+	await createExpense(page, wallet.id, '19.00', unique);
 
 	await page.goto('/stats');
 	await waitAppReady(page);

@@ -6,7 +6,7 @@ import {
 	restoreAdminSession,
 	waitAppReady
 } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { confirmDialog, expectToast, rowMenuAction } from './helpers/ui';
 
 test('profile: change display name', async ({ page }) => {
@@ -29,7 +29,7 @@ test('profile: delete all ledger data', async ({ page }) => {
 	const tag = Date.now();
 	const loginName = `e2ewipe${tag}`;
 	await restoreAdminSession(page);
-	await apiJSON(page, 'POST', '/api/v1/admin/users', {
+	await apiJSON(page, 'POST', '/api/v2/admin/users', {
 		login: loginName,
 		password: 'Wipepass1',
 		password_confirm: 'Wipepass1',
@@ -46,7 +46,7 @@ test('profile: delete all ledger data', async ({ page }) => {
 		await expect(page).toHaveURL(/\/(\?.*)?$/, { timeout: 15_000 });
 		await waitAppReady(page);
 
-		await createCashAccount(page, `Wipe Acc ${tag}`);
+		await createCashWallet(page, `Wipe Acc ${tag}`);
 		await page.goto('/settings');
 		await waitAppReady(page);
 		await page.getByRole('button', { name: 'Удалить данные' }).click();
@@ -54,8 +54,8 @@ test('profile: delete all ledger data', async ({ page }) => {
 		await confirmDialog(page, 'Удалить данные');
 		await expectToast(page, 'success', 'Данные удалены');
 
-		const accounts = await apiJSON<unknown[]>(page, 'GET', '/api/v1/accounts');
-		expect(accounts).toEqual([]);
+		const wallets = await apiJSON<unknown[]>(page, 'GET', '/api/v2/wallets');
+		expect(wallets).toEqual([]);
 	} finally {
 		await restoreAdminSession(page);
 		await deleteAdminUserByLogin(page, loginName);

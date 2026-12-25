@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-const previewResetUserID = "00000000-0000-0000-0000-000000000001"
+const PreviewResetUserID = "00000000-0000-0000-0000-000000000001"
 
-func buildAdminResetURL(externalURL, userID string) string {
+func BuildAdminResetURL(externalURL, userID string) string {
 	base := trimExternalURL(externalURL)
 	userID = strings.TrimSpace(userID)
 	if base == "" || userID == "" {
@@ -16,9 +16,9 @@ func buildAdminResetURL(externalURL, userID string) string {
 	return base + "/admin/users?reset=" + url.QueryEscape(userID)
 }
 
-func resetURLPlaceholderValue(externalURL, localeCode, userID string) string {
-	if link := buildAdminResetURL(externalURL, userID); link != "" {
+func ResetURLPlaceholderValue(externalURL, localeCode, userID string) string {
+	if link := BuildAdminResetURL(externalURL, userID); link != "" {
 		return link
 	}
-	return externalURLMissingHint(localeCode)
+	return ExternalURLMissingHint(localeCode)
 }

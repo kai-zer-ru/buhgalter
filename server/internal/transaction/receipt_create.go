@@ -8,23 +8,22 @@ import (
 
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type ReceiptCreateInput struct {
-	AccountID        string
+	WalletID         string
 	Amount           int64
 	Description      *string
 	CategoryID       *string
 	SubcategoryID    *string
 	TransactionDate  time.Time
 	StoreID          *string
-	MerchantID       *string
+	ShopID           *string
 	ReceiptImportID  *string
 	ReceiptItemIndex *int64
 }
 
-// CreateWithReceipt inserts an expense linked to a receipt inside an open transaction.
 func CreateWithReceipt(ctx context.Context, db sqlcdb.DBTX, userID string, in ReceiptCreateInput) (string, error) {
 	if in.Amount <= 0 {
 		return "", ErrInvalidAmount
@@ -36,28 +35,28 @@ func CreateWithReceipt(ctx context.Context, db sqlcdb.DBTX, userID string, in Re
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	txDate := timeutil.FormatUTC(in.TransactionDate)
+	txDate := time_util.FormatUTC(in.TransactionDate)
 	if err := queries(db).InsertTransaction(ctx, sqlcdb.InsertTransactionParams{
-		ID:                id,
-		UserID:            userID,
-		AccountID:         in.AccountID,
-		Type:              "expense",
-		Kind:              kind,
-		Amount:            in.Amount,
-		Description:       in.Description,
-		CategoryID:        in.CategoryID,
-		SubcategoryID:     in.SubcategoryID,
-		TransferGroupID:   nil,
-		TransferAccountID: nil,
-		StoreID:           in.StoreID,
-		ReceiptImportID:   in.ReceiptImportID,
-		ReceiptItemIndex:  in.ReceiptItemIndex,
-		TransactionDate:   txDate,
-		AffectsBalance:    1,
-		SubscriptionID:    nil,
-		MerchantID:        in.MerchantID,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+		ID:               id,
+		UserID:           userID,
+		WalletID:         in.WalletID,
+		Type:             "expense",
+		Kind:             kind,
+		Amount:           in.Amount,
+		Description:      in.Description,
+		CategoryID:       in.CategoryID,
+		SubcategoryID:    in.SubcategoryID,
+		TransferGroupID:  nil,
+		TransferWalletID: nil,
+		StoreID:          in.StoreID,
+		ReceiptImportID:  in.ReceiptImportID,
+		ReceiptItemIndex: in.ReceiptItemIndex,
+		TransactionDate:  txDate,
+		AffectsBalance:   true,
+		SubscriptionID:   nil,
+		ShopID:           in.ShopID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}); err != nil {
 		return "", fmt.Errorf("insert transaction: %w", err)
 	}
@@ -72,7 +71,7 @@ func resolveKindTx(ctx context.Context, db sqlcdb.DBTX, userID string, txDate ti
 	if tz == "" {
 		tz = "Europe/Moscow"
 	}
-	future, err := timeutil.IsFutureInTZ(txDate, timeutil.NowUTC(), tz)
+	future, err := time_util.IsFutureInTZ(txDate, time_util.NowUTC(), tz)
 	if err != nil {
 		return "", err
 	}
@@ -82,12 +81,10 @@ func resolveKindTx(ctx context.Context, db sqlcdb.DBTX, userID string, txDate ti
 	return "manual", nil
 }
 
-// RefreshAccountBalances updates cached balances after batch receipt import.
-func RefreshAccountBalances(ctx context.Context, db *sql.DB, userID string, accountIDs ...string) error {
-	return refreshAccountBalances(ctx, db, userID, timeutil.NowUTC(), accountIDs...)
+func RefreshWalletBalances(ctx context.Context, db *sql.DB, userID string, walletIDs ...string) error {
+	return refreshWalletBalances(ctx, db, userID, time_util.NowUTC(), walletIDs...)
 }
 
-// ValidateActiveAccount checks account is active before receipt import.
-func ValidateActiveAccount(ctx context.Context, db *sql.DB, userID, accountID string) error {
-	return validateActiveAccount(ctx, db, userID, accountID)
+func ValidateActiveWallet(ctx context.Context, db *sql.DB, userID, walletID string) error {
+	return validateActiveWallet(ctx, db, userID, walletID)
 }

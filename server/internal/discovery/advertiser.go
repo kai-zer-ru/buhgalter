@@ -10,10 +10,8 @@ import (
 	"github.com/hashicorp/mdns"
 )
 
-// ServiceType is the DNS-SD service type advertised in LAN (client browses the same).
 const ServiceType = "_buhgalter._tcp"
 
-// Advertiser publishes the Buhgalter HTTP API via mDNS.
 type Advertiser struct {
 	server *mdns.Server
 	logger *slog.Logger
@@ -27,7 +25,6 @@ type AdvertiseConfig struct {
 	LocalIPv4    []net.IP
 }
 
-// NewAdvertiser builds an mDNS advertiser; call Start to publish.
 func NewAdvertiser(cfg AdvertiseConfig, logger *slog.Logger) (*Advertiser, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -63,7 +60,7 @@ func NewAdvertiser(cfg AdvertiseConfig, logger *slog.Logger) (*Advertiser, error
 	version := strings.TrimSpace(cfg.Version)
 	txt := []string{
 		"app=buhgalter",
-		"path=/api/v1/health",
+		"path=/api/v2/health",
 	}
 	if version != "" {
 		txt = append(txt, "version="+version)

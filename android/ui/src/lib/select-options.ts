@@ -1,12 +1,13 @@
 import { get } from 'svelte/store';
 import { _ } from 'svelte-i18n';
-import type { Account, Bank, Category, Subcategory, UIMetaAccountRef } from '$lib/api/client';
-import { sortAccountsForSelect } from '$lib/accounts';
-import { accountOwnership, accountOwnershipLabelKey } from '$lib/accounts/group-by-type';
-import { householdMe } from '$lib/household/membership';
+import type { Wallet, Bank, Category, Subcategory, UIMetaWalletRef } from '$lib/api/client';
+import { sortWalletsForSelect } from '$lib/wallets';
+import { walletOwnership, walletOwnershipLabelKey } from '$lib/wallets/group-by-type';
+import { familyMe } from '$lib/family/membership';
 
 export type SelectOptionIcon =
-	| { type: 'account'; accountType: Account['type']; bankIcon?: string | null }
+	| { type: 'wallet'; walletType: Wallet['type']; bankIcon?: string | null }
+	| { type: 'bank'; iconPath: string }
 	| { type: 'category'; icon: string };
 
 export type SelectOption = {
@@ -14,14 +15,14 @@ export type SelectOption = {
 	label: string;
 	disabled?: boolean;
 	header?: boolean;
-	badge?: 'household';
+	badge?: 'family';
 	icon?: SelectOptionIcon;
 };
 
-export function accountFromUIMetaRef(
-	acc: UIMetaAccountRef,
+export function walletFromUIMetaRef(
+	acc: UIMetaWalletRef,
 	banks: readonly Bank[]
-): Pick<Account, 'id' | 'name' | 'type' | 'bank_id' | 'bank_icon' | 'currency' | 'scope'> {
+): Pick<Wallet, 'id' | 'name' | 'type' | 'bank_id' | 'bank_icon' | 'currency' | 'scope'> {
 	return {
 		id: acc.id,
 		name: acc.name,
@@ -33,25 +34,25 @@ export function accountFromUIMetaRef(
 	};
 }
 
-export function accountsFromUIMeta(
-	refs: readonly UIMetaAccountRef[],
+export function walletsFromUIMeta(
+	refs: readonly UIMetaWalletRef[],
 	banks: readonly Bank[]
-): Pick<Account, 'id' | 'name' | 'type' | 'bank_id' | 'bank_icon' | 'currency' | 'scope'>[] {
-	return refs.map((acc) => accountFromUIMetaRef(acc, banks));
+): Pick<Wallet, 'id' | 'name' | 'type' | 'bank_id' | 'bank_icon' | 'currency' | 'scope'>[] {
+	return refs.map((acc) => walletFromUIMetaRef(acc, banks));
 }
 
-export function accountSelectIcon(acc: Pick<Account, 'type' | 'bank_icon'>): SelectOptionIcon {
-	return { type: 'account', accountType: acc.type, bankIcon: acc.bank_icon };
+export function walletSelectIcon(acc: Pick<Wallet, 'type' | 'bank_icon'>): SelectOptionIcon {
+	return { type: 'wallet', walletType: acc.type, bankIcon: acc.bank_icon };
 }
 
-export function accountRefSelectIcon(
-	acc: Pick<UIMetaAccountRef, 'type' | 'bank_id'>,
+export function walletRefSelectIcon(
+	acc: Pick<UIMetaWalletRef, 'type' | 'bank_id'>,
 	banks: readonly Bank[]
 ): SelectOptionIcon {
 	const bankIcon = acc.bank_id
 		? (banks.find((b) => b.id === acc.bank_id)?.icon_path ?? null)
 		: null;
-	return { type: 'account', accountType: acc.type, bankIcon };
+	return { type: 'wallet', walletType: acc.type, bankIcon };
 }
 
 export function categorySelectIcon(cat: Pick<Category, 'icon'>): SelectOptionIcon {
@@ -62,52 +63,52 @@ export function subcategorySelectIcon(sub: Pick<Subcategory, 'icon'>): SelectOpt
 	return { type: 'category', icon: sub.icon };
 }
 
-export function accountSelectOption(acc: Account, label?: string): SelectOption {
+export function walletSelectOption(acc: Wallet, label?: string): SelectOption {
 	return {
 		value: acc.id,
 		label: label ?? acc.name,
-		icon: accountSelectIcon(acc),
-		...(acc.scope === 'household' ? { badge: 'household' as const } : {})
+		icon: walletSelectIcon(acc),
+		...(acc.scope === 'family' ? { badge: 'family' as const } : {})
 	};
 }
 
-export function accountSelectOptions(
-	accounts: readonly Account[],
-	label?: (acc: Account) => string
+export function walletSelectOptions(
+	wallets: readonly Wallet[],
+	label?: (acc: Wallet) => string
 ): SelectOption[] {
-	const sorted = sortAccountsForSelect(accounts);
+	const sorted = sortWalletsForSelect(wallets);
 	const hasBoth =
-		sorted.some((acc) => accountOwnership(acc) === 'household') &&
-		sorted.some((acc) => accountOwnership(acc) === 'personal');
+		sorted.some((acc) => walletOwnership(acc) === 'family') &&
+		sorted.some((acc) => walletOwnership(acc) === 'personal');
 	const t = hasBoth ? get(_) : null;
 	const out: SelectOption[] = [];
-	let lastOwnership: ReturnType<typeof accountOwnership> | null = null;
+	let lastOwnership: ReturnType<typeof walletOwnership> | null = null;
 	for (const acc of sorted) {
-		const ownership = accountOwnership(acc);
+		const ownership = walletOwnership(acc);
 		if (hasBoth && t && ownership !== lastOwnership) {
 			out.push({
 				value: `__header_${ownership}`,
-				label: t(accountOwnershipLabelKey(ownership, get(householdMe).household?.kind)),
+				label: t(walletOwnershipLabelKey(ownership, get(familyMe).family?.kind)),
 				header: true,
 				disabled: true
 			});
 			lastOwnership = ownership;
 		}
-		out.push(accountSelectOption(acc, label?.(acc)));
+		out.push(walletSelectOption(acc, label?.(acc)));
 	}
 	return out;
 }
 
-export function accountRefSelectOption(
-	acc: UIMetaAccountRef,
+export function walletRefSelectOption(
+	acc: UIMetaWalletRef,
 	banks: readonly Bank[],
 	label?: string
 ): SelectOption {
 	return {
 		value: acc.id,
 		label: label ?? acc.name,
-		icon: accountRefSelectIcon(acc, banks),
-		...(acc.scope === 'household' ? { badge: 'household' as const } : {})
+		icon: walletRefSelectIcon(acc, banks),
+		...(acc.scope === 'family' ? { badge: 'family' as const } : {})
 	};
 }
 
@@ -131,4 +132,27 @@ export function subcategorySelectOptions(
 	label?: (sub: Subcategory) => string
 ): SelectOption[] {
 	return subs.map((sub) => subcategorySelectOption(sub, label?.(sub)));
+}
+
+export function bankSelectOption(bank: Bank): SelectOption {
+	return {
+		value: bank.id,
+		label: bank.name,
+		icon: { type: 'bank', iconPath: bank.icon_path }
+	};
+}
+
+export function bankSelectOptions(banks: readonly Bank[]): SelectOption[] {
+	return banks.map(bankSelectOption);
+}
+
+export function depositBankSelectOptions(banks: readonly Bank[]): SelectOption[] {
+	return [
+		{
+			value: '',
+			label: get(_)('wallets.type.cash'),
+			icon: { type: 'wallet', walletType: 'cash' }
+		},
+		...bankSelectOptions(banks)
+	];
 }

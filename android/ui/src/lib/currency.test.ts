@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	currencySelectOptions,
-	hasOtherAccountCurrencies,
+	hasOtherWalletCurrencies,
 	mergeAvailableCurrencies,
 	ownFundsTotalsByCurrency,
 	resolveStoredStatsCurrency,
@@ -28,12 +28,13 @@ describe('sortRowsByProfileCurrency', () => {
 });
 
 describe('ownFundsTotalsByCurrency', () => {
-	it('splits cash and bank by account currency and skips credit cards', () => {
+	it('splits cash and bank by wallet currency and skips credit cards and deposits', () => {
 		const rows = ownFundsTotalsByCurrency(
 			[
 				{ type: 'cash', currency: 'GBP', balance: 100, forecast_balance: 100 },
 				{ type: 'bank', currency: 'RUB', balance: 200, forecast_balance: 250 },
-				{ type: 'credit_card', currency: 'RUB', balance: 999, forecast_balance: 999 }
+				{ type: 'credit_card', currency: 'RUB', balance: 999, forecast_balance: 999 },
+				{ type: 'deposit', currency: 'RUB', balance: 500, forecast_balance: 500 }
 			],
 			'RUB'
 		);
@@ -54,16 +55,16 @@ describe('resolveStoredStatsCurrency', () => {
 });
 
 describe('mergeAvailableCurrencies', () => {
-	it('unions API codes with account currencies and puts the profile first', () => {
+	it('unions API codes with wallet currencies and puts the profile first', () => {
 		expect(
 			mergeAvailableCurrencies(['USD'], [{ currency: 'GBP' }, { currency: 'RUB' }], 'RUB')
 		).toEqual(['RUB', 'GBP', 'USD']);
 	});
 });
 
-describe('hasOtherAccountCurrencies', () => {
-	it('is true when any account is not the profile currency', () => {
-		expect(hasOtherAccountCurrencies([{ currency: 'RUB' }, { currency: 'USD' }], 'RUB')).toBe(true);
-		expect(hasOtherAccountCurrencies([{ currency: 'RUB' }], 'RUB')).toBe(false);
+describe('hasOtherWalletCurrencies', () => {
+	it('is true when any wallet is not the profile currency', () => {
+		expect(hasOtherWalletCurrencies([{ currency: 'RUB' }, { currency: 'USD' }], 'RUB')).toBe(true);
+		expect(hasOtherWalletCurrencies([{ currency: 'RUB' }], 'RUB')).toBe(false);
 	});
 });

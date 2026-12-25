@@ -5,7 +5,7 @@
 	import { getTransaction } from '$lib/api/client';
 	import { leaveForm } from '$lib/android/form-nav';
 	import { parseFormReturnPath } from '$lib/android/form-routes';
-	import { refreshMergeMeta, mergeMetaAccounts, mergeMetaCategories } from '$lib/offline/merge';
+	import { refreshMergeMeta, mergeMetaWallets, mergeMetaCategories } from '$lib/offline/merge';
 	import { lookupPendingTransaction } from '$lib/offline/pending-display';
 	import { lookupServerTransaction } from '$lib/offline/transaction-index';
 	import { outboxTick } from '$lib/offline/store';
@@ -31,10 +31,10 @@
 		try {
 			transaction = await getTransaction(txId);
 		} catch {
-			const accounts = mergeMetaAccounts();
+			const wallets = mergeMetaWallets();
 			const categories = mergeMetaCategories();
 			transaction =
-				lookupPendingTransaction(txId, accounts, categories) ?? lookupServerTransaction(txId);
+				lookupPendingTransaction(txId, wallets, categories) ?? lookupServerTransaction(txId);
 		} finally {
 			ready = true;
 		}

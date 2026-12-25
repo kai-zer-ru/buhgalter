@@ -28,6 +28,8 @@ liabilities = Σ долги «я должен» (i_owe)
 net_worth   = assets − liabilities
 ```
 
+После реализации накоплений ([deposit.md](deposit.md), v2.0.0) в активы добавляется `Σ balance(deposit)` отдельным слагаемым. В общий баланс на главной `deposit` по-прежнему не входит.
+
 Задолженность по кредитке — использованный лимит: `max(0, limit − balance)` ([ui-credit-cards.md](../docs/ui-credit-cards.md)).
 
 Истории снапшотов в БД нет: точка на дату пересчитывается из операций (`ComputeAllAsOf` и аналоги для долгов/кредитов).
@@ -47,7 +49,7 @@ flowchart LR
 
 ## API
 
-`GET /api/v1/stats/net-worth?from=&to=&group_by=month` — серия точек (конец месяца в TZ пользователя): `net_worth`, `assets`, `liabilities` и слагаемые (`cash_bank`, `owed_to_me`, `i_owe`, `credits_remaining`, `credit_cards_debt`) в копейках + `_display`.
+`GET /api/v2/stats/net-worth?from=&to=&group_by=month` — серия точек (конец месяца в TZ пользователя): `net_worth`, `assets`, `liabilities` и слагаемые (`cash_bank`, `owed_to_me`, `i_owe`, `credits_remaining`, `credit_cards_debt`) в копейках + `_display`.
 
 ---
 

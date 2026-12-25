@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
-	import { listCategories, type Account } from '$lib/api/client';
+	import { listCategories, type Wallet } from '$lib/api/client';
 	import { createTransaction } from '$lib/offline/transactions-api';
 	import DateTimePicker from '$lib/components/DateTimePicker.svelte';
 	import { operationDatetimePickerCreate } from '$lib/datetime-picker-standards';
@@ -17,7 +17,7 @@
 		variant?: 'modal' | 'page';
 		open?: boolean;
 		backHref?: string;
-		account: Account;
+		wallet: Wallet;
 		onclose: () => void;
 		onsaved: () => void;
 	};
@@ -25,8 +25,8 @@
 	let {
 		variant = 'modal',
 		open = $bindable(false),
-		backHref = '/accounts',
-		account,
+		backHref = '/wallets',
+		wallet,
 		onclose,
 		onsaved
 	}: Props = $props();
@@ -61,7 +61,7 @@
 		saving = true;
 		try {
 			await createTransaction({
-				account_id: account.id,
+				wallet_id: wallet.id,
 				type: 'expense',
 				amount: toAPIAmount(amount),
 				category_id: commissionCategoryId,
@@ -111,14 +111,14 @@
 {/snippet}
 
 {#if variant === 'page'}
-	<FormPageShell title={$_('accounts.creditCard.chargeFee')} {backHref} onback={close}>
+	<FormPageShell title={$_('wallets.creditCard.chargeFee')} {backHref} onback={close}>
 		{@render formBody()}
 		{#snippet footer()}
 			{@render formFooter()}
 		{/snippet}
 	</FormPageShell>
 {:else}
-	<ModalShell bind:open title={$_('accounts.creditCard.chargeFee')} onclose={close}>
+	<ModalShell bind:open title={$_('wallets.creditCard.chargeFee')} onclose={close}>
 		{@render formBody()}
 		{#snippet footer()}
 			{@render formFooter()}

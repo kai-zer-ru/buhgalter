@@ -10,7 +10,7 @@ import (
 )
 
 const bankExists = `-- name: BankExists :one
-SELECT EXISTS(SELECT 1 FROM banks WHERE id = ?) AS ok
+SELECT EXISTS(SELECT 1 FROM banks WHERE id = $1) AS ok
 `
 
 func (q *Queries) BankExists(ctx context.Context, id string) (bool, error) {
@@ -57,7 +57,7 @@ func (q *Queries) ListBanks(ctx context.Context) ([]Bank, error) {
 
 const upsertBank = `-- name: UpsertBank :exec
 INSERT INTO banks (id, name, bic, icon_path, sort_order)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     bic = excluded.bic,

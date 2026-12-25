@@ -70,7 +70,7 @@ a161 (`notify.a161.ru`) — тот же формат attachments, что officia
 
 ## API / данные (ориентир)
 
-- `GET`/`PUT` `/api/v1/user/notifications` — поля global keyboards + per-template keyboards.
+- `GET`/`PUT` `/api/v2/user/notifications` — поля global keyboards + per-template keyboards.
 - Preview endpoint — возвращать resolved text **и** resolved keyboards (tg/max) либо отдельный preview-кнопок.
 - OpenAPI + `make copy-openapi` / openapi-check.
 - Миграция goose: JSON-колонки (или TEXT JSON); sqlc.

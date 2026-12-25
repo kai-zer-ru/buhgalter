@@ -12,8 +12,8 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/features"
-	"github.com/kai-zer-ru/buhgalter/internal/settingscache"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/settings_cache"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 type TemplateView struct {
@@ -44,6 +44,8 @@ type SettingsView struct {
 	TriggerUserRegistration       bool           `json:"trigger_user_registration"`
 	TriggerPasswordReset          bool           `json:"trigger_password_reset"`
 	TriggerSubscription           bool           `json:"trigger_subscription"`
+	TriggerSavings                bool           `json:"trigger_savings"`
+	SavingsDeadlineDaysBefore     int64          `json:"savings_deadline_days_before"`
 	DebtDaysBefore                int64          `json:"debt_days_before"`
 	MyDebtOverdueDaysLimit        int64          `json:"my_debt_overdue_days_limit"`
 	OwedDebtOverdueStartAfterDays int64          `json:"owed_debt_overdue_start_after_days"`
@@ -81,6 +83,8 @@ type UpdateSettingsInput struct {
 	TriggerUserRegistration       *bool            `json:"trigger_user_registration,omitempty"`
 	TriggerPasswordReset          *bool            `json:"trigger_password_reset,omitempty"`
 	TriggerSubscription           *bool            `json:"trigger_subscription,omitempty"`
+	TriggerSavings                *bool            `json:"trigger_savings,omitempty"`
+	SavingsDeadlineDaysBefore     *int64           `json:"savings_deadline_days_before,omitempty"`
 	DebtDaysBefore                *int64           `json:"debt_days_before,omitempty"`
 	MyDebtOverdueDaysLimit        *int64           `json:"my_debt_overdue_days_limit,omitempty"`
 	OwedDebtOverdueStartAfterDays *int64           `json:"owed_debt_overdue_start_after_days,omitempty"`
@@ -149,23 +153,25 @@ func getSettingsOnce(ctx context.Context, sqlDB *sql.DB, userID string) (Setting
 	globalMax, _ := ParseInlineKeyboard(settings.KeyboardMax)
 	view := SettingsView{
 		SecretKeyConfigured:           SecretKeyConfigured(ctx, sqlDB),
-		TelegramEnabled:               settings.TelegramEnabled == 1,
+		TelegramEnabled:               settings.TelegramEnabled,
 		TelegramConfigured:            strings.TrimSpace(derefStr(settings.TelegramBotToken)) != "" && strings.TrimSpace(derefStr(settings.TelegramChatID)) != "",
 		TelegramChatID:                settings.TelegramChatID,
-		MaxEnabled:                    settings.MaxEnabled == 1,
+		MaxEnabled:                    settings.MaxEnabled,
 		MaxConfigured:                 strings.TrimSpace(derefStr(settings.MaxToken)) != "" && (settings.MaxUserID != nil || settings.MaxRecipientID != nil),
 		MaxProvider:                   settings.MaxProvider,
 		MaxUserID:                     settings.MaxUserID,
 		MaxRecipientID:                settings.MaxRecipientID,
-		TriggerDebt:                   settings.TriggerDebt == 1,
-		TriggerCredit:                 settings.TriggerCredit == 1,
-		TriggerPlanned:                settings.TriggerPlanned == 1,
-		TriggerNegativeBalance:        settings.TriggerNegativeBalance == 1,
-		TriggerBudget:                 settings.TriggerBudget == 1,
-		TriggerAutoTopupDisabled:      settings.TriggerAutoTopupDisabled == 1,
-		TriggerUserRegistration:       isAdmin && regEnabled && settings.TriggerUserRegistration == 1,
-		TriggerPasswordReset:          isAdmin && settings.TriggerPasswordReset == 1,
-		TriggerSubscription:           settings.TriggerSubscription == 1,
+		TriggerDebt:                   settings.TriggerDebt,
+		TriggerCredit:                 settings.TriggerCredit,
+		TriggerPlanned:                settings.TriggerPlanned,
+		TriggerNegativeBalance:        settings.TriggerNegativeBalance,
+		TriggerBudget:                 settings.TriggerBudget,
+		TriggerAutoTopupDisabled:      settings.TriggerAutoTopupDisabled,
+		TriggerUserRegistration:       isAdmin && regEnabled && settings.TriggerUserRegistration,
+		TriggerPasswordReset:          isAdmin && settings.TriggerPasswordReset,
+		TriggerSubscription:           settings.TriggerSubscription,
+		TriggerSavings:                settings.TriggerSavings,
+		SavingsDeadlineDaysBefore:     settings.SavingsDeadlineDaysBefore,
 		DebtDaysBefore:                settings.DebtDaysBefore,
 		MyDebtOverdueDaysLimit:        settings.MyDebtOverdueDaysLimit,
 		OwedDebtOverdueStartAfterDays: settings.OwedDebtOverdueStartAfterDays,
@@ -175,9 +181,9 @@ func getSettingsOnce(ctx context.Context, sqlDB *sql.DB, userID string) (Setting
 		NotificationTimeLocal:         normalizeNotificationTimeLocal(settings.NotificationTimeLocal),
 		KeyboardTelegram:              globalTG,
 		KeyboardMax:                   globalMax,
-		Templates:                     make([]TemplateView, 0, len(triggerOrder)),
+		Templates:                     make([]TemplateView, 0, len(TriggerOrder)),
 	}
-	for _, trigger := range triggerOrder {
+	for _, trigger := range TriggerOrder {
 		if !isAdmin && IsAdminOnlyTrigger(trigger) {
 			continue
 		}
@@ -193,7 +199,7 @@ func getSettingsOnce(ctx context.Context, sqlDB *sql.DB, userID string) (Setting
 		}
 		view.Templates = append(view.Templates, TemplateView{
 			TriggerType:      trigger,
-			Template:         choose(ok, tpl.Template, defaultTemplate(language, trigger)),
+			Template:         choose(ok, tpl.Template, DefaultTemplate(language, trigger)),
 			Placeholders:     AvailablePlaceholders(trigger),
 			IsCustom:         ok,
 			KeyboardTelegram: tplTG,
@@ -223,19 +229,19 @@ func UpdateSettings(ctx context.Context, db *sql.DB, userID string, in UpdateSet
 		return SettingsView{}, err
 	}
 
-	triggerDebt := settings.TriggerDebt == 1
+	triggerDebt := settings.TriggerDebt
 	if in.TriggerDebt != nil {
 		triggerDebt = *in.TriggerDebt
 	}
-	triggerCredit := settings.TriggerCredit == 1
+	triggerCredit := settings.TriggerCredit
 	if in.TriggerCredit != nil {
 		triggerCredit = *in.TriggerCredit
 	}
-	triggerPlanned := settings.TriggerPlanned == 1
+	triggerPlanned := settings.TriggerPlanned
 	if in.TriggerPlanned != nil {
 		triggerPlanned = *in.TriggerPlanned
 	}
-	triggerSubscription := settings.TriggerSubscription == 1
+	triggerSubscription := settings.TriggerSubscription
 	if in.TriggerSubscription != nil {
 		triggerSubscription = *in.TriggerSubscription
 	}
@@ -312,31 +318,43 @@ func UpdateSettings(ctx context.Context, db *sql.DB, userID string, in UpdateSet
 		settings.NotificationTimeLocal = normalized
 	}
 	if in.TelegramEnabled != nil {
-		settings.TelegramEnabled = boolToInt(*in.TelegramEnabled)
+		settings.TelegramEnabled = *in.TelegramEnabled
 	}
 	if in.MaxEnabled != nil {
-		settings.MaxEnabled = boolToInt(*in.MaxEnabled)
+		settings.MaxEnabled = *in.MaxEnabled
 	}
 	if in.TriggerDebt != nil {
-		settings.TriggerDebt = boolToInt(*in.TriggerDebt)
+		settings.TriggerDebt = *in.TriggerDebt
 	}
 	if in.TriggerCredit != nil {
-		settings.TriggerCredit = boolToInt(*in.TriggerCredit)
+		settings.TriggerCredit = *in.TriggerCredit
 	}
 	if in.TriggerPlanned != nil {
-		settings.TriggerPlanned = boolToInt(*in.TriggerPlanned)
+		settings.TriggerPlanned = *in.TriggerPlanned
 	}
 	if in.TriggerSubscription != nil {
-		settings.TriggerSubscription = boolToInt(*in.TriggerSubscription)
+		settings.TriggerSubscription = *in.TriggerSubscription
+	}
+	if in.TriggerSavings != nil {
+		settings.TriggerSavings = *in.TriggerSavings
+	}
+	if in.SavingsDeadlineDaysBefore != nil {
+		if !settings.TriggerSavings {
+			return SettingsView{}, fmt.Errorf("savings_deadline_days_before requires trigger_savings")
+		}
+		if *in.SavingsDeadlineDaysBefore < 0 || *in.SavingsDeadlineDaysBefore > 30 {
+			return SettingsView{}, fmt.Errorf("savings_deadline_days_before must be in range 0..30")
+		}
+		settings.SavingsDeadlineDaysBefore = *in.SavingsDeadlineDaysBefore
 	}
 	if in.TriggerNegativeBalance != nil {
-		settings.TriggerNegativeBalance = boolToInt(*in.TriggerNegativeBalance)
+		settings.TriggerNegativeBalance = *in.TriggerNegativeBalance
 	}
 	if in.TriggerBudget != nil {
-		settings.TriggerBudget = boolToInt(*in.TriggerBudget)
+		settings.TriggerBudget = *in.TriggerBudget
 	}
 	if in.TriggerAutoTopupDisabled != nil {
-		settings.TriggerAutoTopupDisabled = boolToInt(*in.TriggerAutoTopupDisabled)
+		settings.TriggerAutoTopupDisabled = *in.TriggerAutoTopupDisabled
 	}
 	if in.TriggerUserRegistration != nil {
 		if !isAdmin {
@@ -349,13 +367,13 @@ func UpdateSettings(ctx context.Context, db *sql.DB, userID string, in UpdateSet
 		if !regEnabled {
 			return SettingsView{}, fmt.Errorf("trigger_user_registration requires registration to be enabled")
 		}
-		settings.TriggerUserRegistration = boolToInt(*in.TriggerUserRegistration)
+		settings.TriggerUserRegistration = *in.TriggerUserRegistration
 	}
 	if in.TriggerPasswordReset != nil {
 		if !isAdmin {
 			return SettingsView{}, fmt.Errorf("trigger_password_reset is admin-only")
 		}
-		settings.TriggerPasswordReset = boolToInt(*in.TriggerPasswordReset)
+		settings.TriggerPasswordReset = *in.TriggerPasswordReset
 	}
 	if in.TelegramChatID != nil {
 		settings.TelegramChatID = strPtrOrNil(strings.TrimSpace(*in.TelegramChatID))
@@ -501,6 +519,8 @@ func UpdateSettings(ctx context.Context, db *sql.DB, userID string, in UpdateSet
 		TriggerUserRegistration:       settings.TriggerUserRegistration,
 		TriggerPasswordReset:          settings.TriggerPasswordReset,
 		TriggerSubscription:           settings.TriggerSubscription,
+		TriggerSavings:                settings.TriggerSavings,
+		SavingsDeadlineDaysBefore:     settings.SavingsDeadlineDaysBefore,
 		DebtDaysBefore:                settings.DebtDaysBefore,
 		MyDebtOverdueDaysLimit:        settings.MyDebtOverdueDaysLimit,
 		OwedDebtOverdueStartAfterDays: settings.OwedDebtOverdueStartAfterDays,
@@ -550,7 +570,7 @@ func PreviewTemplate(ctx context.Context, db *sql.DB, userID string, in PreviewI
 	if err != nil {
 		return empty, err
 	}
-	externalURL, err := settingscache.ExternalURL(ctx, db)
+	externalURL, err := settings_cache.ExternalURL(ctx, db)
 	if err != nil {
 		return empty, err
 	}
@@ -648,7 +668,7 @@ func SendTest(ctx context.Context, db *sql.DB, userID string, channel string, bo
 	if value, ok := customMap[TriggerTest]; ok {
 		custom = &value
 	}
-	externalURL, err := settingscache.ExternalURL(ctx, db)
+	externalURL, err := settings_cache.ExternalURL(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -689,7 +709,7 @@ func NotifyAdminsOnPasswordReset(ctx context.Context, db *sql.DB, targetUserID, 
 	if err != nil {
 		return nil
 	}
-	externalURL, err := settingscache.ExternalURL(ctx, db)
+	externalURL, err := settings_cache.ExternalURL(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -709,7 +729,7 @@ func NotifyAdminsOnPasswordReset(ctx context.Context, db *sql.DB, targetUserID, 
 		if err != nil {
 			continue
 		}
-		if settings.TriggerPasswordReset != 1 {
+		if !settings.TriggerPasswordReset {
 			continue
 		}
 		localeCode, timezone, currencyCode, err := userFormatting(ctx, db, adminID)
@@ -728,9 +748,9 @@ func NotifyAdminsOnPasswordReset(ctx context.Context, db *sql.DB, targetUserID, 
 		data := FormatData{
 			"login":        login,
 			"display_name": display,
-			"requested_at": timeutil.FormatDisplayDateTimeShortInTimezone(requestedAt, timezone),
+			"requested_at": time_util.FormatDisplayDateTimeShortInTimezone(requestedAt, timezone),
 			"amount":       FormatAmountDisplay(0, currencyCode),
-			"reset_url":    resetURLPlaceholderValue(externalURLValue, localeCode, targetUserID),
+			"reset_url":    ResetURLPlaceholderValue(externalURLValue, localeCode, targetUserID),
 		}
 		text, err := Format(TriggerPasswordReset, localeCode, customMap[TriggerPasswordReset], data)
 		if err != nil {
@@ -857,7 +877,7 @@ func userLanguage(ctx context.Context, db *sql.DB, userID string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return normalizeLocale(language), nil
+	return NormalizeLocale(language), nil
 }
 
 func userIsAdmin(ctx context.Context, db *sql.DB, userID string) (bool, error) {
@@ -865,7 +885,7 @@ func userIsAdmin(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return isAdmin == 1, nil
+	return isAdmin, nil
 }
 
 func registrationEnabled(ctx context.Context, db *sql.DB) (bool, error) {
@@ -922,7 +942,7 @@ func userFormatting(ctx context.Context, db *sql.DB, userID string) (localeCode,
 	if strings.TrimSpace(currencyCode) == "" {
 		currencyCode = "RUB"
 	}
-	return normalizeLocale(localeCode), timezone, currencyCode, nil
+	return NormalizeLocale(localeCode), timezone, currencyCode, nil
 }
 
 func previewData(triggerType, localeCode, timezone, currencyCode, channel, externalURL string) FormatData {
@@ -933,72 +953,65 @@ func previewData(triggerType, localeCode, timezone, currencyCode, channel, exter
 		channelValue = ChannelTelegram
 	}
 	data := FormatData{
-		"debtor":        choose(normalizeLocale(localeCode) == "ru", "Денис", "Denis"),
+		"debtor":        choose(NormalizeLocale(localeCode) == "ru", "Денис", "Denis"),
 		"amount":        FormatAmountDisplay(1000000, currencyCode),
-		"due_date":      timeutil.FormatDisplayDateInTimezone(now.Add(-24*time.Hour).Format(timeutil.Layout), timezone),
+		"due_date":      time_util.FormatDisplayDateInTimezone(now.Add(-24*time.Hour).Format(time_util.Layout), timezone),
 		"days":          "2",
 		"action":        DebtActionPhrase(localeCode, "borrowed"),
-		"credit":        choose(normalizeLocale(localeCode) == "ru", "Ипотека", "Mortgage"),
-		"payment_date":  timeutil.FormatDisplayDateInTimezone(futureDate, timezone),
+		"credit":        choose(NormalizeLocale(localeCode) == "ru", "Ипотека", "Mortgage"),
+		"payment_date":  time_util.FormatDisplayDateInTimezone(futureDate, timezone),
 		"when":          RelativeWhen(localeCode, futureDate, now, timezone),
-		"type":          localizedOperationType(localeCode, "expense"),
-		"description":   choose(normalizeLocale(localeCode) == "ru", "Подписка", "Subscription"),
-		"date":          timeutil.FormatDisplayDateTimeShortInTimezone(now.Format(timeutil.Layout), timezone),
-		"login":         choose(normalizeLocale(localeCode) == "ru", "user1", "user1"),
-		"display_name":  choose(normalizeLocale(localeCode) == "ru", "Пользователь", "User"),
-		"requested_at":  timeutil.FormatDisplayDateTimeShortInTimezone(now.Format(timeutil.Layout), timezone),
-		"registered_at": timeutil.FormatDisplayDateTimeShortInTimezone(now.Format(timeutil.Layout), timezone),
+		"type":          LocalizedOperationType(localeCode, "expense"),
+		"description":   choose(NormalizeLocale(localeCode) == "ru", "Подписка", "Subscription"),
+		"date":          time_util.FormatDisplayDateTimeShortInTimezone(now.Format(time_util.Layout), timezone),
+		"login":         choose(NormalizeLocale(localeCode) == "ru", "user1", "user1"),
+		"display_name":  choose(NormalizeLocale(localeCode) == "ru", "Пользователь", "User"),
+		"requested_at":  time_util.FormatDisplayDateTimeShortInTimezone(now.Format(time_util.Layout), timezone),
+		"registered_at": time_util.FormatDisplayDateTimeShortInTimezone(now.Format(time_util.Layout), timezone),
 		"channel":       channelValue,
 	}
-	applyPreviewURLs(triggerType, data, externalURL, localeCode, currencyCode)
+	ApplyPreviewURLs(triggerType, data, externalURL, localeCode, currencyCode)
 	return data
 }
 
-func applyPreviewURLs(triggerType string, data FormatData, externalURL, localeCode, currencyCode string) {
+func ApplyPreviewURLs(triggerType string, data FormatData, externalURL, localeCode, currencyCode string) {
 	switch triggerType {
 	case TriggerDebtOverdue, TriggerDebtDueSoon:
-		data["debt_url"] = debtURLPlaceholderValue(externalURL, localeCode, previewDebtID)
+		data["debt_url"] = DebtURLPlaceholderValue(externalURL, localeCode, PreviewDebtID)
 	case TriggerCreditPayment:
-		data["credit_url"] = creditURLPlaceholderValue(externalURL, localeCode, previewCreditID)
+		data["credit_url"] = CreditURLPlaceholderValue(externalURL, localeCode, PreviewCreditID)
 	case TriggerSubscriptionCharge:
-		data["name"] = choose(normalizeLocale(localeCode) == "ru", "Яндекс Плюс", "Yandex Plus")
+		data["name"] = choose(NormalizeLocale(localeCode) == "ru", "Яндекс Плюс", "Yandex Plus")
 		data["amount"] = FormatAmountDisplay(29900, currencyCode)
-		data["account"] = choose(normalizeLocale(localeCode) == "ru", "Карта", "Card")
-		data["description"] = choose(normalizeLocale(localeCode) == "ru", "своя", "mine")
+		data["wallet"] = choose(NormalizeLocale(localeCode) == "ru", "Карта", "Card")
+		data["description"] = choose(NormalizeLocale(localeCode) == "ru", "своя", "mine")
 		data["website_url"] = "https://plus.yandex.ru"
 		data["date"] = "2026-08-05"
-		data["when"] = choose(normalizeLocale(localeCode) == "ru", "завтра", "tomorrow")
+		data["when"] = choose(NormalizeLocale(localeCode) == "ru", "завтра", "tomorrow")
 		data["subscription_url"] = subscriptionURLPlaceholderValue(externalURL, localeCode, "preview-subscription")
 	case TriggerPlannedOp:
-		data["transaction_url"] = transactionURLPlaceholderValue(externalURL, localeCode, previewTransactionID)
+		data["transaction_url"] = TransactionURLPlaceholderValue(externalURL, localeCode, PreviewTransactionID)
 	case TriggerBudgetThreshold:
-		data["name"] = choose(normalizeLocale(localeCode) == "ru", "Продукты", "Groceries")
+		data["name"] = choose(NormalizeLocale(localeCode) == "ru", "Продукты", "Groceries")
 		data["spent"] = FormatAmountDisplay(240000, currencyCode)
 		data["planned"] = FormatAmountDisplay(300000, currencyCode)
 		data["percent"] = "80"
 		data["budget_url"] = budgetURLPlaceholderValue(externalURL, localeCode)
 	case TriggerAutoTopupDisabled:
-		data["account"] = choose(normalizeLocale(localeCode) == "ru", "Яндекс", "Yandex")
-		data["source_account"] = choose(normalizeLocale(localeCode) == "ru", "Сбер", "Sber")
+		data["wallet"] = choose(NormalizeLocale(localeCode) == "ru", "Яндекс", "Yandex")
+		data["source_wallet"] = choose(NormalizeLocale(localeCode) == "ru", "Сбер", "Sber")
 		data["amount"] = FormatAmountDisplay(250000, currencyCode)
 		data["source_balance"] = FormatAmountDisplay(100000, currencyCode)
-		data["account_url"] = accountURLPlaceholderValue(externalURL, localeCode, previewAccountID)
+		data["wallet_url"] = walletURLPlaceholderValue(externalURL, localeCode, PreviewWalletID)
 	case TriggerBalanceShortfall:
-		data["account_url"] = accountURLPlaceholderValue(externalURL, localeCode, previewAccountID)
+		data["wallet_url"] = walletURLPlaceholderValue(externalURL, localeCode, PreviewWalletID)
 	case TriggerTest:
-		data["settings_url"] = settingsURLPlaceholderValue(externalURL, localeCode)
+		data["settings_url"] = SettingsURLPlaceholderValue(externalURL, localeCode)
 	case TriggerPasswordReset:
-		data["reset_url"] = resetURLPlaceholderValue(externalURL, localeCode, previewResetUserID)
+		data["reset_url"] = ResetURLPlaceholderValue(externalURL, localeCode, PreviewResetUserID)
 	case TriggerUserRegistration:
-		data["moderation_url"] = moderationURLPlaceholderValue(externalURL, localeCode, previewResetUserID)
+		data["moderation_url"] = ModerationURLPlaceholderValue(externalURL, localeCode, PreviewResetUserID)
 	}
-}
-
-func boolToInt(value bool) int64 {
-	if value {
-		return 1
-	}
-	return 0
 }
 
 func derefStr(value *string) string {

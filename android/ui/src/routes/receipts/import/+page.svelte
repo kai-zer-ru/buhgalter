@@ -8,7 +8,7 @@
 	import { onMount } from 'svelte';
 
 	const returnTo = $derived(parseFormReturnPath($page.url.searchParams.get('from'), '/'));
-	const accountId = $derived($page.url.searchParams.get('account') ?? '');
+	const walletId = $derived($page.url.searchParams.get('wallet') ?? '');
 
 	onMount(() => {
 		if (!requireOnline()) {
@@ -25,7 +25,7 @@
 <ReceiptScanForm
 	mode="import"
 	backHref={returnTo}
-	{accountId}
+	{walletId}
 	onclose={() => void leaveForm(returnTo)}
 	onsaved={finish}
 />

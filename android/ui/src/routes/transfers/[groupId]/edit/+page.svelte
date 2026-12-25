@@ -4,7 +4,7 @@
 	import { listTransactions, type Transaction } from '$lib/api/client';
 	import { leaveForm } from '$lib/android/form-nav';
 	import { parseFormReturnPath } from '$lib/android/form-routes';
-	import { mergeMetaAccounts, mergeMetaCategories, refreshMergeMeta } from '$lib/offline/merge';
+	import { mergeMetaWallets, mergeMetaCategories, refreshMergeMeta } from '$lib/offline/merge';
 	import {
 		lookupPendingTransferLegs,
 		lookupPendingTransaction
@@ -33,12 +33,12 @@
 
 	async function load(id: string) {
 		await refreshMergeMeta().catch(() => {});
-		const accounts = mergeMetaAccounts();
+		const wallets = mergeMetaWallets();
 		const categories = mergeMetaCategories();
 
 		if (isLocalEntityKey(id)) {
-			siblings = lookupPendingTransferLegs(id, accounts, categories);
-			editTx = lookupPendingTransaction(id, accounts, categories);
+			siblings = lookupPendingTransferLegs(id, wallets, categories);
+			editTx = lookupPendingTransaction(id, wallets, categories);
 			ready = true;
 			return;
 		}
@@ -56,8 +56,8 @@
 					siblings[0] ??
 					null;
 			} catch {
-				siblings = lookupPendingTransferLegs(id, accounts, categories);
-				editTx = lookupPendingTransaction(id, accounts, categories);
+				siblings = lookupPendingTransferLegs(id, wallets, categories);
+				editTx = lookupPendingTransaction(id, wallets, categories);
 			}
 		}
 

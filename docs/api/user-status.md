@@ -29,7 +29,7 @@
 
 ### Регистрация
 
-`POST /api/v1/auth/register` — пользователь создаётся со статусом `pending`. Сессия **не** выдаётся.
+`POST /api/v2/auth/register` — пользователь создаётся со статусом `pending`. Сессия **не** выдаётся.
 
 Ответ `201`:
 
@@ -46,7 +46,7 @@
 
 ### Вход
 
-`POST /api/v1/auth/login` — после проверки пароля:
+`POST /api/v2/auth/login` — после проверки пароля:
 
 | Статус | HTTP | Код ошибки |
 |--------|------|------------|
@@ -60,7 +60,7 @@
 
 ## Смена статуса (админ)
 
-`PUT /api/v1/admin/users/{id}/status`
+`PUT /api/v2/admin/users/{id}/status`
 
 ```json
 { "status": "active" }

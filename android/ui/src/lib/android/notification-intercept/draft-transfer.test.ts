@@ -13,13 +13,13 @@ import type { InterceptDraft, ParsedPurchase } from './types';
 function draft(
 	id: string,
 	kind: 'purchase' | 'income',
-	extra: Partial<ParsedPurchase> & { accountId?: string; createdAt?: string } = {}
+	extra: Partial<ParsedPurchase> & { walletId?: string; createdAt?: string } = {}
 ): InterceptDraft {
-	const { accountId, createdAt, ...parsed } = extra;
+	const { walletId, createdAt, ...parsed } = extra;
 	return {
 		id,
 		createdAt: createdAt ?? '2026-09-22T10:00:00.000Z',
-		accountId,
+		walletId,
 		parsed: {
 			bankId: parsed.bankId ?? 'tinkoff',
 			packageName: parsed.packageName ?? 'com.idamob.tinkoff.android',
@@ -34,49 +34,49 @@ function draft(
 }
 
 describe('draft transfer pairing', () => {
-	const expense = draft('e1', 'purchase', { bankId: 'tinkoff', accountId: 'acc-t' });
+	const expense = draft('e1', 'purchase', { bankId: 'tinkoff', walletId: 'acc-t' });
 	const income = draft('i1', 'income', {
 		bankId: 'sberbank',
 		packageName: 'ru.sberbankmobile',
-		accountId: 'acc-s'
+		walletId: 'acc-s'
 	});
 
-	it('pairs expense and income with same amount and different accounts', () => {
+	it('pairs expense and income with same amount and different wallets', () => {
 		expect(canPairDraftsAsTransfer(expense, income)).toBe(true);
 	});
 
 	it('rejects same type', () => {
-		const otherExpense = draft('e2', 'purchase', { bankId: 'sberbank', accountId: 'acc-s' });
+		const otherExpense = draft('e2', 'purchase', { bankId: 'sberbank', walletId: 'acc-s' });
 		expect(canPairDraftsAsTransfer(expense, otherExpense)).toBe(false);
 	});
 
 	it('rejects different amounts', () => {
 		const other = draft('i2', 'income', {
 			bankId: 'sberbank',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			amount: '1500.01'
 		});
 		expect(canPairDraftsAsTransfer(expense, other)).toBe(false);
 	});
 
-	it('rejects the same account', () => {
-		const sameAcc = draft('i2', 'income', { bankId: 'sberbank', accountId: 'acc-t' });
+	it('rejects the same wallet', () => {
+		const sameAcc = draft('i2', 'income', { bankId: 'sberbank', walletId: 'acc-t' });
 		expect(canPairDraftsAsTransfer(expense, sameAcc)).toBe(false);
 	});
 
-	it('rejects same bank when accounts are unknown', () => {
+	it('rejects same bank when wallets are unknown', () => {
 		const a = draft('e2', 'purchase', { bankId: 'tinkoff' });
 		const b = draft('i2', 'income', { bankId: 'tinkoff' });
 		expect(canPairDraftsAsTransfer(a, b)).toBe(false);
 	});
 
-	it('allows same bank when accounts differ', () => {
-		const a = draft('e2', 'purchase', { bankId: 'tinkoff', accountId: 'card' });
-		const b = draft('i2', 'income', { bankId: 'tinkoff', accountId: 'save' });
+	it('allows same bank when wallets differ', () => {
+		const a = draft('e2', 'purchase', { bankId: 'tinkoff', walletId: 'card' });
+		const b = draft('i2', 'income', { bankId: 'tinkoff', walletId: 'save' });
 		expect(canPairDraftsAsTransfer(a, b)).toBe(true);
 	});
 
-	it('allows different banks when accounts are unknown', () => {
+	it('allows different banks when wallets are unknown', () => {
 		const a = draft('e2', 'purchase', { bankId: 'tinkoff' });
 		const b = draft('i2', 'income', { bankId: 'sberbank' });
 		expect(canPairDraftsAsTransfer(a, b)).toBe(true);
@@ -85,7 +85,7 @@ describe('draft transfer pairing', () => {
 	it('rejects drafts outside the time window', () => {
 		const late = draft('i2', 'income', {
 			bankId: 'sberbank',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			occurredAt: new Date(
 				Date.parse(expense.parsed.occurredAt) + TRANSFER_PAIR_WINDOW_MS + 1000
 			).toISOString()
@@ -100,7 +100,7 @@ describe('draft transfer pairing', () => {
 	it('does not pair when several complements match', () => {
 		const income2 = draft('i2', 'income', {
 			bankId: 'alfabank',
-			accountId: 'acc-a'
+			walletId: 'acc-a'
 		});
 		expect(findUniqueTransferComplement(expense, [expense, income, income2])).toBeNull();
 	});
@@ -108,7 +108,7 @@ describe('draft transfer pairing', () => {
 	it('lists unique pairs only', () => {
 		const noise = draft('e3', 'purchase', {
 			bankId: 'yandex',
-			accountId: 'acc-y',
+			walletId: 'acc-y',
 			amount: '80.00'
 		});
 		expect(listUniqueTransferPairs([expense, income, noise])).toEqual([
@@ -119,7 +119,7 @@ describe('draft transfer pairing', () => {
 	it('hides unique pair members from the unpaired list', () => {
 		const noise = draft('e3', 'purchase', {
 			bankId: 'yandex',
-			accountId: 'acc-y',
+			walletId: 'acc-y',
 			amount: '80.00'
 		});
 		expect(unpairedInterceptDrafts([expense, income, noise])).toEqual([noise]);
@@ -131,8 +131,8 @@ describe('draft transfer pairing', () => {
 	it('builds transfer prefill from a pair', () => {
 		const prefill = transferPrefillFromDrafts(income, expense);
 		expect(prefill).toEqual({
-			fromAccountId: 'acc-t',
-			toAccountId: 'acc-s',
+			fromWalletId: 'acc-t',
+			toWalletId: 'acc-s',
 			amount: '1500.00',
 			occurredAt: '2026-09-22T10:00:00.000Z',
 			draftIds: ['e1', 'i1']
@@ -141,8 +141,8 @@ describe('draft transfer pairing', () => {
 
 	it('builds one-sided prefill from an expense draft', () => {
 		expect(transferPrefillFromDrafts(expense)).toMatchObject({
-			fromAccountId: 'acc-t',
-			toAccountId: undefined,
+			fromWalletId: 'acc-t',
+			toWalletId: undefined,
 			amount: '1500.00',
 			draftIds: ['e1']
 		});
@@ -150,8 +150,8 @@ describe('draft transfer pairing', () => {
 
 	it('builds one-sided prefill from an income draft', () => {
 		expect(transferPrefillFromDrafts(income)).toMatchObject({
-			fromAccountId: undefined,
-			toAccountId: 'acc-s',
+			fromWalletId: undefined,
+			toWalletId: 'acc-s',
 			draftIds: ['i1']
 		});
 	});
@@ -159,7 +159,7 @@ describe('draft transfer pairing', () => {
 	it('uses the earlier occurredAt for a pair', () => {
 		const laterIncome = draft('i3', 'income', {
 			bankId: 'sberbank',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			occurredAt: '2026-09-22T10:05:00.000Z'
 		});
 		expect(transferPrefillFromDrafts(expense, laterIncome)?.occurredAt).toBe(
@@ -168,7 +168,7 @@ describe('draft transfer pairing', () => {
 	});
 
 	it('returns null prefill for drafts that are not a transfer pair', () => {
-		const otherExpense = draft('e2', 'purchase', { bankId: 'sberbank', accountId: 'acc-s' });
+		const otherExpense = draft('e2', 'purchase', { bankId: 'sberbank', walletId: 'acc-s' });
 		expect(transferPrefillFromDrafts(expense, otherExpense)).toBeNull();
 	});
 
@@ -188,7 +188,7 @@ describe('draft transfer pairing', () => {
 		const wbOut = draft('wb-out', 'purchase', {
 			bankId: 'wbbank',
 			packageName: 'com.wildberries.ru',
-			accountId: 'acc-wb',
+			walletId: 'acc-wb',
 			amount: '500.00',
 			merchantText: 'Ольга Викторовна К.',
 			occurredAt: '2026-10-17T07:18:00.000Z'
@@ -196,7 +196,7 @@ describe('draft transfer pairing', () => {
 		const sberIn = draft('sber-in', 'income', {
 			bankId: 'sberbank',
 			packageName: 'ru.sberbankmobile',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			amount: '500.00',
 			merchantText: 'Ольга',
 			occurredAt: '2026-10-17T07:19:00.000Z'
@@ -209,12 +209,12 @@ describe('draft transfer pairing', () => {
 	it('does not pair when amounts differ', () => {
 		const wbOut = draft('wb-out', 'purchase', {
 			bankId: 'wbbank',
-			accountId: 'acc-wb',
+			walletId: 'acc-wb',
 			amount: '500.00'
 		});
 		const sberIn = draft('sber-in', 'income', {
 			bankId: 'sberbank',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			amount: '501.00'
 		});
 		expect(canPairDraftsAsTransfer(wbOut, sberIn)).toBe(false);
@@ -224,13 +224,13 @@ describe('draft transfer pairing', () => {
 	it('does not pair outside the 2h window', () => {
 		const wbOut = draft('wb-out', 'purchase', {
 			bankId: 'wbbank',
-			accountId: 'acc-wb',
+			walletId: 'acc-wb',
 			amount: '500.00',
 			occurredAt: '2026-10-17T07:18:00.000Z'
 		});
 		const sberIn = draft('sber-in', 'income', {
 			bankId: 'sberbank',
-			accountId: 'acc-s',
+			walletId: 'acc-s',
 			amount: '500.00',
 			occurredAt: new Date(
 				Date.parse('2026-10-17T07:18:00.000Z') + TRANSFER_PAIR_WINDOW_MS + 60_000

@@ -10,30 +10,30 @@ import {
 	lookupServerTransaction
 } from '$lib/offline/transaction-index';
 
-export type AccountDeltas = {
+export type WalletDeltas = {
 	balance: Record<string, number>;
 	forecast: Record<string, number>;
 };
 
-function emptyDeltas(): AccountDeltas {
+function emptyDeltas(): WalletDeltas {
 	return { balance: {}, forecast: {} };
 }
 
 function addDelta(
-	target: AccountDeltas,
-	accountId: string,
+	target: WalletDeltas,
+	walletId: string,
 	balanceDelta: number,
 	forecastDelta: number
 ): void {
 	if (balanceDelta) {
-		target.balance[accountId] = (target.balance[accountId] ?? 0) + balanceDelta;
+		target.balance[walletId] = (target.balance[walletId] ?? 0) + balanceDelta;
 	}
 	if (forecastDelta) {
-		target.forecast[accountId] = (target.forecast[accountId] ?? 0) + forecastDelta;
+		target.forecast[walletId] = (target.forecast[walletId] ?? 0) + forecastDelta;
 	}
 }
 
-function mergeDeltas(into: AccountDeltas, from: AccountDeltas): void {
+function mergeDeltas(into: WalletDeltas, from: WalletDeltas): void {
 	for (const [id, delta] of Object.entries(from.balance)) {
 		addDelta(into, id, delta, 0);
 	}
@@ -42,7 +42,7 @@ function mergeDeltas(into: AccountDeltas, from: AccountDeltas): void {
 	}
 }
 
-function subtractDeltas(into: AccountDeltas, from: AccountDeltas): void {
+function subtractDeltas(into: WalletDeltas, from: WalletDeltas): void {
 	for (const [id, delta] of Object.entries(from.balance)) {
 		addDelta(into, id, -delta, 0);
 	}
@@ -56,16 +56,16 @@ function signedAmount(type: 'income' | 'expense', amountKopecks: number): number
 }
 
 function effectForManualOrFuture(
-	accountId: string,
+	walletId: string,
 	signedKopecks: number,
 	isManual: boolean,
 	isFutureInMonth: boolean
-): AccountDeltas {
+): WalletDeltas {
 	const out = emptyDeltas();
 	if (isManual) {
-		addDelta(out, accountId, signedKopecks, signedKopecks);
+		addDelta(out, walletId, signedKopecks, signedKopecks);
 	} else if (isFutureInMonth) {
-		addDelta(out, accountId, 0, signedKopecks);
+		addDelta(out, walletId, 0, signedKopecks);
 	}
 	return out;
 }
@@ -73,15 +73,15 @@ function effectForManualOrFuture(
 export function effectFromTransactionPayload(
 	payload: TransactionPayload,
 	tz: string
-): AccountDeltas {
+): WalletDeltas {
 	const amount = toCents(payload.amount);
 	const signed = signedAmount(payload.type, amount);
 	const future = isFutureApiDatetime(payload.transaction_date, tz);
 	const inMonth = isCurrentMonthApiDatetime(payload.transaction_date, tz);
-	return effectForManualOrFuture(payload.account_id, signed, !future, future && inMonth);
+	return effectForManualOrFuture(payload.wallet_id, signed, !future, future && inMonth);
 }
 
-export function effectFromTransferPayload(payload: TransferPayload, tz: string): AccountDeltas {
+export function effectFromTransferPayload(payload: TransferPayload, tz: string): WalletDeltas {
 	const amount = toCents(payload.amount);
 	const commission = toCents(payload.commission ?? '0');
 	const toAmount = toCents(payload.to_amount?.trim() ? payload.to_amount : payload.amount);
@@ -90,24 +90,24 @@ export function effectFromTransferPayload(payload: TransferPayload, tz: string):
 	const inMonth = isCurrentMonthApiDatetime(payload.transaction_date, tz);
 	const out = emptyDeltas();
 	if (!future) {
-		addDelta(out, payload.from_account_id, -fromTotal, -fromTotal);
-		addDelta(out, payload.to_account_id, toAmount, toAmount);
+		addDelta(out, payload.from_wallet_id, -fromTotal, -fromTotal);
+		addDelta(out, payload.to_wallet_id, toAmount, toAmount);
 	} else if (inMonth) {
-		addDelta(out, payload.from_account_id, 0, -fromTotal);
-		addDelta(out, payload.to_account_id, 0, toAmount);
+		addDelta(out, payload.from_wallet_id, 0, -fromTotal);
+		addDelta(out, payload.to_wallet_id, 0, toAmount);
 	}
 	return out;
 }
 
-export function effectFromServerTransaction(tx: Transaction, tz: string): AccountDeltas {
+export function effectFromServerTransaction(tx: Transaction, tz: string): WalletDeltas {
 	if (tx.type === 'transfer') {
-		if (!tx.transfer_is_out || !tx.transfer_account_id) return emptyDeltas();
+		if (!tx.transfer_is_out || !tx.transfer_wallet_id) return emptyDeltas();
 		const commission = tx.transfer_group_id
 			? findTransferCommissionKopecks(tx.transfer_group_id)
 			: 0;
 		const inLeg = tx.transfer_group_id
 			? listIndexedTransferLegs(tx.transfer_group_id).find(
-					(leg) => leg.account_id === tx.transfer_account_id && leg.type === 'transfer'
+					(leg) => leg.wallet_id === tx.transfer_wallet_id && leg.type === 'transfer'
 				)
 			: undefined;
 		const toAmount = inLeg?.amount ?? tx.amount;
@@ -115,21 +115,21 @@ export function effectFromServerTransaction(tx: Transaction, tz: string): Accoun
 		const inMonth = isCurrentMonthApiDatetime(tx.transaction_date, tz);
 		const out = emptyDeltas();
 		if (isManual) {
-			addDelta(out, tx.account_id, -(tx.amount + commission), -(tx.amount + commission));
-			addDelta(out, tx.transfer_account_id, toAmount, toAmount);
+			addDelta(out, tx.wallet_id, -(tx.amount + commission), -(tx.amount + commission));
+			addDelta(out, tx.transfer_wallet_id, toAmount, toAmount);
 		} else if (inMonth) {
-			addDelta(out, tx.account_id, 0, -(tx.amount + commission));
-			addDelta(out, tx.transfer_account_id, 0, toAmount);
+			addDelta(out, tx.wallet_id, 0, -(tx.amount + commission));
+			addDelta(out, tx.transfer_wallet_id, 0, toAmount);
 		}
 		return out;
 	}
 	const signed = signedAmount(tx.type as 'income' | 'expense', tx.amount);
 	const isManual = tx.kind !== 'future';
 	const inMonth = isCurrentMonthApiDatetime(tx.transaction_date, tz);
-	return effectForManualOrFuture(tx.account_id, signed, isManual, !isManual && inMonth);
+	return effectForManualOrFuture(tx.wallet_id, signed, isManual, !isManual && inMonth);
 }
 
-function effectFromOutboxEntry(entry: OutboxEntry, tz: string): AccountDeltas | null {
+function effectFromOutboxEntry(entry: OutboxEntry, tz: string): WalletDeltas | null {
 	if (!entry.payload || entry.op === 'delete') return null;
 	if (entry.kind === 'transaction') {
 		return effectFromTransactionPayload(entry.payload as TransactionPayload, tz);
@@ -137,7 +137,7 @@ function effectFromOutboxEntry(entry: OutboxEntry, tz: string): AccountDeltas | 
 	return effectFromTransferPayload(entry.payload as TransferPayload, tz);
 }
 
-function baselineEffect(entry: OutboxEntry, tz: string): AccountDeltas | null {
+function baselineEffect(entry: OutboxEntry, tz: string): WalletDeltas | null {
 	if (entry.isLocalOnly && entry.op === 'update') {
 		return null;
 	}
@@ -149,11 +149,11 @@ function baselineEffect(entry: OutboxEntry, tz: string): AccountDeltas | null {
 }
 
 /** Net balance/forecast deltas from pending outbox (relative to last server snapshot). */
-let cachedDeltas: AccountDeltas | null = null;
+let cachedDeltas: WalletDeltas | null = null;
 let cachedOutboxTick = -1;
 let cachedTz = '';
 
-export function computeOutboxAccountDeltas(tz: string): AccountDeltas {
+export function computeOutboxWalletDeltas(tz: string): WalletDeltas {
 	const tick = get(outboxTick);
 	if (cachedDeltas && cachedOutboxTick === tick && cachedTz === tz) {
 		return cachedDeltas;
@@ -189,14 +189,14 @@ export function resetOutboxDeltasCacheForTests(): void {
 	cachedTz = '';
 }
 
-export function applyAccountDeltas(
+export function applyWalletDeltas(
 	balanceKopecks: number,
 	forecastKopecks: number,
-	accountId: string,
-	deltas: AccountDeltas
+	walletId: string,
+	deltas: WalletDeltas
 ): { balance: number; forecast: number } {
 	return {
-		balance: balanceKopecks + (deltas.balance[accountId] ?? 0),
-		forecast: forecastKopecks + (deltas.forecast[accountId] ?? 0)
+		balance: balanceKopecks + (deltas.balance[walletId] ?? 0),
+		forecast: forecastKopecks + (deltas.forecast[walletId] ?? 0)
 	};
 }

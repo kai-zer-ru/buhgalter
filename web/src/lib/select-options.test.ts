@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { Account, Bank, Category, Subcategory } from '$lib/api/client';
+import type { Wallet, Bank, Category, Subcategory } from '$lib/api/client';
 import {
-	accountFromUIMetaRef,
-	accountRefSelectIcon,
-	accountRefSelectOption,
-	accountSelectIcon,
-	accountSelectOption,
+	walletFromUIMetaRef,
+	walletRefSelectIcon,
+	walletRefSelectOption,
+	walletSelectIcon,
+	walletSelectOption,
+	bankSelectOption,
+	bankSelectOptions,
+	depositBankSelectOptions,
 	categorySelectIcon,
 	subcategorySelectIcon
 } from './select-options';
@@ -18,7 +21,7 @@ const bank: Bank = {
 	sort_order: 0
 };
 
-function account(overrides: Partial<Account> = {}): Account {
+function wallet(overrides: Partial<Wallet> = {}): Wallet {
 	return {
 		id: 'acc-1',
 		name: 'Wallet',
@@ -35,10 +38,10 @@ function account(overrides: Partial<Account> = {}): Account {
 	};
 }
 
-describe('accountFromUIMetaRef', () => {
+describe('walletFromUIMetaRef', () => {
 	it('resolves bank icon from meta banks', () => {
 		expect(
-			accountFromUIMetaRef(
+			walletFromUIMetaRef(
 				{ id: 'a', name: 'Yandex', type: 'bank', status: 'active', bank_id: 'bank-1' },
 				[bank]
 			)
@@ -52,55 +55,55 @@ describe('accountFromUIMetaRef', () => {
 	});
 });
 
-describe('accountSelectIcon', () => {
-	it('maps cash account without bank icon', () => {
-		expect(accountSelectIcon(account())).toEqual({
-			type: 'account',
-			accountType: 'cash',
+describe('walletSelectIcon', () => {
+	it('maps cash wallet without bank icon', () => {
+		expect(walletSelectIcon(wallet())).toEqual({
+			type: 'wallet',
+			walletType: 'cash',
 			bankIcon: undefined
 		});
 	});
 
-	it('maps bank account with bank icon', () => {
-		expect(accountSelectIcon(account({ type: 'bank', bank_icon: '/icons/yandex.png' }))).toEqual({
-			type: 'account',
-			accountType: 'bank',
+	it('maps bank wallet with bank icon', () => {
+		expect(walletSelectIcon(wallet({ type: 'bank', bank_icon: '/icons/yandex.png' }))).toEqual({
+			type: 'wallet',
+			walletType: 'bank',
 			bankIcon: '/icons/yandex.png'
 		});
 	});
 });
 
-describe('accountRefSelectIcon', () => {
+describe('walletRefSelectIcon', () => {
 	it('resolves bank icon from meta banks', () => {
-		expect(accountRefSelectIcon({ type: 'bank', bank_id: 'bank-1' }, [bank])).toEqual({
-			type: 'account',
-			accountType: 'bank',
+		expect(walletRefSelectIcon({ type: 'bank', bank_id: 'bank-1' }, [bank])).toEqual({
+			type: 'wallet',
+			walletType: 'bank',
 			bankIcon: '/icons/yandex.png'
 		});
 	});
 });
 
-describe('accountSelectOption', () => {
+describe('walletSelectOption', () => {
 	it('includes value, label and icon', () => {
-		expect(accountSelectOption(account({ id: 'a', name: 'Cash' }))).toEqual({
+		expect(walletSelectOption(wallet({ id: 'a', name: 'Cash' }))).toEqual({
 			value: 'a',
 			label: 'Cash',
-			icon: { type: 'account', accountType: 'cash', bankIcon: undefined }
+			icon: { type: 'wallet', walletType: 'cash', bankIcon: undefined }
 		});
 	});
 });
 
-describe('accountRefSelectOption', () => {
-	it('builds option from ui meta account ref', () => {
+describe('walletRefSelectOption', () => {
+	it('builds option from ui meta wallet ref', () => {
 		expect(
-			accountRefSelectOption(
+			walletRefSelectOption(
 				{ id: 'a', name: 'Yandex', type: 'bank', status: 'active', bank_id: 'bank-1' },
 				[bank]
 			)
 		).toEqual({
 			value: 'a',
 			label: 'Yandex',
-			icon: { type: 'account', accountType: 'bank', bankIcon: '/icons/yandex.png' }
+			icon: { type: 'wallet', walletType: 'bank', bankIcon: '/icons/yandex.png' }
 		});
 	});
 });
@@ -133,5 +136,22 @@ describe('subcategorySelectIcon', () => {
 			created_at: '2026-01-01T00:00:00Z'
 		};
 		expect(subcategorySelectIcon(sub)).toEqual({ type: 'category', icon: 'groceries' });
+	});
+});
+
+describe('bankSelectOptions', () => {
+	it('puts the bank logo on the option', () => {
+		expect(bankSelectOption(bank)).toEqual({
+			value: 'bank-1',
+			label: 'Yandex',
+			icon: { type: 'bank', iconPath: '/icons/yandex.png' }
+		});
+		expect(bankSelectOptions([bank])).toHaveLength(1);
+	});
+
+	it('puts cash first for a deposit', () => {
+		const options = depositBankSelectOptions([bank]);
+		expect(options[0]).toMatchObject({ value: '', icon: { type: 'wallet', walletType: 'cash' } });
+		expect(options[1]?.value).toBe('bank-1');
 	});
 });

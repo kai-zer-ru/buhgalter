@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/kai-zer-ru/buhgalter/internal/money"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 var placeholderRe = regexp.MustCompile(`\{([a-z_]+)\}`)
@@ -17,7 +17,7 @@ var placeholderRe = regexp.MustCompile(`\{([a-z_]+)\}`)
 type FormatData map[string]string
 
 func Format(triggerType, localeCode string, userTemplate *string, data FormatData) (string, error) {
-	template := defaultTemplate(localeCode, triggerType)
+	template := DefaultTemplate(localeCode, triggerType)
 	if userTemplate != nil {
 		template = strings.TrimSpace(*userTemplate)
 	}
@@ -120,12 +120,12 @@ func addThousandsSeparator(value string) string {
 
 func FormatDateInTimezone(value, timezone, layout string) string {
 	switch layout {
-	case timeutil.DisplayDateLayout:
-		return timeutil.FormatDisplayDateInTimezone(value, timezone)
-	case timeutil.DisplayDateTimeLayout:
-		return timeutil.FormatDisplayDateTimeInTimezone(value, timezone)
-	case timeutil.DisplayDateTimeShortLayout:
-		return timeutil.FormatDisplayDateTimeShortInTimezone(value, timezone)
+	case time_util.DisplayDateLayout:
+		return time_util.FormatDisplayDateInTimezone(value, timezone)
+	case time_util.DisplayDateTimeLayout:
+		return time_util.FormatDisplayDateTimeInTimezone(value, timezone)
+	case time_util.DisplayDateTimeShortLayout:
+		return time_util.FormatDisplayDateTimeShortInTimezone(value, timezone)
 	default:
 		return formatDateInTimezoneWithLayout(value, timezone, layout)
 	}
@@ -135,7 +135,7 @@ func formatDateInTimezoneWithLayout(value, timezone, layout string) string {
 	if timezone == "" {
 		timezone = "Europe/Moscow"
 	}
-	tm, err := timeutil.ParseFlexibleUTC(value)
+	tm, err := time_util.ParseFlexibleUTC(value)
 	if err != nil {
 		return value
 	}
@@ -147,9 +147,9 @@ func formatDateInTimezoneWithLayout(value, timezone, layout string) string {
 }
 
 func RelativeWhen(localeCode string, value string, now time.Time, timezone string) string {
-	tm, err := timeutil.ParseFlexibleUTC(value)
+	tm, err := time_util.ParseFlexibleUTC(value)
 	if err != nil {
-		return FormatDateInTimezone(value, timezone, timeutil.DisplayDateLayout)
+		return FormatDateInTimezone(value, timezone, time_util.DisplayDateLayout)
 	}
 	loc, err := time.LoadLocation(timezone)
 	if err != nil {
@@ -159,7 +159,7 @@ func RelativeWhen(localeCode string, value string, now time.Time, timezone strin
 	current := now.In(loc)
 	days := dayDiff(current, target)
 
-	ru := normalizeLocale(localeCode) == "ru"
+	ru := NormalizeLocale(localeCode) == "ru"
 	switch days {
 	case 0:
 		if ru {
@@ -175,14 +175,12 @@ func RelativeWhen(localeCode string, value string, now time.Time, timezone strin
 		if ru && days > 1 && days <= 7 {
 			return "через " + strconv.Itoa(days) + " дн."
 		}
-		return target.Format(timeutil.DisplayDateLayout)
+		return target.Format(time_util.DisplayDateLayout)
 	}
 }
 
-// RelativeDays returns a human-readable relative phrase for a day offset
-// (0 → сегодня/today, 1 → завтра/tomorrow, N → через N дн. / in N days).
 func RelativeDays(localeCode string, days int) string {
-	ru := normalizeLocale(localeCode) == "ru"
+	ru := NormalizeLocale(localeCode) == "ru"
 	if days <= 0 {
 		if ru {
 			return "сегодня"
@@ -201,10 +199,8 @@ func RelativeDays(localeCode string, days int) string {
 	return "in " + strconv.Itoa(days) + " days"
 }
 
-// DebtActionPhrase is the direction-aware verb phrase for debt_due_soon templates.
-// borrowed → «вернуть долг» / «repay debt to»; lent → «получить долг от» / «collect debt from».
 func DebtActionPhrase(localeCode, direction string) string {
-	ru := normalizeLocale(localeCode) == "ru"
+	ru := NormalizeLocale(localeCode) == "ru"
 	if strings.TrimSpace(direction) == "lent" {
 		if ru {
 			return "получить долг от"

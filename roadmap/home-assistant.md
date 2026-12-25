@@ -33,12 +33,12 @@
 
 Уже есть (проверить полноту для HA):
 
-- `GET /api/v1/dashboard` или балансы счетов
-- `GET /api/v1/debts` (активные)
-- `GET /api/v1/credits` (ближайший платёж)
+- `GET /api/v2/dashboard` или балансы счетов
+- `GET /api/v2/debts` (активные)
+- `GET /api/v2/credits` (ближайший платёж)
 - Verify token
 
-Может понадобиться лёгкий `GET /api/v1/summary` — один ответ для всех sensors (меньше запросов).
+Может понадобиться лёгкий `GET /api/v2/summary` — один ответ для всех sensors (меньше запросов).
 
 ## Безопасность
 

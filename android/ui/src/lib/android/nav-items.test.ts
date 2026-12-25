@@ -12,7 +12,7 @@ describe('android nav items', () => {
 		const keys = androidMainNavItems().map((item) => item.labelKey);
 		expect(keys).toEqual([
 			'nav.home',
-			'nav.accounts',
+			'nav.wallets',
 			'nav.transactions',
 			'nav.bankNotificationDrafts',
 			'nav.debts',
@@ -23,7 +23,7 @@ describe('android nav items', () => {
 			'categoryRules.title',
 			'nav.inbox',
 			'nav.categories',
-			'nav.merchants',
+			'nav.shops',
 			'nav.tags',
 			'nav.budget',
 			'nav.stats'
@@ -40,7 +40,7 @@ describe('android nav items', () => {
 		expect(paths.some((href) => href.endsWith('/settings/profile'))).toBe(true);
 		expect(paths.some((href) => href.endsWith('/settings/server'))).toBe(true);
 		expect(paths.some((href) => href.endsWith('/settings/import'))).toBe(true);
-		expect(paths.some((href) => href.endsWith('/settings/household'))).toBe(true);
+		expect(paths.some((href) => href.endsWith('/settings/family'))).toBe(true);
 		expect(paths.some((href) => href.endsWith('/settings/notifications'))).toBe(false);
 		expect(paths.some((href) => href.endsWith('/settings/bank-notifications'))).toBe(true);
 		expect(paths.some((href) => href.endsWith('/settings/categories'))).toBe(false);

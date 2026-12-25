@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-	accountAutoTopupPath,
-	accountChangeLimitPath,
-	accountChargeFeePath,
+	walletAutoTopupPath,
+	walletChangeLimitPath,
+	walletChargeFeePath,
 	creditActionPath,
 	creditCreateStepPath,
 	creditNewPath,
@@ -30,15 +30,15 @@ describe('form-routes', () => {
 		);
 	});
 
-	it('builds settle and account form paths', () => {
+	it('builds settle and wallet form paths', () => {
 		expect(debtSettlePath('d1', '/debts')).toBe('/debts/d1/settle?from=%2Fdebts');
-		expect(accountChargeFeePath('a1', '/accounts')).toBe(
-			'/accounts/a1/charge-fee?from=%2Faccounts'
+		expect(walletChargeFeePath('a1', '/wallets')).toBe(
+			'/wallets/a1/charge-fee?from=%2Fwallets'
 		);
-		expect(accountChangeLimitPath('a1', '/accounts')).toBe(
-			'/accounts/a1/change-limit?from=%2Faccounts'
+		expect(walletChangeLimitPath('a1', '/wallets')).toBe(
+			'/wallets/a1/change-limit?from=%2Fwallets'
 		);
-		expect(accountAutoTopupPath('a1')).toBe('/accounts/a1/auto-topup');
+		expect(walletAutoTopupPath('a1')).toBe('/wallets/a1/auto-topup');
 	});
 
 	it('builds credit action paths', () => {
@@ -68,8 +68,8 @@ describe('form-routes', () => {
 
 	it('builds receipt form paths', () => {
 		expect(receiptImportPath({ from: '/' })).toBe('/receipts/import?from=%2F');
-		expect(receiptImportPath({ from: '/accounts/a1', accountId: 'a1' })).toBe(
-			'/receipts/import?from=%2Faccounts%2Fa1&account=a1'
+		expect(receiptImportPath({ from: '/wallets/a1', walletId: 'a1' })).toBe(
+			'/receipts/import?from=%2Fwallets%2Fa1&wallet=a1'
 		);
 		expect(receiptAttachPath('tx1', '/transactions')).toBe(
 			'/receipts/attach?attach_tx=tx1&from=%2Ftransactions'

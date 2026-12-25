@@ -190,7 +190,13 @@ describe('linkPresetsForTrigger / createLinkPreset / addRow', () => {
 			expect.objectContaining({ url: '{credit_url}' })
 		]);
 		expect(linkPresetsForTrigger('balance_shortfall')).toEqual([
-			expect.objectContaining({ url: '{account_url}' })
+			expect.objectContaining({ url: '{wallet_url}' })
+		]);
+		expect(linkPresetsForTrigger('savings_goal_near')).toEqual([
+			expect.objectContaining({ url: '{wallet_url}' })
+		]);
+		expect(linkPresetsForTrigger('savings_deadline_passed')).toEqual([
+			expect.objectContaining({ url: '{wallet_url}' })
 		]);
 		expect(linkPresetsForTrigger('test')).toEqual([
 			expect.objectContaining({ url: '{settings_url}' })

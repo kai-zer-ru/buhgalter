@@ -7,9 +7,9 @@ import {
 } from './transaction-template-prefill';
 
 const ctx = {
-	activeAccountIds: new Set(['a1', 'a2']),
+	activeWalletIds: new Set(['a1', 'a2']),
 	categoryIds: new Set(['c1']),
-	merchantIds: new Set(['m1']),
+	shopIds: new Set(['m1']),
 	tagIds: new Set(['t1', 't2'])
 };
 
@@ -30,9 +30,9 @@ describe('templateToRepeatFrom', () => {
 	it('maps expense with amount and clears dead refs', () => {
 		const { tx, warnings } = templateToRepeatFrom(
 			tpl({
-				account_id: 'gone',
+				wallet_id: 'gone',
 				category_id: 'c1',
-				merchant_id: 'gone',
+				shop_id: 'gone',
 				amount: 25000,
 				tags: [
 					{ id: 't1', name: 'еда' },
@@ -41,17 +41,17 @@ describe('templateToRepeatFrom', () => {
 			}),
 			ctx
 		);
-		expect(tx.account_id).toBe('');
+		expect(tx.wallet_id).toBe('');
 		expect(tx.category_id).toBe('c1');
-		expect(tx.merchant_id).toBeNull();
+		expect(tx.shop_id).toBeNull();
 		expect(tx.amount_display).toBe('250.00');
 		expect(tx.tags?.map((t) => t.id)).toEqual(['t1']);
-		expect(warnings.accountMissing).toBe(true);
+		expect(warnings.walletMissing).toBe(true);
 		expect(warnings.merchantMissing).toBe(true);
 	});
 
 	it('leaves amount empty when null', () => {
-		const { tx } = templateToRepeatFrom(tpl({ account_id: 'a1', amount: undefined }), ctx);
+		const { tx } = templateToRepeatFrom(tpl({ wallet_id: 'a1', amount: undefined }), ctx);
 		expect(tx.amount_display).toBe('');
 		expect(tx.amount).toBe(0);
 	});
@@ -60,8 +60,8 @@ describe('templateToRepeatFrom', () => {
 		const { tx } = templateToRepeatFrom(
 			tpl({
 				type: 'transfer',
-				account_id: 'a1',
-				to_account_id: 'a2',
+				wallet_id: 'a1',
+				to_wallet_id: 'a2',
 				amount: 10000,
 				tags: []
 			}),
@@ -69,7 +69,7 @@ describe('templateToRepeatFrom', () => {
 		);
 		expect(tx.type).toBe('transfer');
 		expect(tx.transfer_group_id).toBe('template:tpl1');
-		expect(tx.transfer_account_id).toBe('a2');
+		expect(tx.transfer_wallet_id).toBe('a2');
 		expect(tx.transfer_is_out).toBe(true);
 	});
 });
@@ -78,7 +78,7 @@ describe('templateUpsertFromTransaction', () => {
 	it('builds expense payload', () => {
 		const tx = {
 			id: '1',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			type: 'expense',
 			kind: 'manual',
 			amount: 100,
@@ -86,7 +86,7 @@ describe('templateUpsertFromTransaction', () => {
 			description: 'x',
 			category_id: 'c1',
 			subcategory_id: null,
-			merchant_id: 'm1',
+			shop_id: 'm1',
 			tags: [{ id: 't1', name: 'еда' }],
 			transaction_date: '',
 			created_at: '',
@@ -95,12 +95,12 @@ describe('templateUpsertFromTransaction', () => {
 		expect(templateUpsertFromTransaction(tx, 'Обед')).toEqual({
 			name: 'Обед',
 			type: 'expense',
-			account_id: 'a1',
+			wallet_id: 'a1',
 			category_id: 'c1',
 			subcategory_id: null,
 			amount: 100,
 			description: 'x',
-			merchant_id: 'm1',
+			shop_id: 'm1',
 			tag_ids: ['t1']
 		});
 	});
@@ -111,7 +111,7 @@ describe('defaultTemplateName', () => {
 		expect(
 			defaultTemplateName({
 				id: '1',
-				account_id: 'a',
+				wallet_id: 'a',
 				type: 'expense',
 				kind: 'manual',
 				amount: 1,

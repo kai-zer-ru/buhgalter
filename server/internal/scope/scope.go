@@ -10,10 +10,9 @@ import (
 )
 
 var ErrNotFound = errors.New("not found")
-var ErrNoHousehold = errors.New("not in household")
+var ErrNoFamily = errors.New("not in family")
 var ErrInvalidScope = errors.New("invalid scope")
 
-// PrincipalForCreate maps body scope (personal|household) to the catalog owner.
 func PrincipalForCreate(sc auth.Scope, catalog string) (string, error) {
 	switch catalog {
 	case "", Personal:
@@ -21,9 +20,9 @@ func PrincipalForCreate(sc auth.Scope, catalog string) (string, error) {
 			return "", ErrNotFound
 		}
 		return sc.UserID, nil
-	case Household:
+	case Family:
 		if sc.PrincipalID == "" {
-			return "", ErrNoHousehold
+			return "", ErrNoFamily
 		}
 		return sc.PrincipalID, nil
 	default:
@@ -32,17 +31,12 @@ func PrincipalForCreate(sc auth.Scope, catalog string) (string, error) {
 }
 
 const (
-	Personal  = "personal"
-	Household = "household"
-	All       = "all"
+	Personal = "personal"
+	Family   = "family"
+	All      = "all"
 )
 
-func OwnerIDs(s auth.Scope) []string {
-	return s.OwnerIDs()
-}
-
-// FilterOwnerIDs applies CAP-5 view: all | personal | household.
-// household without a group yields an empty slice (callers skip the query).
+// family without a group yields an empty slice (callers skip the query).
 func FilterOwnerIDs(s auth.Scope, view string) []string {
 	switch view {
 	case Personal:
@@ -50,7 +44,7 @@ func FilterOwnerIDs(s auth.Scope, view string) []string {
 			return nil
 		}
 		return []string{s.UserID}
-	case Household:
+	case Family:
 		if s.PrincipalID == "" {
 			return nil
 		}
@@ -60,19 +54,19 @@ func FilterOwnerIDs(s auth.Scope, view string) []string {
 	}
 }
 
-func AccountScope(viewer auth.Scope, ownerUserID string) string {
+func WalletScope(viewer auth.Scope, ownerUserID string) string {
 	if viewer.PrincipalID != "" && ownerUserID == viewer.PrincipalID {
-		return Household
+		return Family
 	}
 	return Personal
 }
 
-func PrincipalForAccount(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, accountID string) (string, error) {
+func PrincipalForWallet(ctx context.Context, db sqlcdb.DBTX, ownerIDs []string, walletID string) (string, error) {
 	if len(ownerIDs) == 0 {
 		return "", ErrNotFound
 	}
-	row, err := sqlcdb.New(db).GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{
-		ID:       accountID,
+	row, err := sqlcdb.New(db).GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{
+		ID:       walletID,
 		OwnerIds: ownerIDs,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -88,7 +82,7 @@ func AffectedUsers(ctx context.Context, db sqlcdb.DBTX, ownerID string) ([]strin
 	if ownerID == "" {
 		return nil, nil
 	}
-	ids, err := sqlcdb.New(db).ListHouseholdMemberIDsByPrincipal(ctx, ownerID)
+	ids, err := sqlcdb.New(db).ListFamilyMemberIDsByPrincipal(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}

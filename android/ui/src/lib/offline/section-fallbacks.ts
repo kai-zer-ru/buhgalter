@@ -1,6 +1,6 @@
 import type {
-	Account,
-	AccountBalanceSummary,
+	Wallet,
+	WalletBalanceSummary,
 	Credit,
 	Dashboard,
 	Debt,
@@ -9,18 +9,18 @@ import type {
 	DebtsSummary,
 	UIMeta
 } from '$lib/api/client';
-import { readAccountsFromOfflineCache, readRefCache } from '$lib/offline/ref-cache';
+import { readWalletsFromOfflineCache, readRefCache } from '$lib/offline/ref-cache';
 
 export function debtorDetailPath(id: string): string {
-	return `/api/v1/debtors/${id}`;
+	return `/api/v2/debtors/${id}`;
 }
 
 export function readCachedDebts(): Debt[] {
 	const byId = new Map<string, Debt>();
 	const buckets = [
-		readRefCache<Debt[]>('/api/v1/debts?settled=false'),
-		readRefCache<Debt[]>('/api/v1/debts?settled=true'),
-		readRefCache<Debt[]>('/api/v1/debts')
+		readRefCache<Debt[]>('/api/v2/debts?settled=false'),
+		readRefCache<Debt[]>('/api/v2/debts?settled=true'),
+		readRefCache<Debt[]>('/api/v2/debts')
 	];
 	for (const rows of buckets) {
 		if (!rows) continue;
@@ -32,15 +32,15 @@ export function readCachedDebts(): Debt[] {
 }
 
 export function findCachedDebt(id: string): Debt | null {
-	const direct = readRefCache<Debt>(`/api/v1/debts/${id}`);
+	const direct = readRefCache<Debt>(`/api/v2/debts/${id}`);
 	if (direct) return direct;
 	return readCachedDebts().find((debt) => debt.id === id) ?? null;
 }
 
 export function findCachedDebtor(id: string): Debtor | null {
-	const fromList = readRefCache<Debtor[]>('/api/v1/debtors')?.find((row) => row.id === id);
+	const fromList = readRefCache<Debtor[]>('/api/v2/debtors')?.find((row) => row.id === id);
 	if (fromList) return fromList;
-	const fromMeta = readRefCache<UIMeta>('/api/v1/ui/meta')?.debtors.find((row) => row.id === id);
+	const fromMeta = readRefCache<UIMeta>('/api/v2/ui/meta')?.debtors.find((row) => row.id === id);
 	if (fromMeta) return fromMeta;
 	const fromDebt = readCachedDebts().find((debt) => debt.debtor_id === id);
 	if (!fromDebt) return null;
@@ -74,8 +74,8 @@ export function resolveDebtorDetailOffline(id: string): DebtorDetail | null {
 }
 
 export function recomputeDebtsSummaryFromCache(): DebtsSummary | null {
-	const activeCached = readRefCache<Debt[]>('/api/v1/debts?settled=false');
-	const settledCached = readRefCache<Debt[]>('/api/v1/debts?settled=true');
+	const activeCached = readRefCache<Debt[]>('/api/v2/debts?settled=false');
+	const settledCached = readRefCache<Debt[]>('/api/v2/debts?settled=true');
 	if (activeCached === null && settledCached === null) return null;
 
 	const active = (activeCached ?? []).filter((debt) => !debt.is_settled);
@@ -101,35 +101,35 @@ export function recomputeDebtsSummaryFromCache(): DebtsSummary | null {
 	};
 }
 
-export function findCachedAccount(id: string): Account | null {
-	const direct = readRefCache<Account>(`/api/v1/accounts/${id}`);
+export function findCachedWallet(id: string): Wallet | null {
+	const direct = readRefCache<Wallet>(`/api/v2/wallets/${id}`);
 	if (direct) return direct;
 	for (const status of [undefined, 'active', 'archived', 'deleted'] as const) {
-		const found = readAccountsFromOfflineCache(status)?.find((row) => row.id === id);
+		const found = readWalletsFromOfflineCache(status)?.find((row) => row.id === id);
 		if (found) return found;
 	}
 	return null;
 }
 
-export function findCachedAccountBalance(id: string): AccountBalanceSummary | null {
-	const direct = readRefCache<AccountBalanceSummary>(`/api/v1/accounts/${id}/balance`);
+export function findCachedWalletBalance(id: string): WalletBalanceSummary | null {
+	const direct = readRefCache<WalletBalanceSummary>(`/api/v2/wallets/${id}/balance`);
 	if (direct) return direct;
-	const dash = readRefCache<Dashboard>('/api/v1/dashboard');
-	return dash?.accounts.find((row) => row.id === id) ?? null;
+	const dash = readRefCache<Dashboard>('/api/v2/dashboard');
+	return dash?.wallets.find((row) => row.id === id) ?? null;
 }
 
 export function findCachedCredit(id: string): Credit | null {
-	const detail = readRefCache<Credit>(`/api/v1/credits/${id}`);
+	const detail = readRefCache<Credit>(`/api/v2/credits/${id}`);
 	if (detail) return detail;
 	for (const path of [
-		'/api/v1/credits?status=active',
-		'/api/v1/credits?status=closed',
-		'/api/v1/credits'
+		'/api/v2/credits?status=active',
+		'/api/v2/credits?status=closed',
+		'/api/v2/credits'
 	]) {
 		const found = readRefCache<Credit[]>(path)?.find((row) => row.id === id);
 		if (found) return found;
 	}
-	const meta = readRefCache<UIMeta>('/api/v1/ui/meta');
+	const meta = readRefCache<UIMeta>('/api/v2/ui/meta');
 	return (
 		meta?.active_credits.find((row) => row.id === id) ??
 		meta?.closed_credits.find((row) => row.id === id) ??

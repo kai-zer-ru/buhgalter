@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	appmw "github.com/kai-zer-ru/buhgalter/internal/middleware"
 )
@@ -16,17 +16,17 @@ const AuthContextKey ctxKey = "auth"
 
 type Scope struct {
 	UserID      string
-	HouseholdID string
+	FamilyID    string
 	PrincipalID string
 	Role        string
 	MemberIDs   []string
 }
 
-func (s Scope) InHousehold() bool { return s.HouseholdID != "" }
+func (s Scope) InFamily() bool { return s.FamilyID != "" }
 
 func (s Scope) IsOwner() bool { return s.Role == "owner" }
 
-// OwnerIDs is the visible set: the person, plus the household principal when in a group.
+// OwnerIDs is the visible set: the person, plus the family principal when in a group.
 func (s Scope) OwnerIDs() []string {
 	if s.UserID == "" {
 		return nil
@@ -45,13 +45,13 @@ type AuthInfo struct {
 	Scope     Scope
 }
 
-func extractToken(r *http.Request) string {
+func ExtractToken(r *http.Request) string {
 	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
 		return c.Value
 	}
 	auth := r.Header.Get("Authorization")
-	if strings.HasPrefix(auth, "Bearer ") {
-		return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	if after, ok := strings.CutPrefix(auth, "Bearer "); ok {
+		return strings.TrimSpace(after)
 	}
 	return ""
 }
@@ -59,9 +59,9 @@ func extractToken(r *http.Request) string {
 func RequireAuth(store *db.Handle) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := extractToken(r)
+			token := ExtractToken(r)
 			if token == "" {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
+				app_error.WriteR(w, r, http.StatusUnauthorized, app_error.Unauthorized)
 				return
 			}
 
@@ -79,7 +79,7 @@ func RequireAuth(store *db.Handle) func(http.Handler) http.Handler {
 
 			userID, err := LookupAPIToken(r.Context(), sqlDB, token)
 			if err != nil {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
+				app_error.WriteR(w, r, http.StatusUnauthorized, app_error.Unauthorized)
 				return
 			}
 			user, err := LoadUser(r.Context(), sqlDB, userID)
@@ -99,61 +99,30 @@ func RequireAuth(store *db.Handle) func(http.Handler) http.Handler {
 
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		info, ok := FromContext(r.Context())
+		info, ok := Require(w, r)
 		if !ok {
-			apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 			return
 		}
 		if !info.User.IsAdmin {
-			apperror.WriteR(w, r, http.StatusForbidden, apperror.Forbidden)
+			app_error.WriteR(w, r, http.StatusForbidden, app_error.Forbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func RequireAPIToken(store *db.Handle) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := extractToken(r)
-			if token == "" {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized, "ERR_API_TOKEN_REQUIRED")
-				return
-			}
-
-			sqlDB := store.DB()
-			hash := HashToken(token)
-			row, err := queries(sqlDB).GetAPITokenByHash(r.Context(), hash)
-			if err != nil {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized, "ERR_API_TOKEN_INVALID")
-				return
-			}
-
-			if apiTokenExpired(row.ExpiresAt) {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized, "ERR_API_TOKEN_EXPIRED")
-				return
-			}
-			_ = queries(sqlDB).TouchAPITokenByID(r.Context(), row.ID)
-
-			user, err := LoadUser(r.Context(), sqlDB, row.UserID)
-			if err != nil {
-				apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized, "ERR_USER_NOT_FOUND")
-				return
-			}
-			if RejectIfNotActive(w, r, user.Status) {
-				return
-			}
-
-			info := AuthInfo{User: *user, Token: token, APIToken: true}
-			ctx := context.WithValue(r.Context(), AuthContextKey, withScope(r.Context(), sqlDB, info))
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
-}
-
 func FromContext(ctx context.Context) (AuthInfo, bool) {
 	v, ok := ctx.Value(AuthContextKey).(AuthInfo)
 	return v, ok
+}
+
+func Require(w http.ResponseWriter, r *http.Request) (AuthInfo, bool) {
+	info, ok := FromContext(r.Context())
+	if !ok {
+		app_error.WriteR(w, r, http.StatusUnauthorized, app_error.Unauthorized)
+		return AuthInfo{}, false
+	}
+	return info, true
 }
 
 func SetSessionCookie(w http.ResponseWriter, r *http.Request, token string) {

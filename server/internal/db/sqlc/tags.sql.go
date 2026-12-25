@@ -7,12 +7,13 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const deleteTag = `-- name: DeleteTag :execrows
 DELETE FROM tags
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteTagParams struct {
@@ -29,7 +30,7 @@ func (q *Queries) DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, er
 }
 
 const deleteTransactionTags = `-- name: DeleteTransactionTags :exec
-DELETE FROM transaction_tags WHERE transaction_id = ?
+DELETE FROM transaction_tags WHERE transaction_id = $1
 `
 
 func (q *Queries) DeleteTransactionTags(ctx context.Context, transactionID string) error {
@@ -40,7 +41,7 @@ func (q *Queries) DeleteTransactionTags(ctx context.Context, transactionID strin
 const getTagByID = `-- name: GetTagByID :one
 SELECT id, user_id, name, created_at
 FROM tags
-WHERE id = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id = $1 AND user_id = ANY($2::text[])
 `
 
 type GetTagByIDParams struct {
@@ -49,18 +50,7 @@ type GetTagByIDParams struct {
 }
 
 func (q *Queries) GetTagByID(ctx context.Context, arg GetTagByIDParams) (Tag, error) {
-	query := getTagByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getTagByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i Tag
 	err := row.Scan(
 		&i.ID,
@@ -74,7 +64,7 @@ func (q *Queries) GetTagByID(ctx context.Context, arg GetTagByIDParams) (Tag, er
 const getTagByName = `-- name: GetTagByName :one
 SELECT id, user_id, name, created_at
 FROM tags
-WHERE user_id = ?1 AND lower(name) = lower(?2)
+WHERE user_id = $1 AND lower(name) = lower($2)
 `
 
 type GetTagByNameParams struct {
@@ -95,7 +85,7 @@ func (q *Queries) GetTagByName(ctx context.Context, arg GetTagByNameParams) (Tag
 }
 
 const getTagUserID = `-- name: GetTagUserID :one
-SELECT user_id FROM tags WHERE id = ?
+SELECT user_id FROM tags WHERE id = $1
 `
 
 func (q *Queries) GetTagUserID(ctx context.Context, id string) (string, error) {
@@ -107,7 +97,7 @@ func (q *Queries) GetTagUserID(ctx context.Context, id string) (string, error) {
 
 const insertTag = `-- name: InsertTag :exec
 INSERT INTO tags (id, user_id, name, created_at)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertTagParams struct {
@@ -129,7 +119,7 @@ func (q *Queries) InsertTag(ctx context.Context, arg InsertTagParams) error {
 
 const insertTransactionTag = `-- name: InsertTransactionTag :exec
 INSERT INTO transaction_tags (transaction_id, tag_id)
-VALUES (?, ?)
+VALUES ($1, $2)
 `
 
 type InsertTransactionTagParams struct {
@@ -146,8 +136,8 @@ const listTagsByTransactionID = `-- name: ListTagsByTransactionID :many
 SELECT tg.id, tg.user_id, tg.name, tg.created_at
 FROM transaction_tags tt
 JOIN tags tg ON tg.id = tt.tag_id
-WHERE tt.transaction_id = ?
-ORDER BY tg.name COLLATE NOCASE ASC
+WHERE tt.transaction_id = $1
+ORDER BY lower(tg.name) ASC
 `
 
 func (q *Queries) ListTagsByTransactionID(ctx context.Context, transactionID string) ([]Tag, error) {
@@ -181,9 +171,9 @@ func (q *Queries) ListTagsByTransactionID(ctx context.Context, transactionID str
 const listTagsByUser = `-- name: ListTagsByUser :many
 SELECT id, user_id, name, created_at
 FROM tags
-WHERE (?1 = '' OR name LIKE '%' || ?1 || '%')
-  AND user_id IN (/*SLICE:owner_ids*/?)
-ORDER BY name COLLATE NOCASE ASC
+WHERE ($1 = '' OR name LIKE '%' || $1 || '%')
+  AND user_id = ANY($2::text[])
+ORDER BY lower(name) ASC
 `
 
 type ListTagsByUserParams struct {
@@ -192,18 +182,7 @@ type ListTagsByUserParams struct {
 }
 
 func (q *Queries) ListTagsByUser(ctx context.Context, arg ListTagsByUserParams) ([]Tag, error) {
-	query := listTagsByUser
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Q)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTagsByUser, arg.Q, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +213,8 @@ const listTagsForTransactions = `-- name: ListTagsForTransactions :many
 SELECT tt.transaction_id, tg.id AS tag_id, tg.name AS tag_name
 FROM transaction_tags tt
 JOIN tags tg ON tg.id = tt.tag_id
-WHERE tt.transaction_id IN (/*SLICE:transaction_ids*/?)
-ORDER BY tg.name COLLATE NOCASE ASC
+WHERE tt.transaction_id = ANY($1::text[])
+ORDER BY lower(tg.name) ASC
 `
 
 type ListTagsForTransactionsRow struct {
@@ -245,17 +224,7 @@ type ListTagsForTransactionsRow struct {
 }
 
 func (q *Queries) ListTagsForTransactions(ctx context.Context, transactionIds []string) ([]ListTagsForTransactionsRow, error) {
-	query := listTagsForTransactions
-	var queryParams []interface{}
-	if len(transactionIds) > 0 {
-		for _, v := range transactionIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:transaction_ids*/?", strings.Repeat(",?", len(transactionIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:transaction_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listTagsForTransactions, pq.Array(transactionIds))
 	if err != nil {
 		return nil, err
 	}
@@ -279,8 +248,8 @@ func (q *Queries) ListTagsForTransactions(ctx context.Context, transactionIds []
 
 const updateTagName = `-- name: UpdateTagName :execrows
 UPDATE tags
-SET name = ?
-WHERE id = ? AND user_id = ?
+SET name = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type UpdateTagNameParams struct {

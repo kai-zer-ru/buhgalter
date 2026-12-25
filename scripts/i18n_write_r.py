@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rewrite apperror.Write(..., message) to apperror.WriteR(w, r, ...) with locale keys."""
+"""Rewrite app_error.Write(..., message) to app_error.WriteR(w, r, ...) with locale keys."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ MSG_TO_KEY = {
     "некорректный multipart запрос": "ERR_MULTIPART",
     "не указан id задачи": "ERR_JOB_ID",
     "нельзя удалить отдельную ногу перевода": "ERR_TRANSFER_DELETE",
-    "счёт с таким именем уже существует": "CONFLICT_ACCOUNT_NAME",
+    "счёт с таким именем уже существует": "CONFLICT_WALLET_NAME",
     "категория с таким именем уже существует": "CONFLICT_CATEGORY_NAME",
     "подкатегория с таким именем уже существует": "CONFLICT_SUBCATEGORY_NAME",
     "должник с таким именем уже существует": "CONFLICT_DEBTOR_NAME",
@@ -51,16 +51,16 @@ MSG_TO_KEY = {
 }
 
 CODE_CONST = {
-    '"INTERNAL_ERROR"': "apperror.InternalError",
-    '"NOT_FOUND"': "apperror.NotFound",
-    '"CONFLICT"': "apperror.Conflict",
-    '"ALREADY_CONFIGURED"': "apperror.AlreadyConfigured",
-    '"SERVICE_UNAVAILABLE"': "apperror.ServiceUnavailable",
-    '"VALIDATION_ERROR"': "apperror.ValidationError",
+    '"INTERNAL_ERROR"': "app_error.InternalError",
+    '"NOT_FOUND"': "app_error.NotFound",
+    '"CONFLICT"': "app_error.Conflict",
+    '"ALREADY_CONFIGURED"': "app_error.AlreadyConfigured",
+    '"SERVICE_UNAVAILABLE"': "app_error.ServiceUnavailable",
+    '"VALIDATION_ERROR"': "app_error.ValidationError",
 }
 
 WRITE_RE = re.compile(
-    r'apperror\.Write\(w, (http\.Status[A-Za-z0-9]+), ([^,]+), ("(?:\\.|[^"\\])*"|apperror\.[A-Za-z]+)\)'
+    r'app_error\.Write\(w, (http\.Status[A-Za-z0-9]+), ([^,]+), ("(?:\\.|[^"\\])*"|app_error\.[A-Za-z]+)\)'
 )
 
 
@@ -68,8 +68,8 @@ def rewrite(content: str) -> str:
     def repl(m: re.Match[str]) -> str:
         status, code, msg = m.group(1), m.group(2), m.group(3)
         code_out = CODE_CONST.get(code.strip(), code.strip())
-        if msg.startswith("apperror."):
-            return f"apperror.WriteR(w, r, {status}, {code_out})"
+        if msg.startswith("app_error."):
+            return f"app_error.WriteR(w, r, {status}, {code_out})"
         raw = bytes(msg[1:-1], "utf-8").decode("unicode_escape") if "\\" in msg else msg[1:-1]
         key = MSG_TO_KEY.get(raw)
         if key:
@@ -83,15 +83,15 @@ def rewrite(content: str) -> str:
                 "INTERNAL_ERROR",
                 "NOT_FOUND",
                 "CONFLICT",
-            } and code_out.startswith("apperror."):
-                return f"apperror.WriteR(w, r, {status}, {code_out})"
-            return f'apperror.WriteR(w, r, {status}, {code_out}, "{key}")'
-        if code.strip() in ('"INTERNAL_ERROR"', "apperror.InternalError"):
-            return f"apperror.WriteR(w, r, {status}, apperror.InternalError)"
-        if code.strip() in ('"NOT_FOUND"', "apperror.NotFound"):
-            return f"apperror.WriteR(w, r, {status}, apperror.NotFound)"
-        if code.strip() in ('"CONFLICT"', "apperror.Conflict"):
-            return f"apperror.WriteR(w, r, {status}, apperror.Conflict)"
+            } and code_out.startswith("app_error."):
+                return f"app_error.WriteR(w, r, {status}, {code_out})"
+            return f'app_error.WriteR(w, r, {status}, {code_out}, "{key}")'
+        if code.strip() in ('"INTERNAL_ERROR"', "app_error.InternalError"):
+            return f"app_error.WriteR(w, r, {status}, app_error.InternalError)"
+        if code.strip() in ('"NOT_FOUND"', "app_error.NotFound"):
+            return f"app_error.WriteR(w, r, {status}, app_error.NotFound)"
+        if code.strip() in ('"CONFLICT"', "app_error.Conflict"):
+            return f"app_error.WriteR(w, r, {status}, app_error.Conflict)"
         return m.group(0)
 
     return WRITE_RE.sub(repl, content)

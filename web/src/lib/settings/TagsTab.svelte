@@ -10,7 +10,7 @@
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
 	import CatalogScopeTabs from '$lib/components/CatalogScopeTabs.svelte';
-	import { householdMe, inHousehold } from '$lib/household/membership';
+	import { familyMe, inFamily } from '$lib/family/membership';
 
 	let tags = $state<Tag[]>([]);
 	let loading = $state(true);
@@ -20,7 +20,7 @@
 	let editingId = $state<string | null>(null);
 	let editName = $state('');
 	let listQuery = $state('');
-	let catalogScope = $state<'personal' | 'household'>('personal');
+	let catalogScope = $state<'personal' | 'family'>('personal');
 
 	const filteredTags = $derived.by(() => {
 		const q = listQuery.trim().toLowerCase();
@@ -35,7 +35,7 @@
 	async function load() {
 		loading = true;
 		try {
-			tags = await listTags(undefined, inHousehold($householdMe) ? catalogScope : undefined);
+			tags = await listTags(undefined, inFamily($familyMe) ? catalogScope : undefined);
 			loadError = null;
 		} catch (err) {
 			const msg = reportPageLoadFailure(err, { hasData: tags.length > 0 });
@@ -49,7 +49,7 @@
 		const name = newName.trim();
 		if (!name) return;
 		try {
-			await createTag(name, inHousehold($householdMe) ? catalogScope : undefined);
+			await createTag(name, inFamily($familyMe) ? catalogScope : undefined);
 			newName = '';
 			toast($_('common.saved'));
 			await load();
@@ -117,7 +117,7 @@
 		mode="catalog"
 		value={catalogScope}
 		onchange={(next) => {
-			catalogScope = next === 'household' ? 'household' : 'personal';
+			catalogScope = next === 'family' ? 'family' : 'personal';
 			void load();
 		}}
 	/>

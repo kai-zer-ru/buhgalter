@@ -29,7 +29,7 @@
 
 `all_income` зарезервирован в схеме; не используется.
 
-Опциональный `account_id` **сужает расчёт факта** (только операции по счёту той же валюты, что бюджет), но **не создаёт отдельный бюджет**: два лимита на одну категорию в одном месяце **одной валюты** невозможны. Лимит той же категории в другой валюте — отдельная строка.
+Опциональный `wallet_id` **сужает расчёт факта** (только операции по счёту той же валюты, что бюджет), но **не создаёт отдельный бюджет**: два лимита на одну категорию в одном месяце **одной валюты** невозможны. Лимит той же категории в другой валюте — отдельная строка.
 
 Системные категории расходов в форме бюджета не выбираются. Платежи кредита с `exclude_from_stats = 1` **не входят** в факт (как в статистике).
 
@@ -56,8 +56,8 @@
 |--------|-----------|
 | Сохранение с `copy_forward = true` | Если месяц бюджета уже наступил (текущий или прошлый) — в том же сохранении создаётся или обновляется **только** следующий месяц. У этой строки `copy_forward = 0`. У источника флаг остаётся как в запросе. Месяц через один не создаётся и не меняется |
 | Будущий месяц | Сохранение с тумблером только включает флаг и не создаёт следующий месяц. Когда месяц наступит, сохранение с тумблером запишет следующий |
-| Уже есть строка следующего месяца | Обновляются название, лимит, порог, счёт и активность. `planned_amount` периода цели становится равен новому лимиту. `rollover_amount`, операции и `budget_alert_sent` не меняются. Старые бюджеты не удаляются. Смена scope пишет новый scope следующего месяца и не удаляет старый |
-| Нет строки | Создаётся копия с теми же полями и `copy_forward = 0`, в том числе неактивная. Из нескольких строк одного scope обновляется активная, иначе неактивная с более поздним `updated_at`. `account_id` не входит в идентичность |
+| Уже есть строка следующего месяца | Обновляются название, лимит, порог, счёт и активность. `planned_amount` периода цели становится равен новому лимиту. `rollover_amount`, операции и `budget_alerts` не меняются. Старые бюджеты не удаляются. Смена scope пишет новый scope следующего месяца и не удаляет старый |
+| Нет строки | Создаётся копия с теми же полями и `copy_forward = 0`, в том числе неактивная. Из нескольких строк одного scope обновляется активная, иначе неактивная с более поздним `updated_at`. `wallet_id` не входит в идентичность |
 | 1-е число | По timezone пользователя, один раз за этот локальный день: у бюджетов текущего месяца с `copy_forward = 1`, если строки следующего месяца этого scope ещё нет, создаётся она с `copy_forward = 0`. Существующую строку проход не перезаписывает и дальше одного месяца не идёт. В другие дни фон строку не создаёт и не восстанавливает удалённую. Если сервер весь этот день не работал, пропуск не догоняется: следующий месяц появится, когда владелец сохранит уже наступивший месяц с тумблером |
 | Чтение | `GET /budgets`, `GET /budgets/summary` и воркер порога бюджеты не пишут |
 | `POST …/budgets/{id}/copy-next` | Ручное копирование одного бюджета на месяц `month + 1` в любом месяце, в том числе будущем. Включает у источника `copy_forward` и пишет следующий месяц так же, как сохранение с тумблером: строка того же scope обновляется, иначе создаётся. Конфликта нет |
@@ -93,8 +93,8 @@ API: `409 ERR_BUDGET_DUPLICATE` при создании/активации ду�
 - Тип: `expense`.
 - **Переводы между своими счетами не учитываются:** `transfer_group_id IS NOT NULL` (в т.ч. комиссия в «Комиссия»).
 - Исключение платежей кредита: `credit_payments.exclude_from_stats = 1`.
-- Опционально: фильтр `account_id` из бюджета.
-- Только счета с `accounts.currency = budgets.currency` (без `account_id` — все такие счета).
+- Опционально: фильтр `wallet_id` из бюджета.
+- Только счета с `wallets.currency = budgets.currency` (без `wallet_id` — все такие счета).
 
 `planned` = `budget_periods.planned_amount` (период создаётся лениво из `budgets.amount` при первом обращении к месяцу).
 
@@ -122,7 +122,7 @@ API: `409 ERR_BUDGET_DUPLICATE` при создании/активации ду�
 | `scope` | `category` \| `subcategory` \| `all_expense` |
 | `category_id` | обязателен при `category` |
 | `subcategory_id` | обязателен при `subcategory` |
-| `account_id` | опционально сужает факт |
+| `wallet_id` | опционально сужает факт |
 | `currency` | валюта факта; без счёта — выбранная на экране / профиль |
 
 Ответ: `{ "spent", "spent_display" }`. Эндпоинт в пути содержит `/preview` — вне серверного GET-кеша и client ref-cache.
@@ -176,7 +176,7 @@ API: `409 ERR_BUDGET_DUPLICATE` при создании/активации ду�
 | `is_active` | `true` | Неактивный не попадает в `summary` |
 | `copy_forward` | `false` | Сохранение уже наступившего месяца записывает только следующий и выключает там копирование |
 | `month` | текущий месяц пользователя | При `POST` — query `month` или текущий |
-| `account_id` | `null` | Все счета этой валюты |
+| `wallet_id` | `null` | Все счета этой валюты |
 | `currency` | валюта профиля | Задаётся при создании; `PATCH` не меняет |
 
 Редактирование `amount` обновляет `budget_periods.planned_amount` текущего месяца (query `month` в `PATCH`).
@@ -186,19 +186,19 @@ API: `409 ERR_BUDGET_DUPLICATE` при создании/активации ду�
 ## API
 
 ```
-GET    /api/v1/budgets?month=2026-06
-POST   /api/v1/budgets?month=2026-06
-PATCH  /api/v1/budgets/{id}?month=2026-06
-DELETE /api/v1/budgets/{id}
-GET    /api/v1/budgets/summary?month=2026-06
-GET    /api/v1/budgets/summary?month=2026-06&currency=USD
-POST   /api/v1/budgets/{id}/copy-next
-POST   /api/v1/budgets/copy-from-previous?month=2026-06
+GET    /api/v2/budgets?month=2026-06
+POST   /api/v2/budgets?month=2026-06
+PATCH  /api/v2/budgets/{id}?month=2026-06
+DELETE /api/v2/budgets/{id}
+GET    /api/v2/budgets/summary?month=2026-06
+GET    /api/v2/budgets/summary?month=2026-06&currency=USD
+POST   /api/v2/budgets/{id}/copy-next
+POST   /api/v2/budgets/copy-from-previous?month=2026-06
 ```
 
 `month` — `YYYY-MM` в timezone пользователя.
 
-`BudgetUpsertRequest`: `name`, `scope`, `amount`, опционально `category_id`, `subcategory_id`, `account_id`, `currency` (create), `alert_at_percent`, `is_active`, `copy_forward`.
+`BudgetUpsertRequest`: `name`, `scope`, `amount`, опционально `category_id`, `subcategory_id`, `wallet_id`, `currency` (create), `alert_at_percent`, `is_active`, `copy_forward`.
 
 Коды ошибок: `ERR_BUDGET_DUPLICATE`, `ERR_BUDGET_NOTHING_TO_COPY`, `ERR_BUDGET_MONTH`, `ERR_BUDGET_SCOPE`, `ERR_CURRENCY_MISMATCH`.
 
@@ -208,7 +208,7 @@ POST   /api/v1/budgets/copy-from-previous?month=2026-06
 
 Триггер `budget_threshold` — см. [notifications.md](notifications.md).
 
-Пороги: `alert_at_percent` и 100%. Дедупликация: `budget_alert_sent (budget_id, period_start, threshold_percent)`.
+Пороги: `alert_at_percent` и 100%. Дедупликация: `budget_alerts (budget_id, period_start, threshold_percent)`.
 
 Hook после расходной операции и worker по расписанию пересчитывают `summary` **текущего** месяца пользователя. Этот пересчёт бюджеты не создаёт и не обновляет.
 
@@ -220,10 +220,10 @@ Hook после расходной операции и worker по распис�
 |------|------------|
 | `034_budgets.sql` | Таблица `budgets` |
 | `035_budget_periods.sql` | `budget_periods` |
-| `036_budget_alert_sent.sql` | Дедуп уведомлений |
+| `036_budget_alerts.sql` | Дедуп уведомлений |
 | `037_notification_budget_threshold.sql` | `trigger_budget` |
 | `038_budget_month_copy.sql` | `month`, `copy_forward` |
-| `039_budget_scope_unique.sql` | Уникальность без `account_id` |
+| `039_budget_scope_unique.sql` | Уникальность без `wallet_id` |
 
 ---
 

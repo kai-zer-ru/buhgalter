@@ -54,8 +54,8 @@
 
 | Основной триггер | Условие | Счёт | Сумма |
 |------------------|---------|------|-------|
-| `credit_payment` | `trigger_negative_balance=1` | `credits.debit_account_id` | сумма платежа |
-| `planned_operation` | `trigger_negative_balance=1`, `expense` / `transfer`, `affects_balance=1` | `transactions.account_id` | сумма операции |
+| `credit_payment` | `trigger_negative_balance=1` | `credits.debit_wallet_id` | сумма платежа |
+| `planned_operation` | `trigger_negative_balance=1`, `expense` / `transfer`, `affects_balance=1` | `transactions.wallet_id` | сумма операции |
 | `debt_due_soon`, `debt_overdue` | `trigger_negative_balance=1`, `direction=borrowed`, есть счёт, `affects_balance=1` | счёт открывающей операции | остаток долга |
 
 Не проверяется: `trigger_negative_balance=0`, доходы, долги «мне должны», операции без счёта, `affects_balance=0`.

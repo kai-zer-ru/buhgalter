@@ -37,7 +37,7 @@
 	import { toast } from '$lib/toast';
 	import { user } from '$lib/stores/auth';
 
-	const SUBSCRIPTIONS_PATH = '/api/v1/subscriptions';
+	const SUBSCRIPTIONS_PATH = '/api/v2/subscriptions';
 	const LIST_FROM = '/subscriptions';
 
 	let items = $state<Subscription[]>([]);
@@ -324,7 +324,7 @@
 										{/if}
 									</p>
 									<p class="truncate text-xs" style:color="var(--text-muted)">
-										{periodLabel(item.period)} · {item.account_name}
+										{periodLabel(item.period)} · {item.wallet_name}
 									</p>
 								</div>
 								<div class="shrink-0 text-right">

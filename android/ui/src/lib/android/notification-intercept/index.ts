@@ -28,8 +28,8 @@ export * from './process';
 export * from './history-local';
 export * from './history-create';
 export { parseBankNotification } from './parsers';
-export { resolveAccountId } from './account-resolve';
-export { matchMerchant } from './merchant-match';
+export { resolveWalletId } from './wallet-resolve';
+export { matchMerchant } from './shop-match';
 export {
 	pickCategorySuggestion,
 	suggestCategoryForDraft,

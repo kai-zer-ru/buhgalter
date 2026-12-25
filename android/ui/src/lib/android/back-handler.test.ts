@@ -10,7 +10,7 @@ describe('resolveRootBackPress', () => {
 	});
 
 	it('uses history on other pages when WebView can go back', () => {
-		expect(resolveRootBackPress('/accounts', true, 1000, 1500)).toEqual({
+		expect(resolveRootBackPress('/wallets', true, 1000, 1500)).toEqual({
 			result: 'history',
 			pendingExitAt: 0
 		});
@@ -45,7 +45,7 @@ describe('resolveRootBackPress', () => {
 	});
 
 	it('exits immediately on non-home root without history', () => {
-		expect(resolveRootBackPress('/accounts', false, 0, 1000)).toEqual({
+		expect(resolveRootBackPress('/wallets', false, 0, 1000)).toEqual({
 			result: 'exit',
 			pendingExitAt: 0
 		});

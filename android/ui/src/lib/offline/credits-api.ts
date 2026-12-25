@@ -59,7 +59,7 @@ async function tryOnline<T>(fn: () => Promise<T>): Promise<T | null> {
 }
 
 function creditDetailPath(id: string): string {
-	return `/api/v1/credits/${id}`;
+	return `/api/v2/credits/${id}`;
 }
 
 function readCachedCredit(id: string): Credit | null {
@@ -69,7 +69,7 @@ function readCachedCredit(id: string): Credit | null {
 function applyMetaOptimistic(credit: Credit, payload: CreditMetaUpdatePayload): Credit {
 	const next = { ...credit };
 	if (payload.name !== undefined) next.name = payload.name;
-	if (payload.debit_account_id !== undefined) next.debit_account_id = payload.debit_account_id;
+	if (payload.debit_wallet_id !== undefined) next.debit_wallet_id = payload.debit_wallet_id;
 	if (payload.debit_time_local !== undefined) next.debit_time_local = payload.debit_time_local;
 	if (payload.bank_id !== undefined) next.bank_id = payload.bank_id;
 	next.updated_at = new Date().toISOString();
@@ -154,7 +154,7 @@ export async function updateCredit(
 	id: string,
 	fields: {
 		name?: string | null;
-		debit_account_id?: string;
+		debit_wallet_id?: string;
 		debit_time_local?: string | null;
 		bank_id?: string | null;
 	}
@@ -182,7 +182,7 @@ export async function updateCredit(
 
 export async function addCreditPayment(
 	id: string,
-	body: { amount?: string; payment_date?: string; account_id?: string; transaction_id?: string }
+	body: { amount?: string; payment_date?: string; wallet_id?: string; transaction_id?: string }
 ): Promise<Credit> {
 	if (body.transaction_id) {
 		if (!requireOnline()) {
@@ -199,13 +199,13 @@ export async function addCreditPayment(
 		credit_id: id,
 		amount: body.amount ?? '',
 		payment_date: body.payment_date ?? '',
-		account_id: body.account_id
+		wallet_id: body.wallet_id
 	};
 	if (!shouldUseOfflineQueue()) {
 		const credit = await apiAddCreditPayment(id, {
 			amount: payload.amount,
 			payment_date: payload.payment_date,
-			account_id: payload.account_id
+			wallet_id: payload.wallet_id
 		});
 		onCreditUpdated(credit);
 		touchBalancesAfterCreditMutation();
@@ -216,7 +216,7 @@ export async function addCreditPayment(
 			apiAddCreditPayment(id, {
 				amount: payload.amount,
 				payment_date: payload.payment_date,
-				account_id: payload.account_id
+				wallet_id: payload.wallet_id
 			})
 		);
 		if (res) {

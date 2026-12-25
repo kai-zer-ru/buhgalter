@@ -54,6 +54,8 @@
 	let triggerPlanned = $state(true);
 	let triggerNegativeBalance = $state(true);
 	let triggerBudget = $state(true);
+	let triggerSavings = $state(true);
+	let savingsDeadlineDaysBefore = $state(7);
 	let triggerAutoTopupDisabled = $state(true);
 	let triggerPasswordReset = $state(true);
 	let debtDaysBefore = $state(1);
@@ -95,6 +97,10 @@
 		'planned_operation',
 		'balance_shortfall',
 		'budget_threshold',
+		'savings_goal_near',
+		'savings_goal_reached',
+		'savings_deadline_soon',
+		'savings_deadline_passed',
 		'auto_topup_disabled',
 		'password_reset',
 		'test'
@@ -107,6 +113,7 @@
 		| 'planned'
 		| 'negativeBalance'
 		| 'budget'
+		| 'deposit'
 		| 'autoTopupDisabled'
 		| 'passwordReset';
 
@@ -118,6 +125,10 @@
 		planned_operation: 'planned',
 		balance_shortfall: 'negativeBalance',
 		budget_threshold: 'budget',
+		savings_goal_near: 'deposit',
+		savings_goal_reached: 'deposit',
+		savings_deadline_soon: 'deposit',
+		savings_deadline_passed: 'deposit',
 		auto_topup_disabled: 'autoTopupDisabled',
 		password_reset: 'passwordReset'
 	};
@@ -136,6 +147,8 @@
 				return triggerNegativeBalance;
 			case 'budget':
 				return triggerBudget;
+			case 'deposit':
+				return triggerSavings;
 			case 'autoTopupDisabled':
 				return triggerAutoTopupDisabled;
 			case 'passwordReset':
@@ -163,6 +176,9 @@
 			case 'budget':
 				triggerBudget = !triggerBudget;
 				break;
+			case 'deposit':
+				triggerSavings = !triggerSavings;
+				break;
 			case 'autoTopupDisabled':
 				triggerAutoTopupDisabled = !triggerAutoTopupDisabled;
 				break;
@@ -183,6 +199,9 @@
 		rows.push({ key: 'planned', hintKey: 'planned_hint' });
 		rows.push({ key: 'negativeBalance', hintKey: 'negativeBalance_hint' });
 		if (isFeatureEnabled('budget', flags)) rows.push({ key: 'budget', hintKey: 'budget_hint' });
+		if (isFeatureEnabled('savings_goals', flags)) {
+			rows.push({ key: 'deposit', hintKey: 'deposit_hint' });
+		}
 		if (isFeatureEnabled('balance_maintenance', flags)) {
 			rows.push({ key: 'autoTopupDisabled', hintKey: 'autoTopupDisabled_hint' });
 		}
@@ -230,6 +249,8 @@
 		triggerNegativeBalance =
 			'trigger_negative_balance' in data ? data.trigger_negative_balance : true;
 		triggerBudget = 'trigger_budget' in data ? data.trigger_budget : true;
+		triggerSavings = 'trigger_savings' in data ? (data.trigger_savings ?? true) : true;
+		savingsDeadlineDaysBefore = data.savings_deadline_days_before ?? 7;
 		triggerAutoTopupDisabled =
 			'trigger_auto_topup_disabled' in data ? data.trigger_auto_topup_disabled : true;
 		triggerPasswordReset = data.trigger_password_reset ?? true;
@@ -501,6 +522,7 @@
 				trigger_planned: triggerPlanned,
 				trigger_negative_balance: triggerNegativeBalance,
 				trigger_budget: triggerBudget,
+				trigger_savings: triggerSavings,
 				trigger_auto_topup_disabled: triggerAutoTopupDisabled,
 				trigger_password_reset: $user?.is_admin ? triggerPasswordReset : undefined
 			});
@@ -519,6 +541,7 @@
 			!validateDaysRange(debtDaysBefore) ||
 			!validateDaysRange(creditDaysBefore) ||
 			!validateDaysRange(subscriptionDaysBefore) ||
+			!validateDaysRange(savingsDeadlineDaysBefore) ||
 			!validateOverdueDaysLimit(myDebtOverdueDaysLimit) ||
 			!validateOverdueDaysLimit(owedDebtOverdueStartAfterDays) ||
 			!validateOverdueDaysLimit(owedDebtOverdueDaysLimit)
@@ -539,6 +562,7 @@
 				owed_debt_overdue_days_limit: owedDebtOverdueDaysLimit,
 				credit_days_before: creditDaysBefore,
 				subscription_days_before: subscriptionDaysBefore,
+				savings_deadline_days_before: savingsDeadlineDaysBefore,
 				notification_time_local: notificationTimeLocal.trim()
 			});
 			await loadNotifications();
@@ -1053,6 +1077,27 @@
 							</label>
 						</section>
 					</div>
+
+					{#if isFeatureEnabled('savings_goals', $featureFlags)}
+						<section class="space-y-3 border-t pt-6" style:border-color="var(--border)">
+							<h3 class="text-sm font-semibold">
+								{$_('settings.notifications.triggers.deposit')}
+							</h3>
+							<label class="block space-y-1.5 text-sm">
+								<span class="block leading-snug" style:color="var(--text-muted)"
+									>{$_('settings.notifications.triggers.deposit_days')}</span
+								>
+								<input
+									class="input w-full"
+									type="number"
+									min="0"
+									max="30"
+									bind:value={savingsDeadlineDaysBefore}
+									disabled={!triggerSavings}
+								/>
+							</label>
+						</section>
+					{/if}
 
 					<section class="space-y-3 border-t pt-6" style:border-color="var(--border)">
 						<h3 class="text-sm font-semibold">

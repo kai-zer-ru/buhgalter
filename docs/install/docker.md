@@ -1,6 +1,6 @@
 # Установка через Docker
 
-Запуск готового образа из GHCR. Краткий обзор — в [README.md](../../README.md#docker).
+Запуск готового образа из GHCR. Краткий обзор — в [README.md](../../README.md#docker). В образе уже есть `pg_dump` и `pg_restore`: клиент PostgreSQL на хост для контейнера ставить не нужно. Если приложение запущено бинарником, клиент нужен на машине приложения — см. [manual.md](manual.md#клиент-postgresql).
 
 ---
 
@@ -13,7 +13,7 @@ docker pull ghcr.io/kai-zer-ru/buhgalter:latest
 docker compose up -d
 ```
 
-Откройте [http://localhost:8765/setup](http://localhost:8765/setup).
+Откройте [http://localhost:8765/](http://localhost:8765/). Пока экземпляр не настроен, приложение само ведёт на `/setup`. После создания администратора, восстановления dump или импорта SQLite v1 открывается страница входа.
 
 Тег образа: `BUHGALTER_IMAGE_TAG` в `.env` (по умолчанию `latest`).
 
@@ -39,10 +39,11 @@ CI (`.github/workflows/release.yml`): job `docker` параллельно с `an
 
 | На хосте (по умолчанию) | В контейнере | Назначение |
 | ----------------------- | ------------ | ---------- |
-| `./data`                | `/app/data`  | БД, маркер `.configured`, **бэкапы** (`data/backups/`) |
+| `./data`                | `/app/data`  | маркер `.configured.v2`, старый SQLite v1, **бэкапы** (`data/backups/`) |
+| `./pgdata`              | `/var/lib/postgresql` | данные PostgreSQL |
 | `./logs`                | `/app/logs`  | логи       |
 
-Пути настраиваются через `BUHGALTER_HOST_DATA_DIR` и `BUHGALTER_HOST_LOGS_DIR` в `.env`.
+Пути настраиваются через `BUHGALTER_HOST_DATA_DIR`, `BUHGALTER_HOST_PGDATA` и `BUHGALTER_HOST_LOGS_DIR` в `.env`. Compose поднимает сервис `postgres`, затем приложение. `POSTGRES_PASSWORD` задаёт пароль БД.
 
 При первом `docker compose up` Docker создаёт каталоги на хосте. Entrypoint выставляет владельца **uid 1000** (`buhgalter`).
 
@@ -71,7 +72,7 @@ docker run --rm -v buhgalter-data:/from -v "$(pwd)/data:/to" alpine sh -c 'cp -a
 docker compose up -d
 ```
 
-Проверьте, что в `./data` есть `buhgalter.db` и данные на месте.
+Проверьте маркер `./data/.configured.v2` и что Postgres видит данные. Старый `buhgalter.db`, если он был, остаётся в `./data` для импорта на `/setup`.
 
 ## Уведомления MAX (official API)
 

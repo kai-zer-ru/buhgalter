@@ -13,7 +13,7 @@ function raw(partial: Partial<RawBankNotification> & { packageName: string }): R
 	};
 }
 
-/** Strict merchant cleanup: no purchase/card/balance chrome or orphan currency. */
+/** Strict shop cleanup: no purchase/card/balance chrome or orphan currency. */
 function expectCleanMerchant(actual: string, expected: string | RegExp) {
 	expect(actual).not.toMatch(/оплат|покупк|списан|карта|баланс|доступно/i);
 	expect(actual).not.toMatch(/(?:^|\s)(?:₽|руб\.?|р\.?|RUR|RUB)(?:\s|$)/i);
@@ -22,7 +22,7 @@ function expectCleanMerchant(actual: string, expected: string | RegExp) {
 }
 
 describe('parseBankNotification', () => {
-	it('parses T-Bank purchase with last4 and merchant (M5)', () => {
+	it('parses T-Bank purchase with last4 and shop (M5)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'com.idamob.tinkoff.android',
@@ -73,7 +73,7 @@ describe('parseBankNotification', () => {
 		).toBeNull();
 	});
 
-	it('parses Yandex Pay refund as income with merchant after amount', () => {
+	it('parses Yandex Pay refund as income with shop after amount', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'com.yandex.bank',
@@ -201,7 +201,7 @@ describe('parseBankNotification', () => {
 		expect(parsed!.last4).toBe('3349');
 	});
 
-	it('parses Yandex purchase 4006 with available balance (no merchant title)', () => {
+	it('parses Yandex purchase 4006 with available balance (no shop title)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'com.yandex.bank',
@@ -214,7 +214,7 @@ describe('parseBankNotification', () => {
 		expect(parsed!.kind).toBe('purchase');
 	});
 
-	it('parses Yandex cancel and takes merchant from body when title is Карта Пэй', () => {
+	it('parses Yandex cancel and takes shop from body when title is Карта Пэй', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'com.yandex.bank',
@@ -243,7 +243,7 @@ describe('parseBankNotification', () => {
 		expect(parsed!.merchantText).toBe('Поехали!');
 	});
 
-	it('uses Yandex title as merchant name (M7)', () => {
+	it('uses Yandex title as shop name (M7)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'com.yandex.bank',
@@ -272,7 +272,7 @@ describe('parseBankNotification', () => {
 		expectCleanMerchant(parsed!.merchantText, 'Народный');
 	});
 
-	it('parses Sber SMS purchase with clean merchant (M4)', () => {
+	it('parses Sber SMS purchase with clean shop (M4)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'ru.sberbankmobile',
@@ -410,7 +410,7 @@ describe('parseBankNotification', () => {
 		).toBeNull();
 	});
 
-	it('parses Alfa-Bank debit push with RUR as a purchase (own-account transfer)', () => {
+	it('parses Alfa-Bank debit push with RUR as a purchase (own-wallet transfer)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'ru.alfabank.mobile.android',
@@ -555,7 +555,7 @@ describe('parseBankNotification', () => {
 		).toBeNull();
 	});
 
-	it('strips Sber push Оплата …00р to clean merchant (M1)', () => {
+	it('strips Sber push Оплата …00р to clean shop (M1)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'ru.sberbankmobile',
@@ -570,7 +570,7 @@ describe('parseBankNotification', () => {
 		expectCleanMerchant(parsed!.merchantText, 'MAGNIT GM Petro');
 	});
 
-	it('strips VTB bare р purchase to clean merchant (M2)', () => {
+	it('strips VTB bare р purchase to clean shop (M2)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'ru.vtb24.mobilebanking.android',
@@ -585,7 +585,7 @@ describe('parseBankNotification', () => {
 		expectCleanMerchant(parsed!.merchantText, 'MAGNIT GM Petro');
 	});
 
-	it('keeps digits in merchant name that are not amount+currency (M11)', () => {
+	it('keeps digits in shop name that are not amount+currency (M11)', () => {
 		const parsed = parseBankNotification(
 			raw({
 				packageName: 'ru.sberbankmobile',

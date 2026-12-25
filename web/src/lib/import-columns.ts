@@ -3,9 +3,9 @@ export type ImportColumnField =
 	| 'type'
 	| 'date'
 	| 'debit_amount'
-	| 'debit_account'
+	| 'debit_wallet'
 	| 'credit_amount'
-	| 'credit_account'
+	| 'credit_wallet'
 	| 'category'
 	| 'subcategory'
 	| 'description'
@@ -23,9 +23,9 @@ export const IMPORT_COLUMN_FIELDS: ImportColumnFieldMeta[] = [
 	{ id: 'type', required: true },
 	{ id: 'date', required: true },
 	{ id: 'debit_amount' },
-	{ id: 'debit_account' },
+	{ id: 'debit_wallet' },
 	{ id: 'credit_amount' },
-	{ id: 'credit_account' },
+	{ id: 'credit_wallet' },
 	{ id: 'category' },
 	{ id: 'subcategory' },
 	{ id: 'description' },
@@ -40,8 +40,8 @@ const GUESS_ALIASES: Record<ImportColumnField, string[]> = {
 	date: ['дата', 'date'],
 	debit_amount: ['сумма списания', 'debit', 'amount out', 'расход'],
 	credit_amount: ['сумма пополнения', 'credit', 'amount in', 'доход'],
-	debit_account: ['счет списания', 'счёт списания', 'from account', 'from'],
-	credit_account: ['счет пополнения', 'счёт пополнения', 'to account', 'to'],
+	debit_wallet: ['счет списания', 'счёт списания', 'from wallet', 'from'],
+	credit_wallet: ['счет пополнения', 'счёт пополнения', 'to wallet', 'to'],
 	category: ['категория', 'category'],
 	subcategory: ['subcategory', 'подкатегория'],
 	description: ['описание', 'description', 'memo', 'note'],
@@ -76,9 +76,10 @@ export function isColumnMapValid(map: Record<string, string>): boolean {
 	return Boolean(map.type?.trim() && map.date?.trim());
 }
 
-/** Suggested account type when auto-creating from import file. */
-export function accountTypeLabel(type: string, t: (key: string) => string): string {
-	if (type === 'bank') return t('accounts.type.bank');
-	if (type === 'credit_card') return t('accounts.type.credit_card');
-	return t('accounts.type.cash');
+/** Suggested wallet type when auto-creating from import file. */
+export function walletTypeLabel(type: string, t: (key: string) => string): string {
+	if (type === 'bank') return t('wallets.type.bank');
+	if (type === 'credit_card') return t('wallets.type.credit_card');
+	if (type === 'deposit') return t('wallets.type.deposit');
+	return t('wallets.type.cash');
 }

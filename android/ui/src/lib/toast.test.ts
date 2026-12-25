@@ -53,7 +53,7 @@ describe('toast', () => {
 	});
 
 	it('fromError does not show cache-miss URL', () => {
-		const err = new Error('No cached data for /api/v1/transactions?page=2');
+		const err = new Error('No cached data for /api/v2/transactions?page=2');
 		err.name = 'OfflineCacheMissError';
 		toast.fromError(err);
 		const items = get(toastStore as Parameters<typeof get>[0]);

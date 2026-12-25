@@ -7,21 +7,64 @@
 ## Требования
 
 - Linux, macOS или Windows
-- **Go 1.26+** и **Node.js 22+** — только если собираете из исходников (как в CI и в Docker-образе `node:22`)
+- **PostgreSQL** на этой машине или на другом сервере в сети
+- Клиент PostgreSQL на **той же машине, где запускается бинарник**: `pg_dump` и `pg_restore` в `PATH`. Сервер БД может стоять отдельно; без клиента на машине приложения бэкапы из админки не создаются
+- **Go 1.27+** и **Node.js 22+** — только если собираете из исходников (как в CI и в Docker-образе `node:22`)
 - Права на запись в каталог запуска (`data/`, `logs/`)
 
+Версия `pg_dump` должна быть не ниже версии сервера PostgreSQL.
+
+## Клиент PostgreSQL
+
+Бинарник сам вызывает `pg_dump` и `pg_restore`. Пакет ставится на хост приложения, даже если `BUHGALTER_DATABASE_URL` указывает на другую машину.
+
+Проверка:
+
+```bash
+command -v pg_dump
+command -v pg_restore
+pg_dump --version
+```
+
+Debian, Ubuntu, Raspberry Pi OS:
+
+```bash
+sudo apt update
+sudo apt install postgresql-client
+```
+
+Fedora / RHEL:
+
+```bash
+sudo dnf install postgresql
+```
+
+macOS (Homebrew):
+
+```bash
+brew install libpq
+brew link --force libpq
+```
+
+Windows: поставьте [PostgreSQL](https://www.postgresql.org/download/windows/) или отдельно Command Line Tools и добавьте каталог `bin` в `PATH`.
+
+В Docker-образе клиент уже есть, отдельно на хост его ставить не нужно. См. [docker.md](docker.md).
+
 ## Установка
+
+Сначала должен быть доступен PostgreSQL, и на машине приложения должен быть клиент из раздела выше. Бинарник сам БД не ставит и не запускает.
 
 ```bash
 git clone https://github.com/kai-zer-ru/buhgalter.git
 cd buhgalter
+# в .env: BUHGALTER_DATABASE_URL=postgres://buhgalter:...@127.0.0.1:5432/buhgalter?sslmode=disable
 make build
 ./buhgalter
 ```
 
-Откройте [http://localhost:8765/setup](http://localhost:8765/setup) и создайте учётную запись администратора.
+Откройте [http://localhost:8765/](http://localhost:8765/). Пока экземпляр не настроен, приложение само ведёт на `/setup`. Создайте учётную запись администратора.
 
-При наличии резервной копии её можно восстановить на `/setup` из файла `.db` **до** завершения первичной настройки.
+До завершения первичной настройки на `/setup` можно восстановить dump v2 (`.dump`) или импортировать SQLite v1 (`.db`). Исходный `.db` не удаляется. Restore ставится в фон: страница следит за WebSocket `/api/v2/restore/ws`. Пока задача идёт, повторно запустить восстановление нельзя, в том числе после обновления страницы. После успешного восстановления или импорта приложение открывает страницу входа.
 
 ### Raspberry Pi / linux arm64 (aarch64)
 
@@ -32,14 +75,14 @@ make build-arm
 # → bin/buhgalter-linux-arm64
 ```
 
-Скопируйте файл на устройство и запускайте там. CGO не требуется (`modernc.org/sqlite`).
+Скопируйте файл на устройство и запускайте там. CGO не требуется. На устройстве нужен доступный PostgreSQL, `BUHGALTER_DATABASE_URL` и клиент `postgresql-client` (`pg_dump` / `pg_restore`), даже если база на другом сервере.
 
 ## Каталоги данных
 
 | Путь            | Назначение                          |
 | --------------- | ----------------------------------- |
-| `data/`         | SQLite (`buhgalter.db`), `.configured` |
-| `data/backups/` | файлы бэкапов                       |
+| `data/`         | `.configured.v2`, старый SQLite v1 при импорте |
+| `data/backups/` | dump PostgreSQL (`*.dump`)          |
 | `logs/`         | логи                                |
 
 ## Обновление
@@ -50,13 +93,13 @@ make build
 # остановите старый процесс, запустите ./buhgalter снова
 ```
 
-Перед обновлением сделайте бэкап в **Настройки → Админка → Бэкапы** или скопируйте `data/buhgalter.db`.
+Перед обновлением сделайте бэкап в **Настройки → Админка → Бэкапы** или `pg_dump`. Кнопка «Запустить сейчас» ставит dump в фон: интерфейс ждёт `GET /api/v2/admin/backups/jobs/{id}`, пока задача не станет `done` или `failed`. После перезагрузки страница спрашивает `GET /api/v2/admin/backups/jobs/current` и, если dump ещё идёт, снова показывает, что бэкап создаётся. Восстановление из файла тоже фоновое: `POST /api/v2/admin/backups/restore` возвращает задачу, веб и Android следят за WebSocket `/api/v2/restore/ws`. Пока restore идёт, форма восстановления недоступна; после обновления страницы клиент снова подхватывает текущую задачу.
 
 ## Переменные окружения
 
 Создайте `.env` в каталоге запуска (шаблон для Docker: [docker/.env.example](../../docker/.env.example) — пути внутри контейнера замените на локальные).
 
-Основные переменные: `BUHGALTER_ADDR`, `BUHGALTER_DATA_DIR`, `BUHGALTER_LOG_DIR`, `BUHGALTER_ALLOWED_HOSTS`.
+Основные переменные: `BUHGALTER_DATABASE_URL`, `BUHGALTER_ADDR`, `BUHGALTER_DATA_DIR`, `BUHGALTER_LOG_DIR`, `BUHGALTER_ALLOWED_HOSTS`.
 
 Полный список и примеры — в [README.md](../../README.md#переменные-окружения).
 

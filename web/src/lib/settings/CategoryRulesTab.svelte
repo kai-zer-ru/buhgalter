@@ -6,13 +6,13 @@
 	import {
 		createCategoryRule,
 		deleteCategoryRule,
-		listAccounts,
+		listWallets,
 		listCategories,
 		listCategoryRules,
 		listSubcategories,
 		reorderCategoryRules,
 		updateCategoryRule,
-		type Account,
+		type Wallet,
 		type Category,
 		type CategoryRule,
 		type CategoryRuleKind,
@@ -27,7 +27,7 @@
 	import SectionHeader from '$lib/components/SectionHeader.svelte';
 	import Select from '$lib/components/Select.svelte';
 	import {
-		accountSelectOptions,
+		walletSelectOptions,
 		categorySelectOptions,
 		subcategorySelectOptions
 	} from '$lib/select-options';
@@ -35,10 +35,10 @@
 	import { confirm } from '$lib/confirm';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
-	import { matchRefByName, refsForAccount } from '$lib/household/refs-for-account';
+	import { matchRefByName, refsForWallet } from '$lib/family/refs-for-wallet';
 
 	let rules = $state<CategoryRule[]>([]);
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let expenseCategories = $state<Category[]>([]);
 	let incomeCategories = $state<Category[]>([]);
 	let subcategories = $state<Subcategory[]>([]);
@@ -48,10 +48,10 @@
 	let editingId = $state<string | null>(null);
 	let saving = $state(false);
 
-	let kind = $state<CategoryRuleKind>('category_account');
+	let kind = $state<CategoryRuleKind>('category_wallet');
 	let categoryId = $state('');
 	let subcategoryId = $state('');
-	let defaultAccountId = $state('');
+	let defaultWalletId = $state('');
 	let pattern = $state('');
 	let ruleCategoryType = $state<'expense' | 'income'>('expense');
 
@@ -59,11 +59,11 @@
 	let draggingId = $state<string | null>(null);
 	let overId = $state<string | null>(null);
 
-	const accountOptions = $derived(accountSelectOptions(accounts));
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === defaultAccountId));
+	const walletOptions = $derived(walletSelectOptions(wallets));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === defaultWalletId));
 	const scopedRuleCategories = $derived(
-		kind === 'category_account'
-			? refsForAccount(
+		kind === 'category_wallet'
+			? refsForWallet(
 					selectedAcc,
 					ruleCategoryType === 'income' ? incomeCategories : expenseCategories
 				)
@@ -79,7 +79,7 @@
 	const subcategoryOptions = $derived(subcategorySelectOptions(subcategories));
 
 	const kindOptions = $derived([
-		{ value: 'category_account', label: $_('categoryRules.kind.categoryAccount') },
+		{ value: 'category_wallet', label: $_('categoryRules.kind.categoryWallet') },
 		{ value: 'text_category', label: $_('categoryRules.kind.textCategory') }
 	]);
 
@@ -101,12 +101,12 @@
 		try {
 			const [r, acc, exp, inc] = await Promise.all([
 				listCategoryRules(),
-				listAccounts('active'),
+				listWallets('active'),
 				listCategories('expense'),
 				listCategories('income')
 			]);
 			rules = r ?? [];
-			accounts = acc ?? [];
+			wallets = acc ?? [];
 			expenseCategories = exp ?? [];
 			incomeCategories = inc ?? [];
 			void loadSubNames(rules);
@@ -123,11 +123,11 @@
 
 	function openCreate() {
 		editingId = null;
-		kind = 'category_account';
+		kind = 'category_wallet';
 		ruleCategoryType = 'expense';
 		categoryId = '';
 		subcategoryId = '';
-		defaultAccountId = '';
+		defaultWalletId = '';
 		pattern = '';
 		subcategories = [];
 		formOpen = true;
@@ -138,7 +138,7 @@
 		kind = rule.kind;
 		categoryId = rule.category_id;
 		subcategoryId = rule.subcategory_id ?? '';
-		defaultAccountId = rule.default_account_id ?? '';
+		defaultWalletId = rule.default_wallet_id ?? '';
 		pattern = rule.pattern ?? '';
 		const cat =
 			expenseCategories.find((c) => c.id === rule.category_id) ??
@@ -153,8 +153,8 @@
 		subcategories = categoryId ? await listSubcategories(categoryId).catch(() => []) : [];
 	}
 
-	function onRuleAccountChange() {
-		if (kind !== 'category_account') return;
+	function onRuleWalletChange() {
+		if (kind !== 'category_wallet') return;
 		const current = (ruleCategoryType === 'income' ? incomeCategories : expenseCategories).find(
 			(c) => c.id === categoryId
 		);
@@ -177,7 +177,7 @@
 				kind,
 				category_id: categoryId,
 				subcategory_id: subcategoryId || undefined,
-				default_account_id: kind === 'category_account' ? defaultAccountId || undefined : undefined,
+				default_wallet_id: kind === 'category_wallet' ? defaultWalletId || undefined : undefined,
 				pattern: kind === 'text_category' ? pattern.trim() || undefined : undefined
 			};
 			if (editingId) {
@@ -211,7 +211,7 @@
 	}
 
 	const ruleGroups = $derived(
-		(['category_account', 'text_category'] as const)
+		(['category_wallet', 'text_category'] as const)
 			.map((k) => ({ kind: k, rules: rules.filter((r) => r.kind === k) }))
 			.filter((g) => g.rules.length > 0)
 	);
@@ -285,8 +285,8 @@
 				{#each ruleGroups as group (group.kind)}
 					<section class="space-y-3">
 						<GroupHeading
-							title={group.kind === 'category_account'
-								? $_('categoryRules.kind.categoryAccount')
+							title={group.kind === 'category_wallet'
+								? $_('categoryRules.kind.categoryWallet')
 								: $_('categoryRules.kind.textCategory')}
 						/>
 						<div class="card list-divided p-0 sm:p-0">
@@ -397,8 +397,8 @@
 				{/each}
 			</div>
 			<p class="text-xs" style:color="var(--text-muted)">
-				{kind === 'category_account'
-					? $_('categoryRules.group.categoryAccount_hint')
+				{kind === 'category_wallet'
+					? $_('categoryRules.group.categoryWallet_hint')
 					: $_('categoryRules.group.textCategory_hint')}
 			</p>
 		</div>
@@ -435,12 +435,12 @@
 			options={[{ value: '', label: '—' }, ...subcategoryOptions]}
 			usePortal
 		/>
-		{#if kind === 'category_account'}
+		{#if kind === 'category_wallet'}
 			<Select
-				label={$_('transactions.field.account')}
-				bind:value={defaultAccountId}
-				options={accountOptions}
-				onchange={() => onRuleAccountChange()}
+				label={$_('transactions.field.wallet')}
+				bind:value={defaultWalletId}
+				options={walletOptions}
+				onchange={() => onRuleWalletChange()}
 				usePortal
 			/>
 		{:else}

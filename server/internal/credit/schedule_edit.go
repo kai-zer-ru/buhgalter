@@ -16,7 +16,6 @@ type ScheduleAmountUpdate struct {
 
 var ErrCannotEditPayment = errors.New("cannot edit payment")
 
-// UpdateScheduleAmounts changes amounts on pending scheduled payments only.
 func UpdateScheduleAmounts(ctx context.Context, db *sql.DB, userID, creditID string, updates []ScheduleAmountUpdate) (Credit, error) {
 	if len(updates) == 0 {
 		return Credit{}, ErrInvalidAmount
@@ -36,7 +35,7 @@ func UpdateScheduleAmounts(ctx context.Context, db *sql.DB, userID, creditID str
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
+	q := Queries(dbTx)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 
 	for _, u := range updates {
@@ -52,7 +51,7 @@ func UpdateScheduleAmounts(ctx context.Context, db *sql.DB, userID, creditID str
 		if err != nil {
 			return Credit{}, err
 		}
-		if row.IsApplied == 1 || row.Kind != "scheduled" {
+		if row.IsApplied || row.Kind != "scheduled" {
 			return Credit{}, ErrCannotEditPayment
 		}
 		if row.Amount == u.Amount {

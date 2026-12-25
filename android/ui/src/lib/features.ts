@@ -1,7 +1,7 @@
 import { get, writable } from 'svelte/store';
-import { getFeatures, type FeatureFlagsSnapshot } from '$lib/api/client';
+import { getFeatures, type FeaturesSnapshot } from '$lib/api/client';
 
-export const featureFlags = writable<FeatureFlagsSnapshot | null>(null);
+export const featureFlags = writable<FeaturesSnapshot | null>(null);
 
 const PATH_FEATURE_GATES: Array<{ prefix: string; feature: string }> = [
 	{ prefix: '/budget', feature: 'budget' },
@@ -9,13 +9,13 @@ const PATH_FEATURE_GATES: Array<{ prefix: string; feature: string }> = [
 	{ prefix: '/debts', feature: 'debts' },
 	{ prefix: '/debtors', feature: 'debts' },
 	{ prefix: '/credits', feature: 'credits' },
-	{ prefix: '/merchants', feature: 'merchants_tags' },
-	{ prefix: '/tags', feature: 'merchants_tags' },
+	{ prefix: '/shops', feature: 'shops_tags' },
+	{ prefix: '/tags', feature: 'shops_tags' },
 	{ prefix: '/recurring-operations', feature: 'recurring' },
 	{ prefix: '/subscriptions', feature: 'subscriptions' },
 	{ prefix: '/settings/notifications', feature: 'notifications' },
-	{ prefix: '/settings/household', feature: 'household' },
-	{ prefix: '/invite', feature: 'household' },
+	{ prefix: '/settings/family', feature: 'family' },
+	{ prefix: '/invite', feature: 'family' },
 	{ prefix: '/settings/import', feature: 'import_export' },
 	{ prefix: '/transaction-templates', feature: 'transaction_templates' },
 	{ prefix: '/receipts', feature: 'receipt_scanner' }
@@ -24,14 +24,14 @@ const PATH_FEATURE_GATES: Array<{ prefix: string; feature: string }> = [
 /** Pass `$featureFlags` from Svelte templates/derived so the UI re-runs when flags load or change. */
 export function isFeatureEnabled(
 	key: string,
-	snap: FeatureFlagsSnapshot | null = get(featureFlags)
+	snap: FeaturesSnapshot | null = get(featureFlags)
 ): boolean {
 	if (!snap) return true;
 	if (!(key in snap)) return true;
 	return snap[key] === true;
 }
 
-export async function loadFeatureFlags(): Promise<void> {
+export async function loadFeatures(): Promise<void> {
 	try {
 		const snap = await getFeatures();
 		featureFlags.set(snap);
@@ -43,12 +43,12 @@ export async function loadFeatureFlags(): Promise<void> {
 	}
 }
 
-export function clearFeatureFlags() {
+export function clearFeatures() {
 	featureFlags.set(null);
 }
 
 export function featureRequiredForPath(pathname: string): string | null {
-	if (/^\/accounts\/[^/]+\/auto-topup(?:\/|$)/.test(pathname)) {
+	if (/^\/wallets\/[^/]+\/auto-topup(?:\/|$)/.test(pathname)) {
 		return 'balance_maintenance';
 	}
 	for (const gate of PATH_FEATURE_GATES) {

@@ -3,13 +3,13 @@ import { apiJSON, waitAppReady } from './helpers/auth';
 import { confirmDialog, expectToast, rowMenuAction } from './helpers/ui';
 
 function merchantCard(page: Page, name: string) {
-	return page.getByTestId('merchant-row').filter({
+	return page.getByTestId('shop-row').filter({
 		has: page.locator('.font-medium').getByText(name, { exact: true })
 	});
 }
 
 async function createMerchant(page: Page, name: string) {
-	await apiJSON(page, 'POST', '/api/v1/merchants', { name, icon: 'default' });
+	await apiJSON(page, 'POST', '/api/v2/shops', { name, icon: 'default' });
 }
 
 async function watchLoading(page: Page) {
@@ -34,7 +34,7 @@ async function sawLoading(page: Page) {
 
 async function merchantsRefSnapshot(page: Page): Promise<{ name: string }[] | null> {
 	return page.evaluate(() => {
-		const suffix = '::/api/v1/merchants';
+		const suffix = '::/api/v2/shops';
 		for (let i = 0; i < localStorage.length; i++) {
 			const key = localStorage.key(i);
 			if (!key?.endsWith(suffix)) continue;
@@ -47,11 +47,11 @@ async function merchantsRefSnapshot(page: Page): Promise<{ name: string }[] | nu
 }
 
 function isMerchantList(url: URL) {
-	return url.pathname === '/api/v1/merchants';
+	return url.pathname === '/api/v2/shops';
 }
 
 function isMerchantItem(url: URL) {
-	return /^\/api\/v1\/merchants\/[^/]+$/.test(url.pathname);
+	return /^\/api\/v1\/shops\/[^/]+$/.test(url.pathname);
 }
 
 /** Hold DELETE until released so the list can be checked while the request is in flight. */
@@ -75,7 +75,7 @@ async function holdMerchantDeletes(page: Page) {
 	};
 }
 
-test('deleting a merchant below the fold keeps scroll and the neighbor', async ({ page }) => {
+test('deleting a shop below the fold keeps scroll and the neighbor', async ({ page }) => {
 	const tag = Date.now();
 	const prefix = `DelRow ${tag}`;
 	for (let i = 0; i < 28; i++) {
@@ -90,7 +90,7 @@ test('deleting a merchant below the fold keeps scroll and the neighbor', async (
 	});
 	const releaseDelete = await holdMerchantDeletes(page);
 
-	await page.goto('/merchants');
+	await page.goto('/shops');
 	await waitAppReady(page);
 	await expect(merchantCard(page, keepName)).toBeVisible();
 	const getsAfterLoad = listGets;
@@ -121,7 +121,7 @@ test('deleting a merchant below the fold keeps scroll and the neighbor', async (
 		},
 		{ prefix, keepName }
 	);
-	if (!dropName) throw new Error('no visible merchant below the neighbor');
+	if (!dropName) throw new Error('no visible shop below the neighbor');
 	await watchLoading(page);
 
 	try {
@@ -159,7 +159,7 @@ test('search text stays and the deleted row leaves the filtered list', async ({ 
 	await createMerchant(page, beta);
 	await createMerchant(page, other);
 
-	await page.goto('/merchants');
+	await page.goto('/shops');
 	await waitAppReady(page);
 	const search = page.getByPlaceholder('Поиск…');
 	await search.fill(query);
@@ -187,7 +187,7 @@ test('search text stays and the deleted row leaves the filtered list', async ({ 
 	await expectToast(page, 'success', 'Удалено');
 });
 
-test('deleting the last merchant shows the empty state without a loading flash', async ({
+test('deleting the last shop shows the empty state without a loading flash', async ({
 	page
 }) => {
 	const tag = Date.now();
@@ -221,7 +221,7 @@ test('deleting the last merchant shows the empty state without a loading flash',
 		await route.continue();
 	});
 
-	await page.goto('/merchants');
+	await page.goto('/shops');
 	await waitAppReady(page);
 	await expect(merchantCard(page, name)).toBeVisible();
 	const getsAfterLoad = listGets;
@@ -238,20 +238,20 @@ test('deleting the last merchant shows the empty state without a loading flash',
 	await expectToast(page, 'success', 'Удалено');
 });
 
-test('a failed delete leaves the merchant row in place', async ({ page }) => {
+test('a failed delete leaves the shop row in place', async ({ page }) => {
 	const tag = Date.now();
 	const name = `FailDel ${tag}`;
-	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/merchants', {
+	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/shops', {
 		name,
 		icon: 'default'
 	});
 
-	await page.goto('/merchants');
+	await page.goto('/shops');
 	await waitAppReady(page);
 	await expect(merchantCard(page, name)).toBeVisible();
 	await watchLoading(page);
 	await page.route(
-		(url) => url.pathname === `/api/v1/merchants/${created.id}`,
+		(url) => url.pathname === `/api/v2/shops/${created.id}`,
 		async (route) => {
 			if (route.request().method() !== 'DELETE') {
 				await route.continue();

@@ -26,7 +26,7 @@ import ru.kai_zer.buhgalter.R;
 
 public class AccountWidgetConfigureActivity extends AppCompatActivity {
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
-    private final List<String> accountIds = new ArrayList<>();
+    private final List<String> walletIds = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,7 +46,7 @@ public class AccountWidgetConfigureActivity extends AppCompatActivity {
         }
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        setContentView(R.layout.widget_account_configure);
+        setContentView(R.layout.widget_wallet_configure);
 
         View root = findViewById(R.id.widget_configure_root);
         final int pad =
@@ -66,32 +66,32 @@ public class AccountWidgetConfigureActivity extends AppCompatActivity {
         ListView list = findViewById(R.id.widget_configure_list);
 
         JSONObject snap = WidgetSnapshotStore.getSnapshot(this);
-        JSONArray accounts = snap != null ? snap.optJSONArray("accounts") : null;
+        JSONArray wallets = snap != null ? snap.optJSONArray("wallets") : null;
         List<String> labels = new ArrayList<>();
-        if (accounts == null || accounts.length() == 0) {
-            hint.setText(R.string.widget_account_configure_empty);
+        if (wallets == null || wallets.length() == 0) {
+            hint.setText(R.string.widget_wallet_configure_empty);
             list.setVisibility(View.GONE);
             return;
         }
-        hint.setText(R.string.widget_account_configure_hint);
-        for (int i = 0; i < accounts.length(); i++) {
-            JSONObject a = accounts.optJSONObject(i);
+        hint.setText(R.string.widget_wallet_configure_hint);
+        for (int i = 0; i < wallets.length(); i++) {
+            JSONObject a = wallets.optJSONObject(i);
             if (a == null) continue;
-            accountIds.add(a.optString("id"));
+            walletIds.add(a.optString("id"));
             String name = a.optString("name", "");
             if (a.optBoolean("is_primary", false)) {
                 name = name + " ★";
             }
             labels.add(name);
         }
-        list.setAdapter(new ArrayAdapter<>(this, R.layout.widget_account_configure_item, labels));
+        list.setAdapter(new ArrayAdapter<>(this, R.layout.widget_wallet_configure_item, labels));
         list.setOnItemClickListener(this::onPick);
     }
 
     private void onPick(AdapterView<?> parent, View view, int position, long id) {
-        if (position < 0 || position >= accountIds.size()) return;
-        String accountId = accountIds.get(position);
-        AccountWidgetPrefs.setAccountId(this, appWidgetId, accountId);
+        if (position < 0 || position >= walletIds.size()) return;
+        String walletId = walletIds.get(position);
+        AccountWidgetPrefs.setWalletId(this, appWidgetId, walletId);
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
         new AccountWidgetProvider().onUpdate(this, manager, new int[] {appWidgetId});
         Intent result = new Intent();

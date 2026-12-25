@@ -1,6 +1,14 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { _ } from 'svelte-i18n';
-	import { getSetupStatus, postSetup, postSetupRestore } from '$lib/api/client';
+	import {
+		ApiError,
+		getSetupStatus,
+		postSetup,
+		postSetupImportOldDB,
+		postSetupRestore
+	} from '$lib/api/client';
+	import { findActiveRestoreJob, rememberRestoreJob, waitForRestoreJob } from '$lib/restore-job';
 	import { validatePasswordPolicy } from '$lib/password-policy';
 	import AppIcon from '$lib/components/AppIcon.svelte';
 	import { toast } from '$lib/toast';
@@ -15,6 +23,10 @@
 	let showPassword = $state(false);
 	let restoreFile = $state<File | null>(null);
 	let restoreLoading = $state(false);
+	let oldDBFiles = $state<string[]>([]);
+	let oldDBLoading = $state('');
+	let restoreLock = $state(false);
+	let leavingSetup = false;
 
 	const passwordOk = $derived(validatePasswordPolicy(adminPassword, adminLogin));
 	const passwordsMatch = $derived(
@@ -53,26 +65,125 @@
 		restoreFile = target.files?.[0] ?? null;
 	}
 
+	function goLogin() {
+		leavingSetup = true;
+		window.location.replace('/login');
+	}
+
+	async function finishRestore(configured: boolean) {
+		if (configured) {
+			goLogin();
+			return;
+		}
+		const status = await getSetupStatus();
+		if (status.configured) {
+			goLogin();
+			return;
+		}
+		toast($_('setup.restore.success_continue'));
+	}
+
+	async function handleRestoreError(err: unknown) {
+		if (err instanceof ApiError && err.code === 'ALREADY_CONFIGURED') {
+			goLogin();
+			return;
+		}
+		if (err instanceof ApiError && err.code === 'CONFLICT') {
+			const active = await findActiveRestoreJob();
+			if (active && (active.status === 'queued' || active.status === 'running')) {
+				restoreLock = true;
+				restoreLoading = true;
+				try {
+					await followSetupRestore(active.id);
+					return;
+				} catch (followErr) {
+					toast.fromError(followErr, 'setup.restore.error');
+					return;
+				}
+			}
+		}
+		toast.fromError(err, 'setup.restore.error');
+	}
+
+	async function followSetupRestore(id: string) {
+		rememberRestoreJob(id);
+		const job = await waitForRestoreJob(id);
+		if (job.status === 'failed') {
+			throw new Error(job.error_message || $_('setup.restore.error'));
+		}
+		await finishRestore(Boolean(job.configured));
+	}
+
 	async function submitRestore() {
 		if (!restoreFile) {
 			toast.error($_('setup.restore.file_required'));
 			return;
 		}
+		if (restoreLock) return;
+		restoreLock = true;
 		restoreLoading = true;
 		try {
-			const resp = await postSetupRestore(restoreFile);
-			if (resp.configured) {
-				window.location.href = '/login';
-				return;
-			}
-			await getSetupStatus();
-			toast($_('setup.restore.success_continue'));
+			const started = await postSetupRestore(restoreFile);
+			await followSetupRestore(started.id);
 		} catch (err) {
-			toast.fromError(err, 'setup.restore.error');
+			await handleRestoreError(err);
 		} finally {
-			restoreLoading = false;
+			if (!leavingSetup) {
+				restoreLoading = false;
+				restoreLock = false;
+			}
 		}
 	}
+
+	async function submitOldDB(filename: string) {
+		if (restoreLock) return;
+		restoreLock = true;
+		oldDBLoading = filename;
+		try {
+			const started = await postSetupImportOldDB(filename);
+			await followSetupRestore(started.id);
+		} catch (err) {
+			await handleRestoreError(err);
+		} finally {
+			if (!leavingSetup) {
+				oldDBLoading = '';
+				restoreLock = false;
+			}
+		}
+	}
+
+	onMount(() => {
+		void (async () => {
+			try {
+				const status = await getSetupStatus();
+				oldDBFiles = (status.v1_import_candidates ?? []).map((f) => f.filename);
+				if (status.restore_running && status.restore_job) {
+					restoreLock = true;
+					restoreLoading = true;
+					await followSetupRestore(status.restore_job.id);
+					return;
+				}
+			} catch {
+				oldDBFiles = [];
+			}
+			const active = await findActiveRestoreJob();
+			if (active && (active.status === 'queued' || active.status === 'running')) {
+				restoreLock = true;
+				restoreLoading = true;
+				try {
+					await followSetupRestore(active.id);
+				} catch (err) {
+					await handleRestoreError(err);
+					restoreLoading = false;
+					restoreLock = false;
+				}
+				return;
+			}
+			if (active?.status === 'done') {
+				await finishRestore(Boolean(active.configured));
+			}
+		})();
+	});
 </script>
 
 <svelte:head>
@@ -121,10 +232,34 @@
 							>🗄️</span
 						>
 						<div>
-							<p class="text-sm font-medium text-slate-800">{$_('setup.database.sqlite')}</p>
+							<p class="text-sm font-medium text-slate-800">{$_('setup.database.postgres')}</p>
 							<p class="text-xs text-slate-500">{$_('setup.database.hint')}</p>
 						</div>
 					</div>
+					{#if oldDBFiles.length > 0}
+						<div class="rounded-xl border border-slate-200 bg-white px-4 py-4">
+							<p class="text-sm font-medium text-slate-800">{$_('setup.import.old_db')}</p>
+							<ul class="mt-3 space-y-2">
+								{#each oldDBFiles as filename (filename)}
+									<li class="flex items-center justify-between gap-3">
+										<span class="font-mono text-xs text-slate-700">{filename}</span>
+										<button
+											type="button"
+											class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+											disabled={restoreLoading || oldDBLoading !== '' || restoreLock}
+											onclick={() => submitOldDB(filename)}
+										>
+											{#if oldDBLoading === filename}
+												{$_('setup.restore.loading')}
+											{:else}
+												{$_('setup.import.old_db_submit')}
+											{/if}
+										</button>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
 					<div class="rounded-xl border border-slate-200 bg-white px-4 py-4">
 						<p class="text-sm font-medium text-slate-800">{$_('setup.restore.title')}</p>
 						<p class="mt-1 text-xs leading-relaxed text-slate-500">
@@ -133,14 +268,15 @@
 						<div class="mt-3 space-y-3">
 							<input
 								type="file"
-								accept=".db,application/x-sqlite3,application/octet-stream"
+								accept=".db,.dump,.sql,application/x-sqlite3,application/octet-stream"
 								class="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
+								disabled={restoreLoading || restoreLock}
 								onchange={onRestoreFileChange}
 							/>
 							<button
 								type="button"
 								class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
-								disabled={restoreLoading || !restoreFile}
+								disabled={restoreLoading || restoreLock || !restoreFile}
 								onclick={submitRestore}
 							>
 								{#if restoreLoading}
@@ -299,7 +435,7 @@
 				<button
 					type="submit"
 					class="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-500/25 transition hover:from-emerald-500 hover:to-teal-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-60"
-					disabled={loading || !formValid}
+					disabled={loading || restoreLoading || restoreLock || !formValid}
 				>
 					{#if loading}
 						<span

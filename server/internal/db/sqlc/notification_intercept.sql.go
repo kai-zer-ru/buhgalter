@@ -9,39 +9,39 @@ import (
 	"context"
 )
 
-const deleteInterceptBankBindingsOnPrincipalAccounts = `-- name: DeleteInterceptBankBindingsOnPrincipalAccounts :exec
+const deleteInterceptBankBindingsOnPrincipalWallets = `-- name: DeleteInterceptBankBindingsOnPrincipalWallets :exec
 DELETE FROM notification_intercept_bank_bindings
-WHERE notification_intercept_bank_bindings.user_id = ? AND account_id IN (SELECT id FROM accounts WHERE accounts.user_id = ?)
+WHERE notification_intercept_bank_bindings.user_id = $1 AND wallet_id IN (SELECT id FROM wallets WHERE wallets.user_id = $2)
 `
 
-type DeleteInterceptBankBindingsOnPrincipalAccountsParams struct {
+type DeleteInterceptBankBindingsOnPrincipalWalletsParams struct {
 	UserID   string `json:"user_id"`
 	UserID_2 string `json:"user_id_2"`
 }
 
-func (q *Queries) DeleteInterceptBankBindingsOnPrincipalAccounts(ctx context.Context, arg DeleteInterceptBankBindingsOnPrincipalAccountsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteInterceptBankBindingsOnPrincipalAccounts, arg.UserID, arg.UserID_2)
+func (q *Queries) DeleteInterceptBankBindingsOnPrincipalWallets(ctx context.Context, arg DeleteInterceptBankBindingsOnPrincipalWalletsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteInterceptBankBindingsOnPrincipalWallets, arg.UserID, arg.UserID_2)
 	return err
 }
 
-const deleteInterceptCardBindingsOnPrincipalAccounts = `-- name: DeleteInterceptCardBindingsOnPrincipalAccounts :exec
+const deleteInterceptCardBindingsOnPrincipalWallets = `-- name: DeleteInterceptCardBindingsOnPrincipalWallets :exec
 DELETE FROM notification_intercept_card_bindings
-WHERE notification_intercept_card_bindings.user_id = ? AND account_id IN (SELECT id FROM accounts WHERE accounts.user_id = ?)
+WHERE notification_intercept_card_bindings.user_id = $1 AND wallet_id IN (SELECT id FROM wallets WHERE wallets.user_id = $2)
 `
 
-type DeleteInterceptCardBindingsOnPrincipalAccountsParams struct {
+type DeleteInterceptCardBindingsOnPrincipalWalletsParams struct {
 	UserID   string `json:"user_id"`
 	UserID_2 string `json:"user_id_2"`
 }
 
-func (q *Queries) DeleteInterceptCardBindingsOnPrincipalAccounts(ctx context.Context, arg DeleteInterceptCardBindingsOnPrincipalAccountsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteInterceptCardBindingsOnPrincipalAccounts, arg.UserID, arg.UserID_2)
+func (q *Queries) DeleteInterceptCardBindingsOnPrincipalWallets(ctx context.Context, arg DeleteInterceptCardBindingsOnPrincipalWalletsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteInterceptCardBindingsOnPrincipalWallets, arg.UserID, arg.UserID_2)
 	return err
 }
 
 const deleteNotificationInterceptBankBindings = `-- name: DeleteNotificationInterceptBankBindings :exec
 DELETE FROM notification_intercept_bank_bindings
-WHERE user_id = ?
+WHERE user_id = $1
 `
 
 func (q *Queries) DeleteNotificationInterceptBankBindings(ctx context.Context, userID string) error {
@@ -51,7 +51,7 @@ func (q *Queries) DeleteNotificationInterceptBankBindings(ctx context.Context, u
 
 const deleteNotificationInterceptCardBindings = `-- name: DeleteNotificationInterceptCardBindings :exec
 DELETE FROM notification_intercept_card_bindings
-WHERE user_id = ?
+WHERE user_id = $1
 `
 
 func (q *Queries) DeleteNotificationInterceptCardBindings(ctx context.Context, userID string) error {
@@ -60,13 +60,13 @@ func (q *Queries) DeleteNotificationInterceptCardBindings(ctx context.Context, u
 }
 
 const insertNotificationInterceptBankBinding = `-- name: InsertNotificationInterceptBankBinding :exec
-INSERT INTO notification_intercept_bank_bindings (user_id, account_id, bank_id, package_name)
-VALUES (?, ?, ?, ?)
+INSERT INTO notification_intercept_bank_bindings (user_id, wallet_id, bank_id, package_name)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertNotificationInterceptBankBindingParams struct {
 	UserID      string `json:"user_id"`
-	AccountID   string `json:"account_id"`
+	WalletID    string `json:"wallet_id"`
 	BankID      string `json:"bank_id"`
 	PackageName string `json:"package_name"`
 }
@@ -74,7 +74,7 @@ type InsertNotificationInterceptBankBindingParams struct {
 func (q *Queries) InsertNotificationInterceptBankBinding(ctx context.Context, arg InsertNotificationInterceptBankBindingParams) error {
 	_, err := q.db.ExecContext(ctx, insertNotificationInterceptBankBinding,
 		arg.UserID,
-		arg.AccountID,
+		arg.WalletID,
 		arg.BankID,
 		arg.PackageName,
 	)
@@ -82,15 +82,15 @@ func (q *Queries) InsertNotificationInterceptBankBinding(ctx context.Context, ar
 }
 
 const insertNotificationInterceptCardBinding = `-- name: InsertNotificationInterceptCardBinding :exec
-INSERT INTO notification_intercept_card_bindings (user_id, bank_id, last4, account_id)
-VALUES (?, ?, ?, ?)
+INSERT INTO notification_intercept_card_bindings (user_id, bank_id, last4, wallet_id)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertNotificationInterceptCardBindingParams struct {
-	UserID    string `json:"user_id"`
-	BankID    string `json:"bank_id"`
-	Last4     string `json:"last4"`
-	AccountID string `json:"account_id"`
+	UserID   string `json:"user_id"`
+	BankID   string `json:"bank_id"`
+	Last4    string `json:"last4"`
+	WalletID string `json:"wallet_id"`
 }
 
 func (q *Queries) InsertNotificationInterceptCardBinding(ctx context.Context, arg InsertNotificationInterceptCardBindingParams) error {
@@ -98,20 +98,20 @@ func (q *Queries) InsertNotificationInterceptCardBinding(ctx context.Context, ar
 		arg.UserID,
 		arg.BankID,
 		arg.Last4,
-		arg.AccountID,
+		arg.WalletID,
 	)
 	return err
 }
 
 const listNotificationInterceptBankBindings = `-- name: ListNotificationInterceptBankBindings :many
-SELECT account_id, bank_id, package_name
+SELECT wallet_id, bank_id, package_name
 FROM notification_intercept_bank_bindings
-WHERE user_id = ?
-ORDER BY account_id
+WHERE user_id = $1
+ORDER BY wallet_id
 `
 
 type ListNotificationInterceptBankBindingsRow struct {
-	AccountID   string `json:"account_id"`
+	WalletID    string `json:"wallet_id"`
 	BankID      string `json:"bank_id"`
 	PackageName string `json:"package_name"`
 }
@@ -125,7 +125,7 @@ func (q *Queries) ListNotificationInterceptBankBindings(ctx context.Context, use
 	items := []ListNotificationInterceptBankBindingsRow{}
 	for rows.Next() {
 		var i ListNotificationInterceptBankBindingsRow
-		if err := rows.Scan(&i.AccountID, &i.BankID, &i.PackageName); err != nil {
+		if err := rows.Scan(&i.WalletID, &i.BankID, &i.PackageName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -140,16 +140,16 @@ func (q *Queries) ListNotificationInterceptBankBindings(ctx context.Context, use
 }
 
 const listNotificationInterceptCardBindings = `-- name: ListNotificationInterceptCardBindings :many
-SELECT bank_id, last4, account_id
+SELECT bank_id, last4, wallet_id
 FROM notification_intercept_card_bindings
-WHERE user_id = ?
+WHERE user_id = $1
 ORDER BY bank_id, last4
 `
 
 type ListNotificationInterceptCardBindingsRow struct {
-	BankID    string `json:"bank_id"`
-	Last4     string `json:"last4"`
-	AccountID string `json:"account_id"`
+	BankID   string `json:"bank_id"`
+	Last4    string `json:"last4"`
+	WalletID string `json:"wallet_id"`
 }
 
 func (q *Queries) ListNotificationInterceptCardBindings(ctx context.Context, userID string) ([]ListNotificationInterceptCardBindingsRow, error) {
@@ -161,7 +161,7 @@ func (q *Queries) ListNotificationInterceptCardBindings(ctx context.Context, use
 	items := []ListNotificationInterceptCardBindingsRow{}
 	for rows.Next() {
 		var i ListNotificationInterceptCardBindingsRow
-		if err := rows.Scan(&i.BankID, &i.Last4, &i.AccountID); err != nil {
+		if err := rows.Scan(&i.BankID, &i.Last4, &i.WalletID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

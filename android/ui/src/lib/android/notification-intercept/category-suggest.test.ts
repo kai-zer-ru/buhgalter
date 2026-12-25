@@ -18,13 +18,13 @@ function tx(
 		type: partial.type ?? 'expense',
 		amount: 100,
 		amount_display: '1.00',
-		account_id: 'a1',
+		wallet_id: 'a1',
 		transaction_date: '2024-01-01 12:00:00',
 		kind: 'manual',
 		category_id: partial.category_id,
 		category_is_system: partial.category_is_system ?? false,
 		subcategory_id: partial.subcategory_id ?? null,
-		merchant_id: 'm1',
+		shop_id: 'm1',
 		description: null,
 		...partial
 	} as Transaction;
@@ -93,7 +93,7 @@ describe('suggestCategoryForDraft', () => {
 		vi.mocked(listTransactions).mockReset();
 	});
 
-	it('falls back to description search when there is no merchant id', async () => {
+	it('falls back to description search when there is no shop id', async () => {
 		vi.mocked(listTransactions).mockResolvedValue({
 			data: [
 				tx({
@@ -113,14 +113,14 @@ describe('suggestCategoryForDraft', () => {
 		expect(result).toEqual({ categoryId: 'interest', subcategoryId: 'wb' });
 	});
 
-	it('prefers merchant_id history over search', async () => {
+	it('prefers shop_id history over search', async () => {
 		vi.mocked(listTransactions).mockResolvedValue({
-			data: [tx({ id: '1', type: 'income', category_id: 'from-merchant', subcategory_id: 'sub' })],
+			data: [tx({ id: '1', type: 'income', category_id: 'from-shop', subcategory_id: 'sub' })],
 			meta: { page: 1, limit: 100, total: 1 }
 		} as Awaited<ReturnType<typeof listTransactions>>);
 		const result = await suggestCategoryForDraft('m1', 'Выплата процентов', 'income');
 		expect(listTransactions).toHaveBeenCalledTimes(1);
-		expect(listTransactions).toHaveBeenCalledWith(expect.objectContaining({ merchant_id: 'm1' }));
-		expect(result).toEqual({ categoryId: 'from-merchant', subcategoryId: 'sub' });
+		expect(listTransactions).toHaveBeenCalledWith(expect.objectContaining({ shop_id: 'm1' }));
+		expect(result).toEqual({ categoryId: 'from-shop', subcategoryId: 'sub' });
 	});
 });

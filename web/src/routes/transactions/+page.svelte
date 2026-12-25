@@ -8,13 +8,13 @@
 		deleteTransaction,
 		getUIMeta,
 		listTransactions,
-		type Account,
+		type Wallet,
 		type Category,
-		type Merchant,
+		type Shop,
 		type Tag,
 		type Transaction
 	} from '$lib/api/client';
-	import { accountsFromUIMeta } from '$lib/select-options';
+	import { walletsFromUIMeta } from '$lib/select-options';
 	import BackLink from '$lib/components/BackLink.svelte';
 	import NewTransactionButtons from '$lib/components/NewTransactionButtons.svelte';
 	import TransactionContextStats from '$lib/components/TransactionContextStats.svelte';
@@ -41,7 +41,7 @@
 
 	const receiptScannerActive = $derived(isReceiptScannerAvailable($featureFlags));
 
-	const UI_META_PATH = '/api/v1/ui/meta';
+	const UI_META_PATH = '/api/v2/ui/meta';
 
 	let transactions = $state<Transaction[]>([]);
 	let total = $state(0);
@@ -64,19 +64,19 @@
 	let repeatTx = $state<Transaction | null>(null);
 	let repeatTransfer = $state<Transaction | null>(null);
 	let newTxType = $state<'expense' | 'income'>('expense');
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let categories = $state<Category[]>([]);
-	let merchants = $state<Merchant[]>([]);
+	let shops = $state<Shop[]>([]);
 	let tags = $state<Tag[]>([]);
 
 	let fromLocal = $state('');
 	let toLocal = $state('');
 	let type = $state('');
 	let categoryId = $state('');
-	let accountId = $state('');
+	let walletId = $state('');
 	let kind = $state('');
 	let search = $state('');
-	let merchantId = $state('');
+	let shopId = $state('');
 	let tagId = $state('');
 	let filtersAutoApplyReady = $state(false);
 	let lastFiltersKey = $state('');
@@ -115,10 +115,10 @@
 		toLocal = q.get('to_local') ?? '';
 		type = q.get('type') ?? '';
 		categoryId = q.get('category_id') ?? '';
-		accountId = q.get('account_id') ?? '';
+		walletId = q.get('wallet_id') ?? '';
 		kind = q.get('kind') ?? '';
 		search = q.get('search') ?? '';
-		merchantId = q.get('merchant_id') ?? '';
+		shopId = q.get('shop_id') ?? '';
 		tagId = q.get('tag_id') ?? '';
 	}
 
@@ -128,9 +128,9 @@
 		if (toLocal) params.to = fromDateLocalEnd(toLocal, tz);
 		if (type) params.type = type;
 		if (categoryId) params.category_id = categoryId;
-		if (accountId) params.account_id = accountId;
+		if (walletId) params.wallet_id = walletId;
 		if (search.trim()) params.search = search.trim();
-		if (merchantId) params.merchant_id = merchantId;
+		if (shopId) params.shop_id = shopId;
 		if (tagId) params.tag_id = tagId;
 		return params;
 	}
@@ -142,7 +142,7 @@
 		} else {
 			params.include_future = 'true';
 		}
-		const acc = accounts.find((a) => a.id === accountId);
+		const acc = wallets.find((a) => a.id === walletId);
 		if (acc?.currency) params.currency = acc.currency;
 		return params;
 	}
@@ -157,10 +157,10 @@
 			toLocal,
 			type,
 			categoryId,
-			accountId,
+			walletId,
 			kind,
 			search: search.trim(),
-			merchantId,
+			shopId,
 			tagId
 		});
 	}
@@ -170,7 +170,7 @@
 		if (!update || !filtersAutoApplyReady) return;
 		if (
 			refCacheUpdateMatches(update, UI_META_PATH) ||
-			refCacheUpdateMatches(update, '/api/v1/transactions')
+			refCacheUpdateMatches(update, '/api/v2/transactions')
 		) {
 			void load(false, { silent: true });
 		}
@@ -179,10 +179,10 @@
 	async function loadFilterOptions(opts: { silent?: boolean } = {}) {
 		try {
 			const meta = await getUIMeta();
-			const nextAccounts = accountsFromUIMeta(
-				meta.accounts.filter((acc) => acc.status === 'active'),
+			const nextWallets = walletsFromUIMeta(
+				meta.wallets.filter((acc) => acc.status === 'active'),
 				meta.banks
-			) as Account[];
+			) as Wallet[];
 			const uniqueByID: Record<string, Category> = {};
 			for (const cat of [...meta.expense_categories, ...meta.income_categories]) {
 				uniqueByID[cat.id] = cat;
@@ -190,13 +190,13 @@
 			const nextCategories = Object.values(uniqueByID).sort((a, b) =>
 				a.name.localeCompare(b.name, 'ru')
 			);
-			const nextMerchants = [...(meta.merchants ?? [])].sort((a, b) =>
+			const nextMerchants = [...(meta.shops ?? [])].sort((a, b) =>
 				a.name.localeCompare(b.name, 'ru')
 			);
 			const nextTags = [...(meta.tags ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-			accounts = opts.silent ? assignIfChanged(accounts, nextAccounts) : nextAccounts;
+			wallets = opts.silent ? assignIfChanged(wallets, nextWallets) : nextWallets;
 			categories = opts.silent ? assignIfChanged(categories, nextCategories) : nextCategories;
-			merchants = opts.silent ? assignIfChanged(merchants, nextMerchants) : nextMerchants;
+			shops = opts.silent ? assignIfChanged(shops, nextMerchants) : nextMerchants;
 			tags = opts.silent ? assignIfChanged(tags, nextTags) : nextTags;
 			loadError = null;
 		} catch (err) {
@@ -290,10 +290,10 @@
 		if (toLocal) queryParts.push(`to_local=${encodeURIComponent(toLocal)}`);
 		if (type) queryParts.push(`type=${encodeURIComponent(type)}`);
 		if (categoryId) queryParts.push(`category_id=${encodeURIComponent(categoryId)}`);
-		if (accountId) queryParts.push(`account_id=${encodeURIComponent(accountId)}`);
+		if (walletId) queryParts.push(`wallet_id=${encodeURIComponent(walletId)}`);
 		if (kind) queryParts.push(`kind=${encodeURIComponent(kind)}`);
 		if (search.trim()) queryParts.push(`search=${encodeURIComponent(search.trim())}`);
-		if (merchantId) queryParts.push(`merchant_id=${encodeURIComponent(merchantId)}`);
+		if (shopId) queryParts.push(`shop_id=${encodeURIComponent(shopId)}`);
 		if (tagId) queryParts.push(`tag_id=${encodeURIComponent(tagId)}`);
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- query string is appended to resolved base path
 		await goto(`${basePath}?${queryParts.join('&')}`, {
@@ -309,10 +309,10 @@
 		toLocal = '';
 		type = '';
 		categoryId = '';
-		accountId = '';
+		walletId = '';
 		kind = '';
 		search = '';
-		merchantId = '';
+		shopId = '';
 		tagId = '';
 		page = 1;
 		lastFiltersKey = currentFiltersKey();
@@ -421,14 +421,14 @@
 			bind:toLocal
 			bind:type
 			bind:categoryId
-			bind:accountId
+			bind:walletId
 			bind:kind
 			bind:search
-			bind:merchantId
+			bind:shopId
 			bind:tagId
-			{accounts}
+			{wallets}
 			{categories}
-			{merchants}
+			{shops}
 			{tags}
 			onreset={resetFilters}
 		/>

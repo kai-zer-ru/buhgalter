@@ -7,13 +7,14 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const clearDebtTransactionLink = `-- name: ClearDebtTransactionLink :exec
 UPDATE debts
-SET transaction_id = NULL, affects_balance = 0
-WHERE transaction_id = ? AND user_id = ?
+SET transaction_id = NULL, affects_balance = FALSE
+WHERE transaction_id = $1 AND user_id = $2
 `
 
 type ClearDebtTransactionLinkParams struct {
@@ -28,8 +29,8 @@ func (q *Queries) ClearDebtTransactionLink(ctx context.Context, arg ClearDebtTra
 
 const clearDebtTransactionLinkByDebtID = `-- name: ClearDebtTransactionLinkByDebtID :exec
 UPDATE debts
-SET transaction_id = NULL, affects_balance = 0
-WHERE id = ? AND user_id = ?
+SET transaction_id = NULL, affects_balance = FALSE
+WHERE id = $1 AND user_id = $2
 `
 
 type ClearDebtTransactionLinkByDebtIDParams struct {
@@ -44,7 +45,7 @@ func (q *Queries) ClearDebtTransactionLinkByDebtID(ctx context.Context, arg Clea
 
 const countActiveDebtsByDebtor = `-- name: CountActiveDebtsByDebtor :one
 SELECT COUNT(*) FROM debts
-WHERE debtor_id = ? AND user_id = ? AND is_settled = 0
+WHERE debtor_id = $1 AND user_id = $2 AND is_settled = FALSE
 `
 
 type CountActiveDebtsByDebtorParams struct {
@@ -61,7 +62,7 @@ func (q *Queries) CountActiveDebtsByDebtor(ctx context.Context, arg CountActiveD
 
 const countActiveDebtsByDebtorAndDirection = `-- name: CountActiveDebtsByDebtorAndDirection :one
 SELECT COUNT(*) FROM debts
-WHERE debtor_id = ? AND user_id = ? AND is_settled = 0 AND direction = ?
+WHERE debtor_id = $1 AND user_id = $2 AND is_settled = FALSE AND direction = $3
 `
 
 type CountActiveDebtsByDebtorAndDirectionParams struct {
@@ -80,7 +81,7 @@ func (q *Queries) CountActiveDebtsByDebtorAndDirection(ctx context.Context, arg 
 const countDebtLinksByDebt = `-- name: CountDebtLinksByDebt :one
 SELECT COUNT(*)
 FROM debt_transactions
-WHERE debt_id = ?
+WHERE debt_id = $1
 `
 
 func (q *Queries) CountDebtLinksByDebt(ctx context.Context, debtID string) (int64, error) {
@@ -93,7 +94,7 @@ func (q *Queries) CountDebtLinksByDebt(ctx context.Context, debtID string) (int6
 const countSettleLinksByDebt = `-- name: CountSettleLinksByDebt :one
 SELECT COUNT(*)
 FROM debt_transactions
-WHERE debt_id = ? AND role = 'settle'
+WHERE debt_id = $1 AND role = 'settle'
 `
 
 func (q *Queries) CountSettleLinksByDebt(ctx context.Context, debtID string) (int64, error) {
@@ -104,7 +105,7 @@ func (q *Queries) CountSettleLinksByDebt(ctx context.Context, debtID string) (in
 }
 
 const deleteDebt = `-- name: DeleteDebt :execrows
-DELETE FROM debts WHERE id = ? AND user_id = ?
+DELETE FROM debts WHERE id = $1 AND user_id = $2
 `
 
 type DeleteDebtParams struct {
@@ -122,7 +123,7 @@ func (q *Queries) DeleteDebt(ctx context.Context, arg DeleteDebtParams) (int64, 
 
 const deleteDebtTransactionLink = `-- name: DeleteDebtTransactionLink :exec
 DELETE FROM debt_transactions
-WHERE transaction_id = ?
+WHERE transaction_id = $1
 `
 
 func (q *Queries) DeleteDebtTransactionLink(ctx context.Context, transactionID string) error {
@@ -132,7 +133,7 @@ func (q *Queries) DeleteDebtTransactionLink(ctx context.Context, transactionID s
 
 const deleteDebtor = `-- name: DeleteDebtor :execrows
 DELETE FROM debtors
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteDebtorParams struct {
@@ -165,14 +166,14 @@ SELECT
     d.settled_at,
     d.created_at,
     d.currency,
-    tx.account_id AS open_account_id,
-    acc.name AS open_account_name
+    tx.wallet_id AS open_wallet_id,
+    acc.name AS open_wallet_name
 FROM debts d
 JOIN debtors dt ON dt.id = d.debtor_id
 LEFT JOIN debt_transactions dtx_open ON dtx_open.debt_id = d.id AND dtx_open.role = 'open'
 LEFT JOIN transactions tx ON tx.id = COALESCE(dtx_open.transaction_id, d.transaction_id) AND tx.user_id = d.user_id
-LEFT JOIN accounts acc ON acc.id = tx.account_id
-WHERE d.id = ?1 AND d.user_id IN (/*SLICE:owner_ids*/?)
+LEFT JOIN wallets acc ON acc.id = tx.wallet_id
+WHERE d.id = $1 AND d.user_id = ANY($2::text[])
 `
 
 type GetDebtByIDParams struct {
@@ -181,38 +182,27 @@ type GetDebtByIDParams struct {
 }
 
 type GetDebtByIDRow struct {
-	ID              string  `json:"id"`
-	UserID          string  `json:"user_id"`
-	DebtorID        string  `json:"debtor_id"`
-	DebtorName      string  `json:"debtor_name"`
-	Direction       string  `json:"direction"`
-	Amount          int64   `json:"amount"`
-	AffectsBalance  int64   `json:"affects_balance"`
-	DebtDate        string  `json:"debt_date"`
-	DueDate         string  `json:"due_date"`
-	Description     *string `json:"description"`
-	TransactionID   *string `json:"transaction_id"`
-	IsSettled       int64   `json:"is_settled"`
-	SettledAt       *string `json:"settled_at"`
-	CreatedAt       string  `json:"created_at"`
-	Currency        string  `json:"currency"`
-	OpenAccountID   *string `json:"open_account_id"`
-	OpenAccountName *string `json:"open_account_name"`
+	ID             string  `json:"id"`
+	UserID         string  `json:"user_id"`
+	DebtorID       string  `json:"debtor_id"`
+	DebtorName     string  `json:"debtor_name"`
+	Direction      string  `json:"direction"`
+	Amount         int64   `json:"amount"`
+	AffectsBalance bool    `json:"affects_balance"`
+	DebtDate       string  `json:"debt_date"`
+	DueDate        string  `json:"due_date"`
+	Description    *string `json:"description"`
+	TransactionID  *string `json:"transaction_id"`
+	IsSettled      bool    `json:"is_settled"`
+	SettledAt      *string `json:"settled_at"`
+	CreatedAt      string  `json:"created_at"`
+	Currency       string  `json:"currency"`
+	OpenWalletID   *string `json:"open_wallet_id"`
+	OpenWalletName *string `json:"open_wallet_name"`
 }
 
 func (q *Queries) GetDebtByID(ctx context.Context, arg GetDebtByIDParams) (GetDebtByIDRow, error) {
-	query := getDebtByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getDebtByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetDebtByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -230,8 +220,8 @@ func (q *Queries) GetDebtByID(ctx context.Context, arg GetDebtByIDParams) (GetDe
 		&i.SettledAt,
 		&i.CreatedAt,
 		&i.Currency,
-		&i.OpenAccountID,
-		&i.OpenAccountName,
+		&i.OpenWalletID,
+		&i.OpenWalletName,
 	)
 	return i, err
 }
@@ -239,7 +229,7 @@ func (q *Queries) GetDebtByID(ctx context.Context, arg GetDebtByIDParams) (GetDe
 const getDebtLinkByTransactionID = `-- name: GetDebtLinkByTransactionID :one
 SELECT debt_id, role
 FROM debt_transactions
-WHERE transaction_id = ?
+WHERE transaction_id = $1
 `
 
 type GetDebtLinkByTransactionIDRow struct {
@@ -257,7 +247,7 @@ func (q *Queries) GetDebtLinkByTransactionID(ctx context.Context, transactionID 
 const getDebtorByID = `-- name: GetDebtorByID :one
 SELECT id, user_id, name, created_at
 FROM debtors
-WHERE id = ?1 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE id = $1 AND user_id = ANY($2::text[])
 `
 
 type GetDebtorByIDParams struct {
@@ -266,18 +256,7 @@ type GetDebtorByIDParams struct {
 }
 
 func (q *Queries) GetDebtorByID(ctx context.Context, arg GetDebtorByIDParams) (Debtor, error) {
-	query := getDebtorByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getDebtorByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i Debtor
 	err := row.Scan(
 		&i.ID,
@@ -291,7 +270,7 @@ func (q *Queries) GetDebtorByID(ctx context.Context, arg GetDebtorByIDParams) (D
 const getDebtorByName = `-- name: GetDebtorByName :one
 SELECT id, user_id, name, created_at
 FROM debtors
-WHERE user_id = ?1 AND lower(name) = lower(?2)
+WHERE user_id = $1 AND lower(name) = lower($2)
 `
 
 type GetDebtorByNameParams struct {
@@ -315,7 +294,7 @@ const insertDebt = `-- name: InsertDebt :exec
 INSERT INTO debts (
     id, user_id, debtor_id, direction, amount, affects_balance,
     debt_date, due_date, description, transaction_id, is_settled, settled_at, created_at, currency
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type InsertDebtParams struct {
@@ -324,12 +303,12 @@ type InsertDebtParams struct {
 	DebtorID       string  `json:"debtor_id"`
 	Direction      string  `json:"direction"`
 	Amount         int64   `json:"amount"`
-	AffectsBalance int64   `json:"affects_balance"`
+	AffectsBalance bool    `json:"affects_balance"`
 	DebtDate       string  `json:"debt_date"`
 	DueDate        string  `json:"due_date"`
 	Description    *string `json:"description"`
 	TransactionID  *string `json:"transaction_id"`
-	IsSettled      int64   `json:"is_settled"`
+	IsSettled      bool    `json:"is_settled"`
 	SettledAt      *string `json:"settled_at"`
 	CreatedAt      string  `json:"created_at"`
 	Currency       string  `json:"currency"`
@@ -357,7 +336,7 @@ func (q *Queries) InsertDebt(ctx context.Context, arg InsertDebtParams) error {
 
 const insertDebtTransactionLink = `-- name: InsertDebtTransactionLink :exec
 INSERT INTO debt_transactions (debt_id, transaction_id, role)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `
 
 type InsertDebtTransactionLinkParams struct {
@@ -373,7 +352,7 @@ func (q *Queries) InsertDebtTransactionLink(ctx context.Context, arg InsertDebtT
 
 const insertDebtor = `-- name: InsertDebtor :exec
 INSERT INTO debtors (id, user_id, name, created_at)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertDebtorParams struct {
@@ -410,49 +389,39 @@ SELECT
     d.settled_at,
     d.created_at,
     d.currency,
-    tx.account_id AS open_account_id,
-    acc.name AS open_account_name
+    tx.wallet_id AS open_wallet_id,
+    acc.name AS open_wallet_name
 FROM debts d
 JOIN debtors dt ON dt.id = d.debtor_id
 LEFT JOIN debt_transactions dtx_open ON dtx_open.debt_id = d.id AND dtx_open.role = 'open'
 LEFT JOIN transactions tx ON tx.id = COALESCE(dtx_open.transaction_id, d.transaction_id) AND tx.user_id = d.user_id
-LEFT JOIN accounts acc ON acc.id = tx.account_id
-WHERE d.user_id IN (/*SLICE:owner_ids*/?) AND d.is_settled = 0
+LEFT JOIN wallets acc ON acc.id = tx.wallet_id
+WHERE d.user_id = ANY($1::text[]) AND d.is_settled = FALSE
 ORDER BY d.debt_date DESC, d.created_at DESC
 `
 
 type ListActiveDebtsByUserRow struct {
-	ID              string  `json:"id"`
-	UserID          string  `json:"user_id"`
-	DebtorID        string  `json:"debtor_id"`
-	DebtorName      string  `json:"debtor_name"`
-	Direction       string  `json:"direction"`
-	Amount          int64   `json:"amount"`
-	AffectsBalance  int64   `json:"affects_balance"`
-	DebtDate        string  `json:"debt_date"`
-	DueDate         string  `json:"due_date"`
-	Description     *string `json:"description"`
-	TransactionID   *string `json:"transaction_id"`
-	IsSettled       int64   `json:"is_settled"`
-	SettledAt       *string `json:"settled_at"`
-	CreatedAt       string  `json:"created_at"`
-	Currency        string  `json:"currency"`
-	OpenAccountID   *string `json:"open_account_id"`
-	OpenAccountName *string `json:"open_account_name"`
+	ID             string  `json:"id"`
+	UserID         string  `json:"user_id"`
+	DebtorID       string  `json:"debtor_id"`
+	DebtorName     string  `json:"debtor_name"`
+	Direction      string  `json:"direction"`
+	Amount         int64   `json:"amount"`
+	AffectsBalance bool    `json:"affects_balance"`
+	DebtDate       string  `json:"debt_date"`
+	DueDate        string  `json:"due_date"`
+	Description    *string `json:"description"`
+	TransactionID  *string `json:"transaction_id"`
+	IsSettled      bool    `json:"is_settled"`
+	SettledAt      *string `json:"settled_at"`
+	CreatedAt      string  `json:"created_at"`
+	Currency       string  `json:"currency"`
+	OpenWalletID   *string `json:"open_wallet_id"`
+	OpenWalletName *string `json:"open_wallet_name"`
 }
 
 func (q *Queries) ListActiveDebtsByUser(ctx context.Context, ownerIds []string) ([]ListActiveDebtsByUserRow, error) {
-	query := listActiveDebtsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listActiveDebtsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -476,8 +445,8 @@ func (q *Queries) ListActiveDebtsByUser(ctx context.Context, ownerIds []string) 
 			&i.SettledAt,
 			&i.CreatedAt,
 			&i.Currency,
-			&i.OpenAccountID,
-			&i.OpenAccountName,
+			&i.OpenWalletID,
+			&i.OpenWalletName,
 		); err != nil {
 			return nil, err
 		}
@@ -495,7 +464,7 @@ func (q *Queries) ListActiveDebtsByUser(ctx context.Context, ownerIds []string) 
 const listActiveDebtsForSummary = `-- name: ListActiveDebtsForSummary :many
 SELECT direction, amount, due_date, currency
 FROM debts
-WHERE is_settled = 0 AND user_id IN (/*SLICE:owner_ids*/?)
+WHERE is_settled = FALSE AND user_id = ANY($1::text[])
 `
 
 type ListActiveDebtsForSummaryRow struct {
@@ -506,17 +475,7 @@ type ListActiveDebtsForSummaryRow struct {
 }
 
 func (q *Queries) ListActiveDebtsForSummary(ctx context.Context, ownerIds []string) ([]ListActiveDebtsForSummaryRow, error) {
-	query := listActiveDebtsForSummary
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listActiveDebtsForSummary, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -560,49 +519,39 @@ SELECT
     d.settled_at,
     d.created_at,
     d.currency,
-    tx.account_id AS open_account_id,
-    acc.name AS open_account_name
+    tx.wallet_id AS open_wallet_id,
+    acc.name AS open_wallet_name
 FROM debts d
 JOIN debtors dt ON dt.id = d.debtor_id
 LEFT JOIN debt_transactions dtx_open ON dtx_open.debt_id = d.id AND dtx_open.role = 'open'
 LEFT JOIN transactions tx ON tx.id = COALESCE(dtx_open.transaction_id, d.transaction_id) AND tx.user_id = d.user_id
-LEFT JOIN accounts acc ON acc.id = tx.account_id
-WHERE d.user_id IN (/*SLICE:owner_ids*/?)
+LEFT JOIN wallets acc ON acc.id = tx.wallet_id
+WHERE d.user_id = ANY($1::text[])
 ORDER BY d.is_settled ASC, d.debt_date DESC, d.created_at DESC
 `
 
 type ListAllDebtsByUserRow struct {
-	ID              string  `json:"id"`
-	UserID          string  `json:"user_id"`
-	DebtorID        string  `json:"debtor_id"`
-	DebtorName      string  `json:"debtor_name"`
-	Direction       string  `json:"direction"`
-	Amount          int64   `json:"amount"`
-	AffectsBalance  int64   `json:"affects_balance"`
-	DebtDate        string  `json:"debt_date"`
-	DueDate         string  `json:"due_date"`
-	Description     *string `json:"description"`
-	TransactionID   *string `json:"transaction_id"`
-	IsSettled       int64   `json:"is_settled"`
-	SettledAt       *string `json:"settled_at"`
-	CreatedAt       string  `json:"created_at"`
-	Currency        string  `json:"currency"`
-	OpenAccountID   *string `json:"open_account_id"`
-	OpenAccountName *string `json:"open_account_name"`
+	ID             string  `json:"id"`
+	UserID         string  `json:"user_id"`
+	DebtorID       string  `json:"debtor_id"`
+	DebtorName     string  `json:"debtor_name"`
+	Direction      string  `json:"direction"`
+	Amount         int64   `json:"amount"`
+	AffectsBalance bool    `json:"affects_balance"`
+	DebtDate       string  `json:"debt_date"`
+	DueDate        string  `json:"due_date"`
+	Description    *string `json:"description"`
+	TransactionID  *string `json:"transaction_id"`
+	IsSettled      bool    `json:"is_settled"`
+	SettledAt      *string `json:"settled_at"`
+	CreatedAt      string  `json:"created_at"`
+	Currency       string  `json:"currency"`
+	OpenWalletID   *string `json:"open_wallet_id"`
+	OpenWalletName *string `json:"open_wallet_name"`
 }
 
 func (q *Queries) ListAllDebtsByUser(ctx context.Context, ownerIds []string) ([]ListAllDebtsByUserRow, error) {
-	query := listAllDebtsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listAllDebtsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -626,8 +575,8 @@ func (q *Queries) ListAllDebtsByUser(ctx context.Context, ownerIds []string) ([]
 			&i.SettledAt,
 			&i.CreatedAt,
 			&i.Currency,
-			&i.OpenAccountID,
-			&i.OpenAccountName,
+			&i.OpenWalletID,
+			&i.OpenWalletName,
 		); err != nil {
 			return nil, err
 		}
@@ -646,7 +595,7 @@ const listDebtLinksByUser = `-- name: ListDebtLinksByUser :many
 SELECT dtx.debt_id, dtx.transaction_id, dtx.role
 FROM debt_transactions dtx
 INNER JOIN debts d ON d.id = dtx.debt_id
-WHERE d.user_id = ?
+WHERE d.user_id = $1
 ORDER BY dtx.debt_id, dtx.role
 `
 
@@ -676,22 +625,12 @@ func (q *Queries) ListDebtLinksByUser(ctx context.Context, userID string) ([]Deb
 const listDebtorsByUser = `-- name: ListDebtorsByUser :many
 SELECT id, user_id, name, created_at
 FROM debtors
-WHERE user_id IN (/*SLICE:owner_ids*/?)
-ORDER BY name COLLATE NOCASE ASC
+WHERE user_id = ANY($1::text[])
+ORDER BY lower(name) ASC
 `
 
 func (q *Queries) ListDebtorsByUser(ctx context.Context, ownerIds []string) ([]Debtor, error) {
-	query := listDebtorsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listDebtorsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -735,14 +674,14 @@ SELECT
     d.settled_at,
     d.created_at,
     d.currency,
-    tx.account_id AS open_account_id,
-    acc.name AS open_account_name
+    tx.wallet_id AS open_wallet_id,
+    acc.name AS open_wallet_name
 FROM debts d
 JOIN debtors dt ON dt.id = d.debtor_id
 LEFT JOIN debt_transactions dtx_open ON dtx_open.debt_id = d.id AND dtx_open.role = 'open'
 LEFT JOIN transactions tx ON tx.id = COALESCE(dtx_open.transaction_id, d.transaction_id) AND tx.user_id = d.user_id
-LEFT JOIN accounts acc ON acc.id = tx.account_id
-WHERE d.user_id = ? AND d.debtor_id = ?
+LEFT JOIN wallets acc ON acc.id = tx.wallet_id
+WHERE d.user_id = $1 AND d.debtor_id = $2
 ORDER BY d.is_settled ASC, d.debt_date DESC, d.created_at DESC
 `
 
@@ -752,23 +691,23 @@ type ListDebtsByDebtorParams struct {
 }
 
 type ListDebtsByDebtorRow struct {
-	ID              string  `json:"id"`
-	UserID          string  `json:"user_id"`
-	DebtorID        string  `json:"debtor_id"`
-	DebtorName      string  `json:"debtor_name"`
-	Direction       string  `json:"direction"`
-	Amount          int64   `json:"amount"`
-	AffectsBalance  int64   `json:"affects_balance"`
-	DebtDate        string  `json:"debt_date"`
-	DueDate         string  `json:"due_date"`
-	Description     *string `json:"description"`
-	TransactionID   *string `json:"transaction_id"`
-	IsSettled       int64   `json:"is_settled"`
-	SettledAt       *string `json:"settled_at"`
-	CreatedAt       string  `json:"created_at"`
-	Currency        string  `json:"currency"`
-	OpenAccountID   *string `json:"open_account_id"`
-	OpenAccountName *string `json:"open_account_name"`
+	ID             string  `json:"id"`
+	UserID         string  `json:"user_id"`
+	DebtorID       string  `json:"debtor_id"`
+	DebtorName     string  `json:"debtor_name"`
+	Direction      string  `json:"direction"`
+	Amount         int64   `json:"amount"`
+	AffectsBalance bool    `json:"affects_balance"`
+	DebtDate       string  `json:"debt_date"`
+	DueDate        string  `json:"due_date"`
+	Description    *string `json:"description"`
+	TransactionID  *string `json:"transaction_id"`
+	IsSettled      bool    `json:"is_settled"`
+	SettledAt      *string `json:"settled_at"`
+	CreatedAt      string  `json:"created_at"`
+	Currency       string  `json:"currency"`
+	OpenWalletID   *string `json:"open_wallet_id"`
+	OpenWalletName *string `json:"open_wallet_name"`
 }
 
 func (q *Queries) ListDebtsByDebtor(ctx context.Context, arg ListDebtsByDebtorParams) ([]ListDebtsByDebtorRow, error) {
@@ -796,8 +735,8 @@ func (q *Queries) ListDebtsByDebtor(ctx context.Context, arg ListDebtsByDebtorPa
 			&i.SettledAt,
 			&i.CreatedAt,
 			&i.Currency,
-			&i.OpenAccountID,
-			&i.OpenAccountName,
+			&i.OpenWalletID,
+			&i.OpenWalletName,
 		); err != nil {
 			return nil, err
 		}
@@ -829,49 +768,39 @@ SELECT
     d.settled_at,
     d.created_at,
     d.currency,
-    tx.account_id AS open_account_id,
-    acc.name AS open_account_name
+    tx.wallet_id AS open_wallet_id,
+    acc.name AS open_wallet_name
 FROM debts d
 JOIN debtors dt ON dt.id = d.debtor_id
 LEFT JOIN debt_transactions dtx_open ON dtx_open.debt_id = d.id AND dtx_open.role = 'open'
 LEFT JOIN transactions tx ON tx.id = COALESCE(dtx_open.transaction_id, d.transaction_id) AND tx.user_id = d.user_id
-LEFT JOIN accounts acc ON acc.id = tx.account_id
-WHERE d.user_id IN (/*SLICE:owner_ids*/?) AND d.is_settled = 1
+LEFT JOIN wallets acc ON acc.id = tx.wallet_id
+WHERE d.user_id = ANY($1::text[]) AND d.is_settled = TRUE
 ORDER BY d.settled_at DESC, d.created_at DESC
 `
 
 type ListSettledDebtsByUserRow struct {
-	ID              string  `json:"id"`
-	UserID          string  `json:"user_id"`
-	DebtorID        string  `json:"debtor_id"`
-	DebtorName      string  `json:"debtor_name"`
-	Direction       string  `json:"direction"`
-	Amount          int64   `json:"amount"`
-	AffectsBalance  int64   `json:"affects_balance"`
-	DebtDate        string  `json:"debt_date"`
-	DueDate         string  `json:"due_date"`
-	Description     *string `json:"description"`
-	TransactionID   *string `json:"transaction_id"`
-	IsSettled       int64   `json:"is_settled"`
-	SettledAt       *string `json:"settled_at"`
-	CreatedAt       string  `json:"created_at"`
-	Currency        string  `json:"currency"`
-	OpenAccountID   *string `json:"open_account_id"`
-	OpenAccountName *string `json:"open_account_name"`
+	ID             string  `json:"id"`
+	UserID         string  `json:"user_id"`
+	DebtorID       string  `json:"debtor_id"`
+	DebtorName     string  `json:"debtor_name"`
+	Direction      string  `json:"direction"`
+	Amount         int64   `json:"amount"`
+	AffectsBalance bool    `json:"affects_balance"`
+	DebtDate       string  `json:"debt_date"`
+	DueDate        string  `json:"due_date"`
+	Description    *string `json:"description"`
+	TransactionID  *string `json:"transaction_id"`
+	IsSettled      bool    `json:"is_settled"`
+	SettledAt      *string `json:"settled_at"`
+	CreatedAt      string  `json:"created_at"`
+	Currency       string  `json:"currency"`
+	OpenWalletID   *string `json:"open_wallet_id"`
+	OpenWalletName *string `json:"open_wallet_name"`
 }
 
 func (q *Queries) ListSettledDebtsByUser(ctx context.Context, ownerIds []string) ([]ListSettledDebtsByUserRow, error) {
-	query := listSettledDebtsByUser
-	var queryParams []interface{}
-	if len(ownerIds) > 0 {
-		for _, v := range ownerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(ownerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listSettledDebtsByUser, pq.Array(ownerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -895,8 +824,8 @@ func (q *Queries) ListSettledDebtsByUser(ctx context.Context, ownerIds []string)
 			&i.SettledAt,
 			&i.CreatedAt,
 			&i.Currency,
-			&i.OpenAccountID,
-			&i.OpenAccountName,
+			&i.OpenWalletID,
+			&i.OpenWalletName,
 		); err != nil {
 			return nil, err
 		}
@@ -914,7 +843,7 @@ func (q *Queries) ListSettledDebtsByUser(ctx context.Context, ownerIds []string)
 const listTransactionIDsByDebt = `-- name: ListTransactionIDsByDebt :many
 SELECT transaction_id
 FROM debt_transactions
-WHERE debt_id = ?
+WHERE debt_id = $1
 `
 
 func (q *Queries) ListTransactionIDsByDebt(ctx context.Context, debtID string) ([]string, error) {
@@ -941,12 +870,13 @@ func (q *Queries) ListTransactionIDsByDebt(ctx context.Context, debtID string) (
 }
 
 const listTransactionIDsByDebtor = `-- name: ListTransactionIDsByDebtor :many
-SELECT DISTINCT dtx.transaction_id
+SELECT dtx.transaction_id
 FROM debt_transactions dtx
 INNER JOIN debts d ON d.id = dtx.debt_id
 INNER JOIN transactions t ON t.id = dtx.transaction_id
-WHERE d.user_id = ? AND d.debtor_id = ?
-ORDER BY t.transaction_date DESC, t.created_at DESC
+WHERE d.user_id = $1 AND d.debtor_id = $2
+GROUP BY dtx.transaction_id
+ORDER BY MAX(t.transaction_date) DESC, MAX(t.created_at) DESC
 `
 
 type ListTransactionIDsByDebtorParams struct {
@@ -979,8 +909,8 @@ func (q *Queries) ListTransactionIDsByDebtor(ctx context.Context, arg ListTransa
 
 const reduceDebtAmount = `-- name: ReduceDebtAmount :execrows
 UPDATE debts
-SET amount = ?
-WHERE id = ? AND user_id = ? AND is_settled = 0
+SET amount = $1
+WHERE id = $2 AND user_id = $3 AND is_settled = FALSE
 `
 
 type ReduceDebtAmountParams struct {
@@ -999,8 +929,8 @@ func (q *Queries) ReduceDebtAmount(ctx context.Context, arg ReduceDebtAmountPara
 
 const reopenDebt = `-- name: ReopenDebt :execrows
 UPDATE debts
-SET is_settled = 0, settled_at = NULL
-WHERE id = ? AND user_id = ? AND is_settled = 1
+SET is_settled = FALSE, settled_at = NULL
+WHERE id = $1 AND user_id = $2 AND is_settled = TRUE
 `
 
 type ReopenDebtParams struct {
@@ -1018,8 +948,8 @@ func (q *Queries) ReopenDebt(ctx context.Context, arg ReopenDebtParams) (int64, 
 
 const settleDebt = `-- name: SettleDebt :execrows
 UPDATE debts
-SET is_settled = 1, settled_at = ?
-WHERE id = ? AND user_id = ? AND is_settled = 0
+SET is_settled = TRUE, settled_at = $1
+WHERE id = $2 AND user_id = $3 AND is_settled = FALSE
 `
 
 type SettleDebtParams struct {
@@ -1037,11 +967,11 @@ func (q *Queries) SettleDebt(ctx context.Context, arg SettleDebtParams) (int64, 
 }
 
 const sumSettleTxAmountsByDebtExcluding = `-- name: SumSettleTxAmountsByDebtExcluding :one
-SELECT CAST(COALESCE(SUM(t.amount), 0) AS INTEGER)
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT)
 FROM debt_transactions dtx
-INNER JOIN transactions t ON t.id = dtx.transaction_id AND t.user_id = ?1
-WHERE dtx.debt_id = ?2 AND dtx.role = 'settle'
-  AND dtx.transaction_id != ?3
+INNER JOIN transactions t ON t.id = dtx.transaction_id AND t.user_id = $1
+WHERE dtx.debt_id = $2 AND dtx.role = 'settle'
+  AND dtx.transaction_id != $3
 `
 
 type SumSettleTxAmountsByDebtExcludingParams struct {
@@ -1059,8 +989,8 @@ func (q *Queries) SumSettleTxAmountsByDebtExcluding(ctx context.Context, arg Sum
 
 const updateDebtAmount = `-- name: UpdateDebtAmount :execrows
 UPDATE debts
-SET amount = ?
-WHERE id = ? AND user_id = ?
+SET amount = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type UpdateDebtAmountParams struct {
@@ -1078,7 +1008,7 @@ func (q *Queries) UpdateDebtAmount(ctx context.Context, arg UpdateDebtAmountPara
 }
 
 const updateDebtTransactionID = `-- name: UpdateDebtTransactionID :exec
-UPDATE debts SET transaction_id = ? WHERE id = ? AND user_id = ?
+UPDATE debts SET transaction_id = $1 WHERE id = $2 AND user_id = $3
 `
 
 type UpdateDebtTransactionIDParams struct {
@@ -1094,8 +1024,8 @@ func (q *Queries) UpdateDebtTransactionID(ctx context.Context, arg UpdateDebtTra
 
 const updateDebtorName = `-- name: UpdateDebtorName :execrows
 UPDATE debtors
-SET name = ?
-WHERE id = ? AND user_id = ?
+SET name = $1
+WHERE id = $2 AND user_id = $3
 `
 
 type UpdateDebtorNameParams struct {

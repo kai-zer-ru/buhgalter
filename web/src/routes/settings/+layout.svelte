@@ -2,7 +2,7 @@
 	import { page } from '$app/stores';
 	import { _, locale } from 'svelte-i18n';
 	import { tr } from '$lib/i18n';
-	import { householdMe, householdNavLabelKey } from '$lib/household/membership';
+	import { familyMe, familyNavLabelKey } from '$lib/family/membership';
 	import BackLink, {
 		type BackLinkHref,
 		type BreadcrumbItem
@@ -23,14 +23,14 @@
 		{ path: '/settings/password', titleKey: 'settings.tab.password', href: '/settings/password' },
 		{ path: '/settings/tokens', titleKey: 'settings.tab.tokens', href: '/settings/tokens' },
 		{
-			path: '/settings/household',
-			titleKey: 'settings.tab.household',
-			href: '/settings/household'
+			path: '/settings/family',
+			titleKey: 'settings.tab.family',
+			href: '/settings/family'
 		},
 		{
-			path: '/settings/household/accept',
-			titleKey: 'household.accept.title',
-			href: '/settings/household'
+			path: '/settings/family/accept',
+			titleKey: 'family.accept.title',
+			href: '/settings/family'
 		},
 		{
 			path: '/settings/notifications',
@@ -55,7 +55,7 @@
 		);
 	});
 	const currentTitleKey = $derived(
-		current.path === '/settings/household' ? householdNavLabelKey($householdMe) : current.titleKey
+		current.path === '/settings/family' ? familyNavLabelKey($familyMe) : current.titleKey
 	);
 
 	const breadcrumbItems = $derived.by((): BreadcrumbItem[] => {
@@ -71,7 +71,7 @@
 			settings,
 			{
 				href: page.href,
-				label: tr(page.path === '/settings/household' ? currentTitleKey : page.titleKey)
+				label: tr(page.path === '/settings/family' ? currentTitleKey : page.titleKey)
 			}
 		];
 	});

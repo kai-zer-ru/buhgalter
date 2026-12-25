@@ -8,7 +8,7 @@ import (
 	"time"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
 var (
@@ -16,7 +16,6 @@ var (
 	ErrClockNotCreditPayment = errors.New("clock edit is only for a credit payment")
 )
 
-// parseClock accepts HH:MM or HH:MM:SS. Seconds are ignored.
 func parseClock(value string) (hour, minute int, err error) {
 	value = strings.TrimSpace(value)
 	var parsed time.Time
@@ -30,8 +29,6 @@ func parseClock(value string) (hour, minute int, err error) {
 	return 0, 0, ErrInvalidClock
 }
 
-// UpdateCreditPaymentClock writes hour and minute into transaction_date in the
-// user's timezone. The calendar day, amount, accounts, and credit debit time stay.
 func UpdateCreditPaymentClock(ctx context.Context, db *sql.DB, userID, id string, hour, minute int) (Transaction, error) {
 	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
 		return Transaction{}, ErrInvalidClock
@@ -45,13 +42,14 @@ func UpdateCreditPaymentClock(ctx context.Context, db *sql.DB, userID, id string
 		OwnerIds:      []string{userID},
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Transaction{}, ErrClockNotCreditPayment
-	}
-	if err != nil {
+		if _, accErr := queries(db).GetDepositAccrualByTx(ctx, &id); accErr != nil {
+			return Transaction{}, ErrClockNotCreditPayment
+		}
+	} else if err != nil {
 		return Transaction{}, err
 	}
 
-	tz, err := userTimezone(ctx, db, userID)
+	tz, err := UserTimezone(ctx, db, userID)
 	if err != nil {
 		return Transaction{}, err
 	}
@@ -59,7 +57,7 @@ func UpdateCreditPaymentClock(ctx context.Context, db *sql.DB, userID, id string
 	if err != nil {
 		return Transaction{}, err
 	}
-	current, err := timeutil.ParseFlexibleUTC(existing.TransactionDate)
+	current, err := time_util.ParseFlexibleUTC(existing.TransactionDate)
 	if err != nil {
 		return Transaction{}, err
 	}
@@ -75,19 +73,19 @@ func UpdateCreditPaymentClock(ctx context.Context, db *sql.DB, userID, id string
 	defer func() { _ = dbTx.Rollback() }()
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err := queries(dbTx).UpdateTransactionDate(ctx, sqlcdb.UpdateTransactionDateParams{
-		TransactionDate: timeutil.FormatUTC(next),
+		TransactionDate: time_util.FormatUTC(next),
 		UpdatedAt:       now,
 		ID:              id,
 		UserID:          userID,
 	}); err != nil {
 		return Transaction{}, err
 	}
-	if err := refreshBalancesOnTx(ctx, dbTx, userID, existing.AccountID); err != nil {
+	if err := refreshBalancesOnTx(ctx, dbTx, userID, existing.WalletID); err != nil {
 		return Transaction{}, err
 	}
 	if err := dbTx.Commit(); err != nil {
 		return Transaction{}, err
 	}
-	notifyBalancesAfterCommit(ctx, db, userID, next, existing.AccountID)
+	notifyBalancesAfterCommit(ctx, db, userID, next, existing.WalletID)
 	return GetByID(ctx, db, userID, id)
 }

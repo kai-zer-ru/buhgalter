@@ -1,8 +1,8 @@
 import { get, writable } from 'svelte/store';
 import { invalidateApiCache } from '$lib/api/cache';
 import {
-	getAccount,
-	getAccountBalance,
+	getWallet,
+	getWalletBalance,
 	getCredit,
 	getDashboard,
 	getDebtor,
@@ -13,7 +13,7 @@ import {
 	getStatsSummary,
 	getUIMeta,
 	getBudgetSummary,
-	listAccounts,
+	listWallets,
 	listBanks,
 	listCredits,
 	listDebtors,
@@ -22,7 +22,7 @@ import {
 	listSubscriptions,
 	getSubscriptionsSummary,
 	listTransactions,
-	type Account,
+	type Wallet,
 	type Credit,
 	type Debt,
 	type Debtor,
@@ -30,7 +30,7 @@ import {
 	createTransfer as apiCreateTransfer,
 	createCategory as apiCreateCategory,
 	createDebt as apiCreateDebt,
-	createAccount as apiCreateAccount,
+	createWallet as apiCreateWallet,
 	createBudget as apiCreateBudget,
 	createRecurringOperation as apiCreateRecurring,
 	createSubscription as apiCreateSubscription,
@@ -46,7 +46,7 @@ import {
 	updateTransaction as apiUpdateTransaction,
 	updateTransfer as apiUpdateTransfer,
 	updateCategory as apiUpdateCategory,
-	updateAccount as apiUpdateAccount,
+	updateWallet as apiUpdateWallet,
 	updateBudget as apiUpdateBudget,
 	updateRecurringOperation as apiUpdateRecurring,
 	updateSubscription as apiUpdateSubscription,
@@ -55,8 +55,8 @@ import {
 	addCreditPayment as apiAddCreditPayment,
 	completeCredit as apiCompleteCredit,
 	settleDebt as apiSettleDebt,
-	archiveAccount as apiArchiveAccount,
-	unarchiveAccount as apiUnarchiveAccount,
+	archiveWallet as apiArchiveWallet,
+	unarchiveWallet as apiUnarchiveWallet,
 	ApiError,
 	isTransientHttpError
 } from '$lib/api/client';
@@ -74,15 +74,15 @@ import type {
 	CategoryPayload,
 	CategoryUpdatePayload,
 	DebtPayload,
-	AccountCreatePayload,
-	AccountUpdatePayload,
+	WalletCreatePayload,
+	WalletUpdatePayload,
 	BudgetPayload,
 	CreditActionPayload,
 	RecurringPayload,
 	SubscriptionPayload
 } from '$lib/offline/types';
 import {
-	isAccountStatusPayload,
+	isWalletStatusPayload,
 	isCreditActionPayload,
 	isDebtSettlePayload
 } from '$lib/offline/types';
@@ -165,15 +165,15 @@ async function replayCreditAction(payload: CreditActionPayload): Promise<void> {
 	const id = payload.credit_id;
 	switch (payload.action) {
 		case 'update': {
-			const { name, debit_account_id, debit_time_local, bank_id } = payload;
-			await apiUpdateCredit(id, { name, debit_account_id, debit_time_local, bank_id });
+			const { name, debit_wallet_id, debit_time_local, bank_id } = payload;
+			await apiUpdateCredit(id, { name, debit_wallet_id, debit_time_local, bank_id });
 			return;
 		}
 		case 'pay':
 			await apiAddCreditPayment(id, {
 				amount: payload.amount,
 				payment_date: payload.payment_date,
-				account_id: payload.account_id
+				wallet_id: payload.wallet_id
 			});
 			return;
 		case 'complete':
@@ -225,8 +225,8 @@ async function replayEntry(entry: OutboxEntry) {
 				await apiCreateCategory(payload as CategoryPayload);
 			} else if (kind === 'debt') {
 				await apiCreateDebt(payload as DebtPayload);
-			} else if (kind === 'account') {
-				await apiCreateAccount(payload as AccountCreatePayload);
+			} else if (kind === 'wallet') {
+				await apiCreateWallet(payload as WalletCreatePayload);
 			} else if (kind === 'budget') {
 				const bp = payload as BudgetPayload;
 				const { month, ...body } = bp;
@@ -246,15 +246,15 @@ async function replayEntry(entry: OutboxEntry) {
 				await apiUpdateTransfer(entityKey, payload as TransferPayload);
 			} else if (kind === 'category') {
 				await apiUpdateCategory(entityKey, payload as CategoryUpdatePayload);
-			} else if (kind === 'account') {
-				if (isAccountStatusPayload(payload)) {
+			} else if (kind === 'wallet') {
+				if (isWalletStatusPayload(payload)) {
 					if (payload.action === 'archive') {
-						await apiArchiveAccount(entityKey, payload.transfer_to_account_id);
+						await apiArchiveWallet(entityKey, payload.transfer_to_wallet_id);
 					} else {
-						await apiUnarchiveAccount(entityKey);
+						await apiUnarchiveWallet(entityKey);
 					}
 				} else {
-					await apiUpdateAccount(entityKey, payload as AccountUpdatePayload);
+					await apiUpdateWallet(entityKey, payload as WalletUpdatePayload);
 				}
 			} else if (kind === 'budget') {
 				const bp = payload as BudgetPayload;
@@ -265,7 +265,7 @@ async function replayEntry(entry: OutboxEntry) {
 					amount: payload.amount,
 					settled_at: payload.settled_at,
 					affects_balance: payload.affects_balance,
-					account_id: payload.account_id
+					wallet_id: payload.wallet_id
 				});
 			} else if (kind === 'credit' && isCreditActionPayload(payload)) {
 				await replayCreditAction(payload);
@@ -450,7 +450,7 @@ let lastWarmFinishedAt = 0;
 
 /** Skip background warm on resume/network if a full warm ran recently. */
 export const WARM_BACKGROUND_COOLDOWN_MS = 5 * 60_000;
-/** Let the home/drawer paint before credit/account card prefetch. */
+/** Let the home/drawer paint before credit/wallet card prefetch. */
 export const WARM_HEAVY_DEFER_MS = import.meta.env.MODE === 'test' ? 0 : 1_800;
 
 export type WarmRefCacheOptions = {
@@ -489,8 +489,8 @@ async function runWarmBatches(batches: Array<Array<() => Promise<unknown>>>): Pr
 
 /**
  * Core warm: home, dictionaries, and every section list.
- * Merchants/tags come from getUIMeta (seedDictionariesFromUIMeta) — no separate GETs.
- * Accounts list without status is redundant with active+archived.
+ * Shops/tags come from getUIMeta (seedDictionariesFromUIMeta) — no separate GETs.
+ * Wallets list without status is redundant with active+archived.
  */
 async function warmRefCacheCore(): Promise<void> {
 	await runWarmBatches([
@@ -512,7 +512,7 @@ async function warmRefCacheCore(): Promise<void> {
 					limit: '10'
 				})
 		],
-		[() => listAccounts('active'), () => listAccounts('archived'), () => getBudgetSummary()],
+		[() => listWallets('active'), () => listWallets('archived'), () => getBudgetSummary()],
 		[
 			() => listRecurringOperations(),
 			() => listSubscriptions(),
@@ -562,18 +562,18 @@ async function warmupDebtorDetails(): Promise<void> {
 	await runWarmBatches(batches);
 }
 
-async function warmupAccountDetails(): Promise<void> {
+async function warmupWalletDetails(): Promise<void> {
 	const [activeRes, archivedRes] = await Promise.allSettled([
-		listAccounts('active'),
-		listAccounts('archived')
+		listWallets('active'),
+		listWallets('archived')
 	]);
-	const accounts: Account[] = [];
+	const wallets: Wallet[] = [];
 	for (const result of [activeRes, archivedRes]) {
-		if (result.status === 'fulfilled') accounts.push(...result.value);
+		if (result.status === 'fulfilled') wallets.push(...result.value);
 	}
 	const seen = new Set<string>();
 	const batches: Array<Array<() => Promise<unknown>>> = [];
-	const unique = accounts.filter((row) => {
+	const unique = wallets.filter((row) => {
 		if (seen.has(row.id)) return false;
 		seen.add(row.id);
 		return true;
@@ -584,9 +584,9 @@ async function warmupAccountDetails(): Promise<void> {
 			slice.map(
 				(row) => () =>
 					Promise.allSettled([
-						getAccount(row.id),
-						getAccountBalance(row.id),
-						getStatsContext({ account_id: row.id })
+						getWallet(row.id),
+						getWalletBalance(row.id),
+						getStatsContext({ wallet_id: row.id })
 					])
 			)
 		);
@@ -598,7 +598,7 @@ async function warmRefCacheHeavy(): Promise<void> {
 	const { warmAllSubcategoriesCache } = await import('$lib/api/client');
 	await warmupCreditDetails();
 	await warmupDebtorDetails();
-	await warmupAccountDetails();
+	await warmupWalletDetails();
 	await Promise.allSettled([warmupTransactionIndex(), warmAllSubcategoriesCache()]);
 }
 
@@ -634,10 +634,10 @@ async function runDeferredHeavyWarm(): Promise<void> {
 async function warmRefCacheBody(opts: WarmRefCacheOptions): Promise<void> {
 	debugLogInfo('sync', 'warmRefCache started');
 	try {
-		const { refreshHouseholdMe } = await import('$lib/household/membership');
-		await refreshHouseholdMe();
+		const { refreshFamilyMe } = await import('$lib/family/membership');
+		await refreshFamilyMe();
 	} catch (err) {
-		debugLogWarn('sync', 'household me refresh failed', { error: String(err) });
+		debugLogWarn('sync', 'family me refresh failed', { error: String(err) });
 	}
 	const cursorAtStart = transactionChangesCursorSinceId();
 	// Manual sync / cold cache: unblock UI — prefetch entity cards in the background.
@@ -658,7 +658,7 @@ async function warmRefCacheBody(opts: WarmRefCacheOptions): Promise<void> {
 		} else {
 			await run();
 		}
-		// Section lists + every entity card (credits, debtors, accounts) so offline
+		// Section lists + every entity card (credits, debtors, wallets) so offline
 		// navigation never depends on the user having opened that screen online.
 	} finally {
 		setWarmRefCacheActive(false);

@@ -1,10 +1,9 @@
 package bank
 
 import (
-	"encoding/json"
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 )
 
@@ -15,17 +14,11 @@ type Handler struct {
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	banks, err := ListAll(r.Context(), h.Store.DB())
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	if banks == nil {
 		banks = []Bank{}
 	}
-	writeJSON(w, http.StatusOK, banks)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	app_error.WriteJSON(w, http.StatusOK, banks)
 }

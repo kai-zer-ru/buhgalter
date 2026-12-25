@@ -22,14 +22,12 @@ var (
 	cache   snapshotCache
 )
 
-// Invalidate clears the in-memory feature snapshot cache.
 func Invalidate() {
 	cacheMu.Lock()
 	cache = snapshotCache{}
 	cacheMu.Unlock()
 }
 
-// Snapshot returns enabled state for every registry key (defaults when DB row missing).
 func Snapshot(ctx context.Context, db *sql.DB) (map[string]bool, error) {
 	cacheMu.RLock()
 	if time.Since(cache.fetchedAt) < cacheTTL && cache.values != nil {
@@ -39,7 +37,7 @@ func Snapshot(ctx context.Context, db *sql.DB) (map[string]bool, error) {
 	}
 	cacheMu.RUnlock()
 
-	rows, err := sqlcdb.New(db).ListFeatureFlags(ctx)
+	rows, err := sqlcdb.New(db).ListFeatures(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +46,7 @@ func Snapshot(ctx context.Context, db *sql.DB) (map[string]bool, error) {
 		if !IsKnown(row.Key) {
 			continue
 		}
-		dbMap[row.Key] = row.Enabled == 1
+		dbMap[row.Key] = row.Enabled
 	}
 
 	out := make(map[string]bool, len(Registry))
@@ -66,7 +64,6 @@ func Snapshot(ctx context.Context, db *sql.DB) (map[string]bool, error) {
 	return out, nil
 }
 
-// IsEnabled reports whether a known flag is enabled. Unknown keys return false, err.
 func IsEnabled(ctx context.Context, db *sql.DB, key string) (bool, error) {
 	if !IsKnown(key) {
 		return false, fmt.Errorf("unknown feature flag %q", key)
@@ -78,8 +75,6 @@ func IsEnabled(ctx context.Context, db *sql.DB, key string) (bool, error) {
 	return snap[key], nil
 }
 
-// SetMany upserts overrides for known keys. Unknown keys return an error without writes.
-// db may be *sql.DB or *sql.Tx (sqlc DBTX).
 func SetMany(ctx context.Context, db sqlcdb.DBTX, updates map[string]bool) error {
 	if len(updates) == 0 {
 		return nil
@@ -91,13 +86,9 @@ func SetMany(ctx context.Context, db sqlcdb.DBTX, updates map[string]bool) error
 	}
 	q := sqlcdb.New(db)
 	for key, enabled := range updates {
-		v := int64(0)
-		if enabled {
-			v = 1
-		}
 		if err := q.UpsertFeatureFlag(ctx, sqlcdb.UpsertFeatureFlagParams{
 			Key:     key,
-			Enabled: v,
+			Enabled: enabled,
 		}); err != nil {
 			return err
 		}
@@ -106,7 +97,6 @@ func SetMany(ctx context.Context, db sqlcdb.DBTX, updates map[string]bool) error
 	return nil
 }
 
-// SetOne upserts a single known flag.
 func SetOne(ctx context.Context, db sqlcdb.DBTX, key string, enabled bool) error {
 	return SetMany(ctx, db, map[string]bool{key: enabled})
 }

@@ -68,6 +68,6 @@ location /api/v1/realtime {
 
 - OpenAPI `1.7.0`: `GET /api/v1/realtime` (WebSocket handshake).
 - Пакет `server/internal/realtime` (Hub, Publish после мутаций / import / scheduler).
-- Клиент: `web/src/lib/realtime.ts`, полный `clearRefCache` на мутациях веба; счета из `ui/meta` не пишутся в SWR-ключи `/accounts*` ([ui-api-cache.md](ui-api-cache.md)).
+- Клиент: `web/src/lib/realtime.ts`, полный `clearRefCache` на мутациях веба; счета из `ui/meta` не пишутся в SWR-ключи `/wallets*` ([ui-api-cache.md](ui-api-cache.md)).
 - E2E: две вкладки без F5; сценарий create account → expense → balance.
 - Документация: [realtime-updates.md](../roadmap/realtime-updates.md), [ui-api-cache.md](ui-api-cache.md), [install/nginx.md](install/nginx.md), [notification-intercept.md](../roadmap/notification-intercept.md), обновлённый [README.md](../README.md).

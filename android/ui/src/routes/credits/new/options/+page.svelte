@@ -11,7 +11,7 @@
 	import FieldHint from '$lib/components/FieldHint.svelte';
 	import { defaultAutoDebitTimeLocal } from '$lib/datetime-picker-standards';
 	import { formatMoneyForInput } from '$lib/money';
-	import { accountSelectOptions } from '$lib/select-options';
+	import { walletSelectOptions, bankSelectOptions } from '$lib/select-options';
 	import { user } from '$lib/stores/auth';
 	import { toast } from '$lib/toast';
 	import {
@@ -38,7 +38,7 @@
 	const returnTo = $derived(creditCreateReturnTo(fromRaw));
 
 	let ready = $state(false);
-	let debitAccountId = $state('');
+	let debitWalletId = $state('');
 	let bankId = $state('');
 	let firstPaymentToday = $state(false);
 	let principalAffectsBalance = $state(false);
@@ -52,7 +52,7 @@
 	let manual = $state(false);
 	let incomeBlocked = $state(false);
 	let showRetroactive = $state(false);
-	let accountOptions = $state<{ value: string; label: string }[]>([]);
+	let walletOptions = $state<{ value: string; label: string }[]>([]);
 	let bankOptions = $state<{ value: string; label: string }[]>([]);
 	const showFirstPayment = $derived(productType !== 'mortgage');
 
@@ -66,7 +66,7 @@
 		void loadCreditCreateRefs().then(() => {
 			const cur = get(creditCreateDraft);
 			if (!cur) return;
-			debitAccountId = cur.debitAccountId;
+			debitWalletId = cur.debitWalletId;
 			bankId = cur.bankId;
 			firstPaymentToday = cur.firstPaymentToday;
 			principalAffectsBalance = cur.principalAffectsBalance;
@@ -79,10 +79,10 @@
 			incomeBlocked = principalIncomeBlocked(cur, tz);
 			showRetroactive = hasPastSchedulePayments(cur, tz);
 			if (!showRetroactive) retroactive = false;
-			accountOptions = accountSelectOptions(cur.accounts);
+			walletOptions = walletSelectOptions(cur.wallets);
 			bankOptions = [
 				{ value: '', label: $_('credits.field.bankNotSelected') },
-				...cur.banks.map((b) => ({ value: b.id, label: b.name }))
+				...bankSelectOptions(cur.banks)
 			];
 			ready = true;
 			if (!manual) void refreshCreditCreateSchedule(tz).then(syncDerived);
@@ -102,7 +102,7 @@
 
 	function persist() {
 		patchCreditCreate({
-			debitAccountId,
+			debitWalletId,
 			bankId,
 			firstPaymentToday: showFirstPayment ? firstPaymentToday : false,
 			principalAffectsBalance: productType === 'credit' ? principalAffectsBalance : false,
@@ -132,8 +132,8 @@
 
 	function goNext() {
 		persist();
-		if (!debitAccountId) {
-			toast.error($_('credits.error.noAccount'));
+		if (!debitWalletId) {
+			toast.error($_('credits.error.noWallet'));
 			return;
 		}
 		nextCreditCreateStep('options', fromRaw);
@@ -150,9 +150,9 @@
 	>
 		<div class="space-y-4">
 			<Select
-				label={$_('credits.field.debitAccount')}
-				bind:value={debitAccountId}
-				options={accountOptions}
+				label={$_('credits.field.debitWallet')}
+				bind:value={debitWalletId}
+				options={walletOptions}
 			/>
 
 			<div class="flex flex-wrap items-center gap-2 text-sm">

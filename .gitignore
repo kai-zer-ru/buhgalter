@@ -3,12 +3,14 @@
 /AGENTS.md
 /CLAUDE.md
 /.claude/
+/docker-compose.yml
 server/buhgalter
 /buhgalter
 bin/
 /build
 /docker_dev
 server/*.db
+server/vendor
 /node_modules
 web/node_modules/
 android/.gradle/
@@ -34,6 +36,8 @@ logs/
 !/data/banks_ru.json
 !/data/category_icons.json
 !/data/banks/
+!/data/calendar/
+!/data/calendar/*.json
 .env
 *.test.db
 # CA-сертификаты (ставятся на хост или в Docker-образ при сборке, не в репо)

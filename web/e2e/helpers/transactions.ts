@@ -16,13 +16,13 @@ export async function fillTransactionForm(
 	page: Page,
 	opts: {
 		amount: string;
-		account: string;
+		wallet: string;
 		categoryIndex?: number;
 	}
 ) {
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toBeVisible();
-	await selectCombobox(page, 'tx-account', { label: opts.account });
+	await selectCombobox(page, 'tx-wallet', { label: opts.wallet });
 	await selectCombobox(page, 'tx-category', { index: opts.categoryIndex ?? 0 });
 	const amountInput = dialog.locator('#tx-amount');
 	await amountInput.click();

@@ -33,7 +33,7 @@ async function pingOrigin(origin: string, profile: ServerProfile): Promise<void>
 	if (!normalized) return;
 
 	if (isNativeApp() && isHttpsOrigin(normalized)) {
-		const result = await nativeHttpRequest(`${normalized}/api/v1/health`, {
+		const result = await nativeHttpRequest(`${normalized}/api/v2/health`, {
 			method: 'GET',
 			allowUntrusted: isOriginTrusted(normalized, profile)
 		});

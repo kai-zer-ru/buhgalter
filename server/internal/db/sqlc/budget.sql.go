@@ -7,27 +7,28 @@ package sqlc
 
 import (
 	"context"
-	"strings"
+
+	"github.com/lib/pq"
 )
 
 const budgetSpent = `-- name: BudgetSpent :one
-SELECT CAST(COALESCE(SUM(t.amount), 0) AS INTEGER) AS spent
+SELECT CAST(COALESCE(SUM(t.amount), 0) AS BIGINT) AS spent
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.currency = ?
-WHERE t.user_id = ?
+JOIN wallets a ON a.id = t.wallet_id AND a.currency = $1
+WHERE t.user_id = $2
   AND t.type = 'expense'
-  AND (? = '' OR t.account_id = ?)
-  AND (? = '' OR t.category_id = ?)
-  AND (? = '' OR t.subcategory_id = ?)
+  AND ($3 = '' OR t.wallet_id = $4)
+  AND ($5 = '' OR t.category_id = $6)
+  AND ($7 = '' OR t.subcategory_id = $8)
   AND t.kind = 'manual'
-  AND t.transaction_date >= ?
-  AND t.transaction_date < ?
+  AND t.transaction_date >= $9
+  AND t.transaction_date < $10
   AND t.transfer_group_id IS NULL
   AND NOT EXISTS (
     SELECT 1
     FROM credit_payments cp
     WHERE cp.transaction_id = t.id
-      AND cp.exclude_from_stats = 1
+      AND cp.exclude_from_stats = TRUE
   )
 `
 
@@ -35,7 +36,7 @@ type BudgetSpentParams struct {
 	Currency          string      `json:"currency"`
 	UserID            string      `json:"user_id"`
 	Column3           interface{} `json:"column_3"`
-	AccountID         string      `json:"account_id"`
+	WalletID          string      `json:"wallet_id"`
 	Column5           interface{} `json:"column_5"`
 	CategoryID        *string     `json:"category_id"`
 	Column7           interface{} `json:"column_7"`
@@ -49,7 +50,7 @@ func (q *Queries) BudgetSpent(ctx context.Context, arg BudgetSpentParams) (int64
 		arg.Currency,
 		arg.UserID,
 		arg.Column3,
-		arg.AccountID,
+		arg.WalletID,
 		arg.Column5,
 		arg.CategoryID,
 		arg.Column7,
@@ -65,32 +66,32 @@ func (q *Queries) BudgetSpent(ctx context.Context, arg BudgetSpentParams) (int64
 const countActiveBudgetConflict = `-- name: CountActiveBudgetConflict :one
 SELECT COUNT(*) AS cnt
 FROM budgets
-WHERE user_id = ?
-  AND scope = ?
-  AND IFNULL(category_id, '') = IFNULL(?, '')
-  AND IFNULL(subcategory_id, '') = IFNULL(?, '')
-  AND month = ?
-  AND currency = ?
-  AND is_active = 1
-  AND (?7 = '' OR id != ?7)
+WHERE user_id = $1
+  AND scope = $2
+  AND COALESCE(category_id, '') = COALESCE($3, '')
+  AND COALESCE(subcategory_id, '') = COALESCE($4, '')
+  AND month = $5
+  AND currency = $6
+  AND is_active = TRUE
+  AND ($7 = '' OR id != $7)
 `
 
 type CountActiveBudgetConflictParams struct {
-	UserID    string      `json:"user_id"`
-	Scope     string      `json:"scope"`
-	IFNULL    interface{} `json:"IFNULL"`
-	IFNULL_2  interface{} `json:"IFNULL_2"`
-	Month     string      `json:"month"`
-	Currency  string      `json:"currency"`
-	ExcludeID interface{} `json:"exclude_id"`
+	UserID        string      `json:"user_id"`
+	Scope         string      `json:"scope"`
+	CategoryID    *string     `json:"category_id"`
+	SubcategoryID *string     `json:"subcategory_id"`
+	Month         string      `json:"month"`
+	Currency      string      `json:"currency"`
+	ExcludeID     interface{} `json:"exclude_id"`
 }
 
 func (q *Queries) CountActiveBudgetConflict(ctx context.Context, arg CountActiveBudgetConflictParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countActiveBudgetConflict,
 		arg.UserID,
 		arg.Scope,
-		arg.IFNULL,
-		arg.IFNULL_2,
+		arg.CategoryID,
+		arg.SubcategoryID,
 		arg.Month,
 		arg.Currency,
 		arg.ExcludeID,
@@ -103,9 +104,9 @@ func (q *Queries) CountActiveBudgetConflict(ctx context.Context, arg CountActive
 const countActiveBudgetsByUserMonth = `-- name: CountActiveBudgetsByUserMonth :one
 SELECT COUNT(*) AS cnt
 FROM budgets
-WHERE user_id = ?
-  AND month = ?
-  AND is_active = 1
+WHERE user_id = $1
+  AND month = $2
+  AND is_active = TRUE
 `
 
 type CountActiveBudgetsByUserMonthParams struct {
@@ -122,7 +123,7 @@ func (q *Queries) CountActiveBudgetsByUserMonth(ctx context.Context, arg CountAc
 
 const deleteBudget = `-- name: DeleteBudget :execrows
 DELETE FROM budgets
-WHERE id = ? AND user_id = ?
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteBudgetParams struct {
@@ -151,8 +152,8 @@ SELECT
     s.name AS subcategory_name,
     b.amount,
     b.period,
-    b.account_id,
-    a.name AS account_name,
+    b.wallet_id,
+    a.name AS wallet_name,
     b.month,
     b.copy_forward,
     b.rollover,
@@ -164,8 +165,8 @@ SELECT
 FROM budgets b
 LEFT JOIN categories c ON c.id = b.category_id
 LEFT JOIN subcategories s ON s.id = b.subcategory_id
-LEFT JOIN accounts a ON a.id = b.account_id
-WHERE b.id = ?1 AND b.user_id IN (/*SLICE:owner_ids*/?)
+LEFT JOIN wallets a ON a.id = b.wallet_id
+WHERE b.id = $1 AND b.user_id = ANY($2::text[])
 `
 
 type GetBudgetByIDParams struct {
@@ -185,31 +186,20 @@ type GetBudgetByIDRow struct {
 	SubcategoryName *string `json:"subcategory_name"`
 	Amount          int64   `json:"amount"`
 	Period          string  `json:"period"`
-	AccountID       *string `json:"account_id"`
-	AccountName     *string `json:"account_name"`
+	WalletID        *string `json:"wallet_id"`
+	WalletName      *string `json:"wallet_name"`
 	Month           string  `json:"month"`
-	CopyForward     int64   `json:"copy_forward"`
-	Rollover        int64   `json:"rollover"`
+	CopyForward     bool    `json:"copy_forward"`
+	Rollover        bool    `json:"rollover"`
 	AlertAtPercent  int64   `json:"alert_at_percent"`
-	IsActive        int64   `json:"is_active"`
+	IsActive        bool    `json:"is_active"`
 	Currency        string  `json:"currency"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) GetBudgetByID(ctx context.Context, arg GetBudgetByIDParams) (GetBudgetByIDRow, error) {
-	query := getBudgetByID
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.ID)
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	row := q.db.QueryRowContext(ctx, getBudgetByID, arg.ID, pq.Array(arg.OwnerIds))
 	var i GetBudgetByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -223,8 +213,8 @@ func (q *Queries) GetBudgetByID(ctx context.Context, arg GetBudgetByIDParams) (G
 		&i.SubcategoryName,
 		&i.Amount,
 		&i.Period,
-		&i.AccountID,
-		&i.AccountName,
+		&i.WalletID,
+		&i.WalletName,
 		&i.Month,
 		&i.CopyForward,
 		&i.Rollover,
@@ -247,7 +237,7 @@ SELECT
     created_at,
     updated_at
 FROM budget_periods
-WHERE budget_id = ? AND period_start = ?
+WHERE budget_id = $1 AND period_start = $2
 `
 
 type GetBudgetPeriodParams struct {
@@ -272,8 +262,8 @@ func (q *Queries) GetBudgetPeriod(ctx context.Context, arg GetBudgetPeriodParams
 
 const hasBudgetAlertSent = `-- name: HasBudgetAlertSent :one
 SELECT COUNT(*) AS cnt
-FROM budget_alert_sent
-WHERE budget_id = ? AND period_start = ? AND threshold_percent = ?
+FROM budget_alerts
+WHERE budget_id = $1 AND period_start = $2 AND threshold_percent = $3
 `
 
 type HasBudgetAlertSentParams struct {
@@ -292,11 +282,11 @@ func (q *Queries) HasBudgetAlertSent(ctx context.Context, arg HasBudgetAlertSent
 const insertBudget = `-- name: InsertBudget :exec
 INSERT INTO budgets (
     id, user_id, name, scope,
-    category_id, subcategory_id, amount, period, account_id,
+    category_id, subcategory_id, amount, period, wallet_id,
     month, copy_forward,
     rollover, alert_at_percent, is_active, currency,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 `
 
 type InsertBudgetParams struct {
@@ -308,12 +298,12 @@ type InsertBudgetParams struct {
 	SubcategoryID  *string `json:"subcategory_id"`
 	Amount         int64   `json:"amount"`
 	Period         string  `json:"period"`
-	AccountID      *string `json:"account_id"`
+	WalletID       *string `json:"wallet_id"`
 	Month          string  `json:"month"`
-	CopyForward    int64   `json:"copy_forward"`
-	Rollover       int64   `json:"rollover"`
+	CopyForward    bool    `json:"copy_forward"`
+	Rollover       bool    `json:"rollover"`
 	AlertAtPercent int64   `json:"alert_at_percent"`
-	IsActive       int64   `json:"is_active"`
+	IsActive       bool    `json:"is_active"`
 	Currency       string  `json:"currency"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
@@ -329,7 +319,7 @@ func (q *Queries) InsertBudget(ctx context.Context, arg InsertBudgetParams) erro
 		arg.SubcategoryID,
 		arg.Amount,
 		arg.Period,
-		arg.AccountID,
+		arg.WalletID,
 		arg.Month,
 		arg.CopyForward,
 		arg.Rollover,
@@ -343,8 +333,8 @@ func (q *Queries) InsertBudget(ctx context.Context, arg InsertBudgetParams) erro
 }
 
 const insertBudgetAlertSent = `-- name: InsertBudgetAlertSent :exec
-INSERT INTO budget_alert_sent (budget_id, period_start, threshold_percent, sent_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO budget_alerts (budget_id, period_start, threshold_percent, sent_at)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertBudgetAlertSentParams struct {
@@ -368,7 +358,7 @@ const insertBudgetPeriod = `-- name: InsertBudgetPeriod :exec
 INSERT INTO budget_periods (
     id, budget_id, period_start, planned_amount, rollover_amount,
     created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertBudgetPeriodParams struct {
@@ -403,13 +393,13 @@ SELECT
     b.category_id,
     b.subcategory_id,
     b.amount,
-    b.account_id,
+    b.wallet_id,
     b.month,
     b.alert_at_percent,
     b.currency
 FROM budgets b
-WHERE b.user_id = ? AND b.is_active = 1
-  AND (? = '' OR b.month = ?)
+WHERE b.user_id = $1 AND b.is_active = TRUE
+  AND ($2 = '' OR b.month = $3)
 `
 
 type ListActiveBudgetsByUserParams struct {
@@ -426,7 +416,7 @@ type ListActiveBudgetsByUserRow struct {
 	CategoryID     *string `json:"category_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Amount         int64   `json:"amount"`
-	AccountID      *string `json:"account_id"`
+	WalletID       *string `json:"wallet_id"`
 	Month          string  `json:"month"`
 	AlertAtPercent int64   `json:"alert_at_percent"`
 	Currency       string  `json:"currency"`
@@ -449,7 +439,7 @@ func (q *Queries) ListActiveBudgetsByUser(ctx context.Context, arg ListActiveBud
 			&i.CategoryID,
 			&i.SubcategoryID,
 			&i.Amount,
-			&i.AccountID,
+			&i.WalletID,
 			&i.Month,
 			&i.AlertAtPercent,
 			&i.Currency,
@@ -480,8 +470,8 @@ SELECT
     s.name AS subcategory_name,
     b.amount,
     b.period,
-    b.account_id,
-    a.name AS account_name,
+    b.wallet_id,
+    a.name AS wallet_name,
     b.month,
     b.copy_forward,
     b.rollover,
@@ -493,16 +483,16 @@ SELECT
 FROM budgets b
 LEFT JOIN categories c ON c.id = b.category_id
 LEFT JOIN subcategories s ON s.id = b.subcategory_id
-LEFT JOIN accounts a ON a.id = b.account_id
-WHERE b.user_id IN (/*SLICE:owner_ids*/?)
-  AND (? = '' OR b.month = ?)
+LEFT JOIN wallets a ON a.id = b.wallet_id
+WHERE b.user_id = ANY($3::text[])
+  AND ($1 = '' OR b.month = $2)
 ORDER BY b.created_at DESC
 `
 
 type ListBudgetsByUserParams struct {
-	OwnerIds []string    `json:"owner_ids"`
-	Column2  interface{} `json:"column_2"`
+	Column1  interface{} `json:"column_1"`
 	Month    string      `json:"month"`
+	OwnerIds []string    `json:"owner_ids"`
 }
 
 type ListBudgetsByUserRow struct {
@@ -517,32 +507,20 @@ type ListBudgetsByUserRow struct {
 	SubcategoryName *string `json:"subcategory_name"`
 	Amount          int64   `json:"amount"`
 	Period          string  `json:"period"`
-	AccountID       *string `json:"account_id"`
-	AccountName     *string `json:"account_name"`
+	WalletID        *string `json:"wallet_id"`
+	WalletName      *string `json:"wallet_name"`
 	Month           string  `json:"month"`
-	CopyForward     int64   `json:"copy_forward"`
-	Rollover        int64   `json:"rollover"`
+	CopyForward     bool    `json:"copy_forward"`
+	Rollover        bool    `json:"rollover"`
 	AlertAtPercent  int64   `json:"alert_at_percent"`
-	IsActive        int64   `json:"is_active"`
+	IsActive        bool    `json:"is_active"`
 	Currency        string  `json:"currency"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
 
 func (q *Queries) ListBudgetsByUser(ctx context.Context, arg ListBudgetsByUserParams) ([]ListBudgetsByUserRow, error) {
-	query := listBudgetsByUser
-	var queryParams []interface{}
-	if len(arg.OwnerIds) > 0 {
-		for _, v := range arg.OwnerIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", strings.Repeat(",?", len(arg.OwnerIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:owner_ids*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.Column2)
-	queryParams = append(queryParams, arg.Month)
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listBudgetsByUser, arg.Column1, arg.Month, pq.Array(arg.OwnerIds))
 	if err != nil {
 		return nil, err
 	}
@@ -562,8 +540,8 @@ func (q *Queries) ListBudgetsByUser(ctx context.Context, arg ListBudgetsByUserPa
 			&i.SubcategoryName,
 			&i.Amount,
 			&i.Period,
-			&i.AccountID,
-			&i.AccountName,
+			&i.WalletID,
+			&i.WalletName,
 			&i.Month,
 			&i.CopyForward,
 			&i.Rollover,
@@ -588,8 +566,8 @@ func (q *Queries) ListBudgetsByUser(ctx context.Context, arg ListBudgetsByUserPa
 
 const reassignBudgetSubcategory = `-- name: ReassignBudgetSubcategory :exec
 UPDATE budgets
-SET subcategory_id = ?, updated_at = ?
-WHERE user_id = ? AND subcategory_id = ?
+SET subcategory_id = $1, updated_at = $2
+WHERE user_id = $3 AND subcategory_id = $4
 `
 
 type ReassignBudgetSubcategoryParams struct {
@@ -611,8 +589,8 @@ func (q *Queries) ReassignBudgetSubcategory(ctx context.Context, arg ReassignBud
 
 const reassignBudgetsCategory = `-- name: ReassignBudgetsCategory :exec
 UPDATE budgets
-SET category_id = ?, updated_at = ?
-WHERE user_id = ? AND category_id = ?
+SET category_id = $1, updated_at = $2
+WHERE user_id = $3 AND category_id = $4
 `
 
 type ReassignBudgetsCategoryParams struct {
@@ -634,11 +612,11 @@ func (q *Queries) ReassignBudgetsCategory(ctx context.Context, arg ReassignBudge
 
 const updateBudget = `-- name: UpdateBudget :execrows
 UPDATE budgets
-SET name = ?, scope = ?,
-    category_id = ?, subcategory_id = ?, amount = ?,
-    account_id = ?, copy_forward = ?, alert_at_percent = ?, is_active = ?,
-    updated_at = ?
-WHERE id = ? AND user_id = ?
+SET name = $1, scope = $2,
+    category_id = $3, subcategory_id = $4, amount = $5,
+    wallet_id = $6, copy_forward = $7, alert_at_percent = $8, is_active = $9,
+    updated_at = $10
+WHERE id = $11 AND user_id = $12
 `
 
 type UpdateBudgetParams struct {
@@ -647,10 +625,10 @@ type UpdateBudgetParams struct {
 	CategoryID     *string `json:"category_id"`
 	SubcategoryID  *string `json:"subcategory_id"`
 	Amount         int64   `json:"amount"`
-	AccountID      *string `json:"account_id"`
-	CopyForward    int64   `json:"copy_forward"`
+	WalletID       *string `json:"wallet_id"`
+	CopyForward    bool    `json:"copy_forward"`
 	AlertAtPercent int64   `json:"alert_at_percent"`
-	IsActive       int64   `json:"is_active"`
+	IsActive       bool    `json:"is_active"`
 	UpdatedAt      string  `json:"updated_at"`
 	ID             string  `json:"id"`
 	UserID         string  `json:"user_id"`
@@ -663,7 +641,7 @@ func (q *Queries) UpdateBudget(ctx context.Context, arg UpdateBudgetParams) (int
 		arg.CategoryID,
 		arg.SubcategoryID,
 		arg.Amount,
-		arg.AccountID,
+		arg.WalletID,
 		arg.CopyForward,
 		arg.AlertAtPercent,
 		arg.IsActive,
@@ -679,8 +657,8 @@ func (q *Queries) UpdateBudget(ctx context.Context, arg UpdateBudgetParams) (int
 
 const updateBudgetPeriodPlannedAmount = `-- name: UpdateBudgetPeriodPlannedAmount :execrows
 UPDATE budget_periods
-SET planned_amount = ?, updated_at = ?
-WHERE budget_id = ? AND period_start = ?
+SET planned_amount = $1, updated_at = $2
+WHERE budget_id = $3 AND period_start = $4
 `
 
 type UpdateBudgetPeriodPlannedAmountParams struct {

@@ -9,14 +9,14 @@
 ## Архитектура
 
 - **Capacitor** — `android/ui/` → `ui/build`, нативная оболочка `android/app/`
-- **API** — REST `/api/v1/...`, Bearer (session после логина/пароля или API-токен)
+- **API** — REST `/api/v2/...`, Bearer (session после логина/пароля или API-токен)
 - **Офлайн** — outbox в `android/ui/src/lib/offline/` (coalescing)
 
 ## Первый запуск
 
 Минимальный онбординг — без внешнего URL и Wi‑Fi:
 
-1. **`/server-setup`** — mDNS (`_buhgalter._tcp`) + сканирование подсети (:8765) + ручной ввод **LAN URL**; проверка `GET /api/v1/health` (поле `external_url` — подпись домена из админки)
+1. **`/server-setup`** — mDNS (`_buhgalter._tcp`) + сканирование подсети (:8765) + ручной ввод **LAN URL**; проверка `GET /api/v2/health` (поле `external_url` — подпись домена из админки)
 2. **`/login`** — выбор: логин/пароль (`/login/password`) или API-токен (`/login/token`)
 3. Работа с приложением
 
@@ -70,7 +70,7 @@
 
 ## Локализация
 
-Строки в `android/ui/src/lib/i18n/`; в APK — bundled. При `app < server` — sync с `GET /api/v1/ui/i18n/{lang}` (см. [android-client-platform.md](../docs/android-client-platform.md#локализация-android)).
+Строки в `android/ui/src/lib/i18n/`; в APK — bundled. При `app < server` — sync с `GET /api/v2/ui/i18n/{lang}` (см. [android-client-platform.md](../docs/android-client-platform.md#локализация-android)).
 
 - [x] Синхронизация переводов с сервера при рассинхроне версий
 
@@ -82,13 +82,13 @@
 - [x] Stale-while-revalidate ref-cache + прогрев при старте и sync
 - [x] Отладочное логирование (Настройки → Сервер) + экспорт в Загрузки
 - [x] Глобальное состояние ошибки загрузки (`PageLoadGate`, `page-load.ts`) — карточка с «Повторить» вместо пустого экрана
-- [x] Домен внешнего URL в списке LAN discovery (`external_url` в `/api/v1/health`)
+- [x] Домен внешнего URL в списке LAN discovery (`external_url` в `/api/v2/health`)
 - [x] Сброс PIN/биометрии при выходе, отключении сервера и истечении сессии
 - [x] «Сохранить» в настройках/админке без перехода; формы «Добавить» — возврат через `from`
 - [x] Тёмная adaptive icon (`values-night`) и splash
 - [x] Themed icon: adaptive `<monochrome>` (Material You) + источник `icon-monochrome-512.png`
 - [x] i18n: биометрия cancel, строки экспорта, `values-en` для shortcut
-- [x] Home-screen виджеты: быстрые действия, баланс (`/accounts`), бюджет, «Скоро» (кредит/долг/плановые/подписки/периодические), один счёт (`WidgetBridge` + WorkManager); суммы скрыты пока `shouldHideWidgetAmounts`
+- [x] Home-screen виджеты: быстрые действия, баланс (`/wallets`), бюджет, «Скоро» (кредит/долг/плановые/подписки/периодические), один счёт (`WidgetBridge` + WorkManager); суммы скрыты пока `shouldHideWidgetAmounts`
 - [x] Static shortcuts: расход / доход / перевод
 - [x] **Share-intent:** `ACTION_SEND` text/image → форма расхода с префиллом описания (`ShareTargetPlugin`)
 - [x] **Шире outbox:** `account` (create/update/archive/unarchive) + `budget` (create/update/delete)

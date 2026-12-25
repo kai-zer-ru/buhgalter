@@ -1,20 +1,19 @@
 package ui
 
 import (
-	"encoding/json"
 	"net/http"
 
-	"github.com/kai-zer-ru/buhgalter/internal/account"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	"github.com/kai-zer-ru/buhgalter/internal/bank"
 	"github.com/kai-zer-ru/buhgalter/internal/category"
 	"github.com/kai-zer-ru/buhgalter/internal/credit"
 	"github.com/kai-zer-ru/buhgalter/internal/db"
 	"github.com/kai-zer-ru/buhgalter/internal/debt"
-	"github.com/kai-zer-ru/buhgalter/internal/merchant"
+	"github.com/kai-zer-ru/buhgalter/internal/shop"
 	"github.com/kai-zer-ru/buhgalter/internal/tag"
-	"github.com/kai-zer-ru/buhgalter/internal/transactiontemplate"
+	"github.com/kai-zer-ru/buhgalter/internal/transaction_template"
+	"github.com/kai-zer-ru/buhgalter/internal/wallet"
 )
 
 type Handler struct {
@@ -22,7 +21,7 @@ type Handler struct {
 	Version string
 }
 
-type AccountRef struct {
+type WalletRef struct {
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
 	Type     string  `json:"type"`
@@ -33,22 +32,21 @@ type AccountRef struct {
 }
 
 type MetaResponse struct {
-	Accounts             []AccountRef                   `json:"accounts"`
-	Banks                []bank.Bank                    `json:"banks"`
-	ExpenseCategories    []category.Category            `json:"expense_categories"`
-	IncomeCategories     []category.Category            `json:"income_categories"`
-	Debtors              []debt.Debtor                  `json:"debtors"`
-	Merchants            []merchant.Merchant            `json:"merchants"`
-	Tags                 []tag.Tag                      `json:"tags"`
-	TransactionTemplates []transactiontemplate.Template `json:"transaction_templates"`
-	ActiveCredits        []credit.Credit                `json:"active_credits"`
-	ClosedCredits        []credit.Credit                `json:"closed_credits"`
+	Wallets              []WalletRef                     `json:"wallets"`
+	Banks                []bank.Bank                     `json:"banks"`
+	ExpenseCategories    []category.Category             `json:"expense_categories"`
+	IncomeCategories     []category.Category             `json:"income_categories"`
+	Debtors              []debt.Debtor                   `json:"debtors"`
+	Shops                []shop.Shop                     `json:"shops"`
+	Tags                 []tag.Tag                       `json:"tags"`
+	TransactionTemplates []transaction_template.Template `json:"transaction_templates"`
+	ActiveCredits        []credit.Credit                 `json:"active_credits"`
+	ClosedCredits        []credit.Credit                 `json:"closed_credits"`
 }
 
 func (h *Handler) Meta(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 	ctx := r.Context()
@@ -56,14 +54,14 @@ func (h *Handler) Meta(w http.ResponseWriter, r *http.Request) {
 	sc := info.Scope
 	owners := sc.OwnerIDs()
 
-	accountRows, err := account.ListByScope(ctx, sqlDB, sc, "")
+	walletRows, err := wallet.ListByScope(ctx, sqlDB, sc, "")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	accounts := make([]AccountRef, 0, len(accountRows))
-	for _, row := range accountRows {
-		accounts = append(accounts, AccountRef{
+	wallets := make([]WalletRef, 0, len(walletRows))
+	for _, row := range walletRows {
+		wallets = append(wallets, WalletRef{
 			ID: row.ID, Name: row.Name, Type: row.Type, Status: row.Status, BankID: row.BankID,
 			Currency: row.Currency, Scope: row.Scope,
 		})
@@ -71,69 +69,63 @@ func (h *Handler) Meta(w http.ResponseWriter, r *http.Request) {
 
 	banks, err := bank.ListAll(ctx, sqlDB)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	expenseCategories, err := category.ListByScope(ctx, sqlDB, sc, "", "expense")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	incomeCategories, err := category.ListByScope(ctx, sqlDB, sc, "", "income")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	debtors, err := debt.ListDebtorsByScope(ctx, sqlDB, sc, "")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	merchants, err := merchant.ListByScope(ctx, sqlDB, sc, "")
+	shops, err := shop.ListByScope(ctx, sqlDB, sc, "")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	tags, err := tag.ListByScope(ctx, sqlDB, sc, "", "")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
-	templates, err := transactiontemplate.ListByScope(ctx, sqlDB, sc, "")
+	templates, err := transaction_template.ListByScope(ctx, sqlDB, sc, "")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
 	activeCredits, err := credit.ListForOwners(ctx, sqlDB, owners, "active")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 	closedCredits, err := credit.ListForOwners(ctx, sqlDB, owners, "closed")
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, MetaResponse{
-		Accounts:             accounts,
+	app_error.WriteJSON(w, http.StatusOK, MetaResponse{
+		Wallets:              wallets,
 		Banks:                banks,
 		ExpenseCategories:    expenseCategories,
 		IncomeCategories:     incomeCategories,
 		Debtors:              debtors,
-		Merchants:            merchants,
+		Shops:                shops,
 		Tags:                 tags,
 		TransactionTemplates: templates,
 		ActiveCredits:        activeCredits,
 		ClosedCredits:        closedCredits,
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

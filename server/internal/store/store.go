@@ -31,10 +31,6 @@ func normalizeName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-func List(ctx context.Context, db *sql.DB, userID string) ([]Store, error) {
-	return ListByScope(ctx, db, auth.Scope{UserID: userID}, "")
-}
-
 func ListByScope(ctx context.Context, db *sql.DB, sc auth.Scope, view string) ([]Store, error) {
 	ids := scope.FilterOwnerIDs(sc, view)
 	if len(ids) == 0 {
@@ -47,7 +43,7 @@ func ListByScope(ctx context.Context, db *sql.DB, sc auth.Scope, view string) ([
 	out := make([]Store, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, Store{
-			ID: row.ID, OwnerUserID: row.UserID, Scope: scope.AccountScope(sc, row.UserID),
+			ID: row.ID, OwnerUserID: row.UserID, Scope: scope.WalletScope(sc, row.UserID),
 			Name: row.Name, CreatedAt: row.CreatedAt,
 		})
 	}

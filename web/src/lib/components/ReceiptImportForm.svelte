@@ -3,14 +3,14 @@
 	import { _ } from 'svelte-i18n';
 	import {
 		importReceipt,
-		listAccounts,
+		listWallets,
 		listCategories,
 		listSubcategories,
 		parseReceipt,
 		getReceiptScanJob,
 		pollReceiptScanJob,
 		ApiError,
-		type Account,
+		type Wallet,
 		type Category,
 		type ParsedReceipt,
 		type Subcategory
@@ -20,7 +20,7 @@
 	import Select from '$lib/components/Select.svelte';
 	import ReceiptInlineSubcategoryField from '$lib/components/ReceiptInlineSubcategoryField.svelte';
 	import ReceiptItemCategoryButton from '$lib/components/ReceiptItemCategoryButton.svelte';
-	import { defaultAccountId } from '$lib/accounts';
+	import { defaultWalletId } from '$lib/wallets';
 	import { formatMoneyForDisplay } from '$lib/money-display';
 	import {
 		applyCategoryToUnassigned,
@@ -39,19 +39,19 @@
 		clearActiveReceiptScanJobId,
 		getActiveReceiptScanJobId
 	} from '$lib/receipt/scan-job-session';
-	import { accountSelectOptions, categorySelectOptions } from '$lib/select-options';
-	import { matchRefByName, refsForAccount } from '$lib/household/refs-for-account';
+	import { walletSelectOptions, categorySelectOptions } from '$lib/select-options';
+	import { matchRefByName, refsForWallet } from '$lib/family/refs-for-wallet';
 	import { toast } from '$lib/toast';
 	import { formatApiError } from '$lib/api/errors';
 
 	type Props = {
 		open: boolean;
-		accountId?: string;
+		walletId?: string;
 		onclose: () => void;
 		onsaved: () => void;
 	};
 
-	let { open = $bindable(), accountId = '', onclose, onsaved }: Props = $props();
+	let { open = $bindable(), walletId = '', onclose, onsaved }: Props = $props();
 
 	let step = $state<'input' | 'confirm'>('input');
 	let loading = $state(false);
@@ -63,10 +63,10 @@
 	let error = $state('');
 	let receipt = $state<ParsedReceipt | null>(null);
 	let rows = $state<ReceiptRowState[]>([]);
-	let selectedAccount = $state('');
+	let selectedWallet = $state('');
 	let bulkCategoryId = $state('');
 	let bulkSubcategoryId = $state('');
-	let accounts = $state<Account[]>([]);
+	let wallets = $state<Wallet[]>([]);
 	let categories = $state<Category[]>([]);
 	let subcategoriesByRow = $state<Record<number, Subcategory[]>>({});
 	let bulkSubcategories = $state<Subcategory[]>([]);
@@ -76,12 +76,12 @@
 
 	// Not `scanning`: «Остановить» and photo upload stay active while the camera runs.
 	const busy = $derived(loading);
-	const selectedAcc = $derived(accounts.find((acc) => acc.id === selectedAccount));
+	const selectedAcc = $derived(wallets.find((acc) => acc.id === selectedWallet));
 	const scopedCategories = $derived(
-		refsForAccount(selectedAcc, categories).filter((c) => !c.is_system)
+		refsForWallet(selectedAcc, categories).filter((c) => !c.is_system)
 	);
 	const categoryOptions = $derived(categorySelectOptions(scopedCategories));
-	const accountOptions = $derived(accountSelectOptions(accounts));
+	const walletOptions = $derived(walletSelectOptions(wallets));
 	const includedCount = $derived(countIncludedRows(rows));
 	const missingCategory = $derived(includedRowsMissingCategory(rows));
 	const receiptBlocked = $derived(Boolean(receipt?.already_imported));
@@ -144,14 +144,14 @@
 	}
 
 	async function loadMeta() {
-		const [accs, cats] = await Promise.all([listAccounts('active'), listCategories('expense')]);
-		accounts = accs;
+		const [accs, cats] = await Promise.all([listWallets('active'), listCategories('expense')]);
+		wallets = accs;
 		categories = cats;
-		selectedAccount = defaultAccountId(accs, accountId);
+		selectedWallet = defaultWalletId(accs, walletId);
 	}
 
 	async function ensureMetaLoaded() {
-		if (accounts.length === 0 || categories.length === 0) {
+		if (wallets.length === 0 || categories.length === 0) {
 			await loadMeta();
 		}
 	}
@@ -187,7 +187,7 @@
 		return { id: matched?.id ?? '', dropped: false };
 	}
 
-	function onReceiptAccountChange() {
+	function onReceiptWalletChange() {
 		const bulk = remapReceiptCategory(bulkCategoryId);
 		if (bulk.dropped) {
 			bulkCategoryId = '';
@@ -422,12 +422,12 @@
 	}
 
 	async function save() {
-		if (!receipt || missingCategory || !selectedAccount) return;
+		if (!receipt || missingCategory || !selectedWallet) return;
 		saving = true;
 		error = '';
 		try {
 			await importReceipt({
-				account_id: selectedAccount,
+				wallet_id: selectedWallet,
 				fiscal_drive_number: receipt.fiscal_drive_number,
 				fiscal_document_number: receipt.fiscal_document_number,
 				fiscal_sign: receipt.fiscal_sign,
@@ -518,11 +518,11 @@
 				</div>
 
 				<Select
-					id="receipt-account"
-					label={$_('transactions.field.account')}
-					bind:value={selectedAccount}
-					options={accountOptions}
-					onchange={() => onReceiptAccountChange()}
+					id="receipt-wallet"
+					label={$_('transactions.field.wallet')}
+					bind:value={selectedWallet}
+					options={walletOptions}
+					onchange={() => onReceiptWalletChange()}
 					usePortal
 				/>
 

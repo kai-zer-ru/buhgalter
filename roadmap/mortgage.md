@@ -28,7 +28,7 @@
 --   CHECK (credit_kind IN ('consumer', 'mortgage'))
 -- property_price   INTEGER  -- цена объекта, копейки (только mortgage)
 -- down_payment     INTEGER  -- первоначальный взнос, копейки (только mortgage)
--- down_payment_account_id TEXT REFERENCES accounts(id)  -- если взнос списан со счёта
+-- down_payment_wallet_id TEXT REFERENCES accounts(id)  -- если взнос списан со счёта
 -- down_payment_transaction_id TEXT REFERENCES transactions(id)  -- связанная операция
 -- kind_locked_at TEXT  -- после сохранения: тип нельзя менять
 ```
@@ -43,7 +43,7 @@
 **Первоначальный взнос и счета:**
 
 1. **Только учёт** — взнос уменьшает финансируемую сумму, на баланс счетов не влияет (уже «вне приложения» оплачен)
-2. **Списание со счёта** — при создании кредита: расход (или перевод) с выбранного `debit_account_id` / отдельного счёта на сумму взноса; в статистике — отдельная операция, не платёж по графику
+2. **Списание со счёта** — при создании кредита: расход (или перевод) с выбранного `debit_wallet_id` / отдельного счёта на сумму взноса; в статистике — отдельная операция, не платёж по графику
 
 Вариант 2 — опциональный чекбокс в форме: «Списать взнос со счёта сейчас».
 
@@ -93,7 +93,7 @@
 ## API (черновик)
 
 - `credit_kind` в `CreateCreditRequest` / `Credit` response
-- Поля `property_price`, `down_payment`, `down_payment_debit_account_id` (optional)
+- Поля `property_price`, `down_payment`, `down_payment_debit_wallet_id` (optional)
 - `PATCH /credits/{id}/kind` — однократная смена типа с телом новых полей
 - Валидация: `down_payment < property_price`, суммы > 0, для mortgage при `interest_rate = 0` — либо запрет, либо трактовка как «беспроцентная ипотека» (маловероятно; скорее ошибка)
 
@@ -119,7 +119,7 @@
 ## Открытые вопросы (решено)
 
 - [x] Хранить `property_price` отдельным полем
-- [x] Списание взноса: разрешить отдельный счёт для взноса (может отличаться от `debit_account_id`)
+- [x] Списание взноса: разрешить отдельный счёт для взноса (может отличаться от `debit_wallet_id`)
 - [x] Конвертацию типа кредита не поддерживать (тип фиксируется при создании)
 - [x] Ипотека с `payment_interval != month` — запретить в MVP
 - [x] Нулевая ставка (`interest_rate = 0`) для ипотеки — разрешена

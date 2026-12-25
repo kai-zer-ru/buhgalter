@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import type { Transaction } from '$lib/api/client';
 import {
-	computeOutboxAccountDeltas,
+	computeOutboxWalletDeltas,
 	effectFromTransactionPayload,
 	effectFromTransferPayload,
 	resetOutboxDeltasCacheForTests
@@ -33,7 +33,7 @@ describe('effectFromTransactionPayload', () => {
 	it('expense in the past reduces balance', () => {
 		const effect = effectFromTransactionPayload(
 			{
-				account_id: 'acc-1',
+				wallet_id: 'acc-1',
 				type: 'expense',
 				amount: '100.00',
 				transaction_date: pastDate
@@ -45,22 +45,22 @@ describe('effectFromTransactionPayload', () => {
 	});
 });
 
-describe('computeOutboxAccountDeltas', () => {
+describe('computeOutboxWalletDeltas', () => {
 	it('create offline expense adjusts balance', () => {
 		enqueueTransactionCreate(makeLocalKey(), {
-			account_id: 'acc-1',
+			wallet_id: 'acc-1',
 			type: 'expense',
 			amount: '50.00',
 			transaction_date: pastDate
 		});
-		const deltas = computeOutboxAccountDeltas(tz);
+		const deltas = computeOutboxWalletDeltas(tz);
 		expect(deltas.balance['acc-1']).toBe(-5_000);
 	});
 
 	it('update server transaction replaces effect', () => {
 		const serverTx: Transaction = {
 			id: 'tx-1',
-			account_id: 'acc-1',
+			wallet_id: 'acc-1',
 			type: 'expense',
 			kind: 'manual',
 			amount: 10_000,
@@ -75,12 +75,12 @@ describe('computeOutboxAccountDeltas', () => {
 		indexTransactions([serverTx]);
 		flushTransactionIndexForTests();
 		enqueueTransactionUpdate('tx-1', {
-			account_id: 'acc-1',
+			wallet_id: 'acc-1',
 			type: 'expense',
 			amount: '30.00',
 			transaction_date: pastDate
 		});
-		const deltas = computeOutboxAccountDeltas(tz);
+		const deltas = computeOutboxWalletDeltas(tz);
 		expect(deltas.balance['acc-1']).toBe(7_000);
 	});
 
@@ -88,7 +88,7 @@ describe('computeOutboxAccountDeltas', () => {
 		indexTransactions([
 			{
 				id: 'tx-2',
-				account_id: 'acc-2',
+				wallet_id: 'acc-2',
 				type: 'income',
 				kind: 'manual',
 				amount: 20_000,
@@ -103,7 +103,7 @@ describe('computeOutboxAccountDeltas', () => {
 		]);
 		flushTransactionIndexForTests();
 		enqueueTransactionDelete('tx-2');
-		const deltas = computeOutboxAccountDeltas(tz);
+		const deltas = computeOutboxWalletDeltas(tz);
 		expect(deltas.balance['acc-2']).toBe(-20_000);
 	});
 });
@@ -112,8 +112,8 @@ describe('effectFromTransferPayload FX', () => {
 	it('credits the destination with to_amount, not the source amount', () => {
 		const effect = effectFromTransferPayload(
 			{
-				from_account_id: 'rub',
-				to_account_id: 'gbp',
+				from_wallet_id: 'rub',
+				to_wallet_id: 'gbp',
 				amount: '9000.00',
 				to_amount: '100.00',
 				transaction_date: pastDate
@@ -126,13 +126,13 @@ describe('effectFromTransferPayload FX', () => {
 
 	it('queues FX overlay via outbox', () => {
 		enqueueTransferCreate(makeLocalKey(), {
-			from_account_id: 'rub',
-			to_account_id: 'gbp',
+			from_wallet_id: 'rub',
+			to_wallet_id: 'gbp',
 			amount: '9000.00',
 			to_amount: '100.00',
 			transaction_date: pastDate
 		});
-		const deltas = computeOutboxAccountDeltas(tz);
+		const deltas = computeOutboxWalletDeltas(tz);
 		expect(deltas.balance['rub']).toBe(-900_000);
 		expect(deltas.balance['gbp']).toBe(10_000);
 	});

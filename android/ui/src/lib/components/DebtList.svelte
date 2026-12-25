@@ -54,7 +54,7 @@
 					<th class="p-3">{$_('debts.col.debtor')}</th>
 				{/if}
 				<th class="p-3 whitespace-nowrap">{$_('debts.col.direction')}</th>
-				<th class="p-3 whitespace-nowrap">{$_('transactions.col.account')}</th>
+				<th class="p-3 whitespace-nowrap">{$_('transactions.col.wallet')}</th>
 				<th class="p-3 whitespace-nowrap text-right">{$_('transactions.col.amount')}</th>
 				<th class="p-3 whitespace-nowrap">{$_('debts.col.debtDate')}</th>
 				<th class="p-3 whitespace-nowrap" title={$_('debts.col.due')}>
@@ -86,8 +86,8 @@
 						{/if}
 					</td>
 					<td class="p-3 whitespace-nowrap">
-						{#if d.account_id}
-							<EntityLink kind="account" id={d.account_id} label={d.account_name || d.account_id} />
+						{#if d.wallet_id}
+							<EntityLink kind="wallet" id={d.wallet_id} label={d.wallet_name || d.wallet_id} />
 						{:else}
 							<span style:color="var(--text-muted)">—</span>
 						{/if}
@@ -153,10 +153,10 @@
 			</div>
 			<dl class="mt-3 grid gap-2 text-sm">
 				<div class="flex justify-between gap-2">
-					<dt style:color="var(--text-muted)">{$_('transactions.col.account')}</dt>
+					<dt style:color="var(--text-muted)">{$_('transactions.col.wallet')}</dt>
 					<dd class="text-right">
-						{#if d.account_id}
-							<EntityLink kind="account" id={d.account_id} label={d.account_name || d.account_id} />
+						{#if d.wallet_id}
+							<EntityLink kind="wallet" id={d.wallet_id} label={d.wallet_name || d.wallet_id} />
 						{:else}
 							—
 						{/if}

@@ -10,10 +10,11 @@
 |------|------------|
 | `$lib/confirm.ts` | `confirm(options): Promise<boolean>` — API как у `window.confirm`, но с кастомным UI |
 | `$lib/components/ConfirmDialog.svelte` | Глобальный диалог подтверждения |
-| `$lib/accounts/account-transfer-confirm.ts` | `confirmAccountTransfer()` — архивация/удаление счёта с переводом остатка |
-| `$lib/components/AccountTransferConfirmDialog.svelte` | Диалог архивации/удаления (выбор счёта-приёмника при `balance > 0`) |
-| `$lib/accounts/account-inactive-prompt.ts` | `promptArchiveAccount()`, `promptDeleteAccount()` |
-| `routes/+layout.svelte` | `<ConfirmDialog />` и `<AccountTransferConfirmDialog />` подключены один раз |
+| `$lib/wallets/wallet-transfer-confirm.ts` | `confirmWalletTransfer()` — архивация/удаление счёта с переводом остатка |
+| `$lib/components/WalletTransferConfirmDialog.svelte` | Диалог архивации/удаления (выбор счёта-приёмника при `balance > 0`) |
+| `$lib/components/DepositInterestDialog.svelte` | Начисление процентов `deposit` за период «с» / «по» |
+| `$lib/wallets/wallet-inactive-prompt.ts` | `promptArchiveWallet()`, `promptDeleteWallet()` |
+| `routes/+layout.svelte` | `<ConfirmDialog />` и `<WalletTransferConfirmDialog />` подключены один раз |
 
 Информационные модалки (например, показ созданного API-токена) — отдельные блоки `{#if open}` на странице или будущий `$lib/modal`; принцип тот же: без системных alert.
 
@@ -26,7 +27,7 @@ import { _ } from 'svelte-i18n';
 async function remove() {
 	const ok = await confirm({
 		title: $_('common.confirm.title'), // опционально
-		message: $_('accounts.confirm.delete'),
+		message: $_('wallets.confirm.delete'),
 		confirmLabel: $_('common.delete'),
 		cancelLabel: $_('common.cancel'),
 		danger: true // красная кнопка подтверждения
@@ -41,13 +42,13 @@ async function remove() {
 
 ### Архивация и удаление счёта
 
-Полное описание — [accounts-archive-delete.md](accounts-archive-delete.md). Кратко для диалогов:
+Полное описание — [wallets-archive-delete.md](wallets-archive-delete.md). Кратко для диалогов:
 
-- `cash` / `bank` с `balance > 0` — `promptArchiveAccount()` / `promptDeleteAccount()` и `AccountTransferConfirmDialog`;
+- `cash` / `bank` / `deposit` с `balance > 0` — `promptArchiveWallet()` / `promptDeleteWallet()` и `WalletTransferConfirmDialog`;
 - `credit_card` — без перевода; только при `balance >= credit_limit`; иначе информационный `confirm({ acknowledgeOnly: true })` с кнопкой «Закрыть`;
 - сумма остатка — `MoneyDisplay`; счёт по умолчанию — основной.
 
-Если других активных счетов нет — кнопка подтверждения неактивна, текст `accounts.confirm.inactiveNoTargets`.
+Если других активных счетов нет — кнопка подтверждения неактивна, текст `wallets.confirm.inactiveNoTargets`.
 
 ## Закрытие по Escape
 
@@ -137,15 +138,15 @@ async function remove() {
 Ключи подтверждений в `web/src/lib/i18n/ru.json` и `en.json`:
 
 - `common.confirm.title`, `common.confirm.confirm`
-- `accounts.confirm.creditCardNotFullyPaid`
-- `accounts.confirm.archive`, `accounts.confirm.archiveWithBalance.before`, `accounts.confirm.archiveWithBalance.after`
-- `accounts.confirm.delete`, `accounts.confirm.deleteWithBalance.before`, `accounts.confirm.deleteWithBalance.after`, `accounts.confirm.transferTo`, `accounts.confirm.inactiveNoTargets`
+- `wallets.confirm.creditCardNotFullyPaid`
+- `wallets.confirm.archive`, `wallets.confirm.archiveWithBalance.before`, `wallets.confirm.archiveWithBalance.after`
+- `wallets.confirm.delete`, `wallets.confirm.deleteWithBalance.before`, `wallets.confirm.deleteWithBalance.after`, `wallets.confirm.transferTo`, `wallets.confirm.inactiveNoTargets`
 - `categories.confirm.delete`, `categories.confirm.deleteSub`
 - `settings.tokens.confirm.revoke`
 - `admin.users.confirm.delete` (плейсхолдер `{name}`)
 - `admin.backups.confirm.restore`
 - `credits.confirm.delete`, `credits.confirm.deletePayment`, `credits.confirm.deleteAppliedPayment`
-- `credits.complete.payFromAccount` (плейсхолдеры `{amount}`, `{account}`)
+- `credits.complete.payFromWallet` (плейсхолдеры `{amount}`, `{wallet}`)
 - `settings.data.confirm.title`, `settings.data.confirm.message`, `settings.data.confirm.continue`, `settings.data.confirm.finalTitle`, `settings.data.confirm.finalMessage` — сброс учёта в профиле (два шага `confirm({ danger: true })`)
 
 Новые destructive-действия — добавлять ключ `*.confirm.*` и вызывать через `confirm()`.
@@ -156,15 +157,19 @@ async function remove() {
 
 | Шаг | Поведение |
 |-----|-----------|
-| Выбор файла | Кнопка «Загрузить файл» → скрытый `<input type="file" accept=".db">` |
+| Выбор файла | Кнопка «Загрузить файл» → скрытый `<input type="file" accept=".dump,.sql">` |
 | Подтверждение | Текстовое поле: ввести **`RESTORE`** (регистр важен) |
 | Кнопка «Восстановить» | **Неактивна**, пока не выбран файл и `confirm !== 'RESTORE'` |
 | Перед запросом | `confirm({ message: admin.backups.confirm.restore, danger: true })` |
+| Во время restore | Форма и кнопка неактивны; повторный запрос сервер отклоняет `409` |
+| После перезагрузки | Страница снова видит текущую задачу по WebSocket `/restore/ws` (снимок при подключении) и не даёт запустить restore повторно |
 | После успеха API | `logout()` → полный переход на `/login` (сессия из бэкапа недействительна) |
 
-Setup **не** повторяется: маркер `data/.configured` вне SQLite, restore его не удаляет.
+То же для восстановления на `/setup`: пока задача идёт, загрузка файла, импорт v1 и создание администратора недоступны.
 
-API: `POST /api/v1/admin/backups/restore` (multipart `file` + `confirm`). См. [OpenAPI](api/openapi.yaml).
+Setup **не** повторяется: маркер `data/.configured.v2` restore не удаляет.
+
+API: `POST /api/v2/admin/backups/restore` (multipart `file` + `confirm`) → `202` и задача. Прогресс — WebSocket `GET /api/v2/restore/ws`. См. [OpenAPI](api/openapi.yaml).
 
 ## Стили
 
@@ -179,12 +184,12 @@ API: `POST /api/v1/admin/backups/restore` (multipart `file` + `confirm`). См. 
 - Удаление категории / подкатегории
 - Удаление / закрытие долга (`/debts`) — удаление долга снимает **все** связанные операции
 - Создание долга — при активном противоположном направлении у того же должника API вернёт **409**; `DebtForm` показывает ошибку до отправки
-- Погашение долга (`SettleDebtForm`) — сумма, дата; переключатель «Не учитывать в балансе» (по умолчанию **выключен**); затем счёт (скрыт при включённом переключателе). Счёт по умолчанию — `account_id` долга или основной. Флаг `affects_balance` при погашении задаётся в форме, а не копируется из долга
+- Погашение долга (`SettleDebtForm`) — сумма, дата; переключатель «Не учитывать в балансе» (по умолчанию **выключен**); затем счёт (скрыт при включённом переключателе). Счёт по умолчанию — `wallet_id` долга или основной. Флаг `affects_balance` при погашении задаётся в форме, а не копируется из долга
 - Удаление операции из списка (`/transactions`, счёт) — начальную операцию долга нельзя удалить при наличии погашений (409); операцию погашения можно удалить (остаток пересчитывается); единственную начальную — удаляет долг целиком
 - Отзыв API-токена
 - Удаление пользователя (админка)
 - Восстановление БД из бэкапа — см. [Восстановление БД](#восстановление-бд)
-- **Профиль** — «Удалить данные»: два подтверждения (`settings.data.confirm.*`), затем `DELETE /api/v1/user/data`
+- **Профиль** — «Удалить данные»: два подтверждения (`settings.data.confirm.*`), затем `DELETE /api/v2/user/data`
 - **Кредиты** (`/credits`): … подтверждение **«Удалить платёж»** (для оплаченных — `credits.confirm.deleteAppliedPayment`) и удаления кредита — `$lib/confirm`
 
 ## Требование для новых экранов

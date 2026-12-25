@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// Event is a JSON message pushed over the realtime WebSocket.
 type Event struct {
 	V         int             `json:"v"`
 	Type      string          `json:"type"`
@@ -28,8 +27,6 @@ const (
 	TypeImportFailed   = "import.failed"
 )
 
-// NewInvalidate builds an invalidate event.
-// Empty hintPaths → coarse client refresh (full clear). Non-empty → path-aware soft-reload.
 func NewInvalidate(hintPaths []string, entities []string) Event {
 	return Event{
 		V:         1,
@@ -40,7 +37,6 @@ func NewInvalidate(hintPaths []string, entities []string) Event {
 	}
 }
 
-// NewImportProgress builds a running-job progress event (report is optional JSON).
 func NewImportProgress(jobID string, report json.RawMessage) Event {
 	return Event{
 		V:      1,
@@ -52,7 +48,6 @@ func NewImportProgress(jobID string, report json.RawMessage) Event {
 	}
 }
 
-// NewImportDone builds a successful import completion event.
 func NewImportDone(jobID string, report json.RawMessage) Event {
 	return Event{
 		V:      1,
@@ -64,7 +59,6 @@ func NewImportDone(jobID string, report json.RawMessage) Event {
 	}
 }
 
-// NewImportFailed builds a failed import event.
 func NewImportFailed(jobID, errMsg string) Event {
 	return Event{
 		V:      1,

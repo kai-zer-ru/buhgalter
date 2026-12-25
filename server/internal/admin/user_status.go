@@ -1,12 +1,11 @@
 package admin
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
@@ -16,40 +15,38 @@ type updateUserStatusRequest struct {
 }
 
 func (h *Handler) UpdateUserStatus(w http.ResponseWriter, r *http.Request) {
-	info, ok := auth.FromContext(r.Context())
+	info, ok := auth.Require(w, r)
 	if !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
 		return
 	}
 
 	targetID := chi.URLParam(r, "id")
 	if targetID == info.User.ID {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_CANNOT_CHANGE_OWN_STATUS")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_CANNOT_CHANGE_OWN_STATUS")
 		return
 	}
 
 	var req updateUserStatusRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_INVALID_JSON")
+	if !app_error.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	to := auth.UserStatus(strings.TrimSpace(req.Status))
 	if !to.Valid() || to == auth.UserStatusPending {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.UserStatusInvalid)
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.UserStatusInvalid)
 		return
 	}
 
 	q := sqlcdb.New(h.Store.DB())
 	current, err := q.GetUserLoginAndStatus(r.Context(), targetID)
 	if err != nil {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 
 	from := auth.UserStatus(current.Status)
 	if !auth.CanTransition(from, to) {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.UserStatusTransition)
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.UserStatusTransition)
 		return
 	}
 
@@ -57,7 +54,7 @@ func (h *Handler) UpdateUserStatus(w http.ResponseWriter, r *http.Request) {
 		Status: string(to),
 		ID:     targetID,
 	}); err != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, err)
 		return
 	}
 
@@ -75,11 +72,11 @@ func (h *Handler) UpdateUserStatus(w http.ResponseWriter, r *http.Request) {
 	})
 
 	row, _ := q.GetUserAdminItem(r.Context(), targetID)
-	writeJSON(w, http.StatusOK, userItem{
+	app_error.WriteJSON(w, http.StatusOK, userItem{
 		ID:          row.ID,
 		Login:       row.Login,
 		DisplayName: row.DisplayName,
-		IsAdmin:     row.IsAdmin == 1,
+		IsAdmin:     row.IsAdmin,
 		Status:      row.Status,
 		CreatedAt:   row.CreatedAt,
 	})

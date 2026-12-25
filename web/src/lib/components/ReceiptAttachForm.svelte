@@ -27,7 +27,7 @@
 		type ReceiptRowState
 	} from '$lib/receipt/receipt-items';
 	import { categorySelectOptions } from '$lib/select-options';
-	import { refsForAccount } from '$lib/household/refs-for-account';
+	import { refsForWallet } from '$lib/family/refs-for-wallet';
 	import {
 		decodeQrFromImageFile,
 		startQrScanner,
@@ -68,7 +68,7 @@
 	const busy = $derived(loading);
 	const txAmount = $derived(transaction?.amount ?? 0);
 	const categoryOptions = $derived(
-		categorySelectOptions(refsForAccount(transaction, categories).filter((c) => !c.is_system))
+		categorySelectOptions(refsForWallet(transaction, categories).filter((c) => !c.is_system))
 	);
 	const missingCategory = $derived(includedRowsMissingCategory(rows));
 	const receiptBlocked = $derived(Boolean(receipt?.already_in_ledger));

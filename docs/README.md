@@ -44,8 +44,9 @@
 | [household.md](household.md) | Семья / команда (`kind`): группа, инвайты, общие счета, бейджи и scope в UI (web + Android) |
 | [../roadmap/team-collaboration.md](../roadmap/team-collaboration.md) | (v1.11) Семья / команда (реализовано) |
 | [../roadmap/transaction-enrichment.md](../roadmap/transaction-enrichment.md) | (план) Теги, контрагент, split, вложения |
-| [../roadmap/savings-reports-import.md](../roadmap/savings-reports-import.md) | (план) Цели накопления, PDF-отчёты, расширенный импорт |
-| [accounts-archive-delete.md](accounts-archive-delete.md) | Архивация, мягкое удаление счётов, автоперевод остатка |
+| [deposit.md](deposit.md) | Накопления `deposit`: вклад, опциональная цель, проценты; не входят в общий баланс |
+| [../roadmap/savings-reports-import.md](../roadmap/savings-reports-import.md) | (план) PDF-отчёты |
+| [wallets-archive-delete.md](wallets-archive-delete.md) | Архивация, мягкое удаление счётов, автоперевод остатка |
 | [balance-maintenance.md](balance-maintenance.md) | Автопополнение банковских счетов по порогу баланса |
 
 ---
@@ -80,7 +81,7 @@
 
 | Документ | Описание |
 |----------|----------|
-| [api/openapi.yaml](api/openapi.yaml) | OpenAPI v1 |
+| [api/openapi.yaml](api/openapi.yaml) | OpenAPI v2 |
 | [api/authentication.md](api/authentication.md) | Сессии, API-токены, сброс пароля |
 | [api/user-status.md](api/user-status.md) | Статус пользователя, модерация, блокировка |
 | [notifications.md](notifications.md) | Уведомления: настройки, периоды, шаблоны, блокировка UI/API |
@@ -89,7 +90,7 @@
 | [../roadmap/realtime-updates.md](../roadmap/realtime-updates.md) | Живые обновления UI: WebSocket на вебе (v1.7.0); Android — SWR |
 | [import/cubux.md](import/cubux.md) | Импорт и экспорт формата Cubux |
 | [import/buhgalter.md](import/buhgalter.md) | Нативный секционный CSV: полный перенос учёта между инстансами |
-| [category-rules.md](category-rules.md) | Правила категорий: category→account, text→category, inbox, evaluate |
+| [category-rules.md](category-rules.md) | Правила категорий: category→wallet, text→category, inbox, evaluate |
 | [../roadmap/category-rules-inbox.md](../roadmap/category-rules-inbox.md) | Спека правил и inbox (реализовано в v1.8.0) |
 | [feature-toggles.md](feature-toggles.md) | Флаги модулей в админке; чеклист для новых фич |
 | [subscriptions.md](subscriptions.md) | Подписки: API, UI, уведомления, плановый остаток, привязка и очередь |

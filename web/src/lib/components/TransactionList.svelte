@@ -4,7 +4,7 @@
 	import type { Transaction } from '$lib/api/client';
 	import EmptyStateCard from '$lib/components/EmptyStateCard.svelte';
 	import RowActionsMenu, { type RowAction } from '$lib/components/RowActionsMenu.svelte';
-	import TransactionAccountCell from '$lib/components/TransactionAccountCell.svelte';
+	import TransactionWalletCell from '$lib/components/TransactionWalletCell.svelte';
 	import { formatAPIOperationDateTimeForDisplay, fromAPIDateTime } from '$lib/dates';
 	import MoneyDisplay from '$lib/components/MoneyDisplay.svelte';
 	import {
@@ -20,7 +20,10 @@
 	import IconButton from '$lib/components/IconButton.svelte';
 	import ReceiptDetailDialog from '$lib/components/ReceiptDetailDialog.svelte';
 	import ReceiptAttachForm from '$lib/components/ReceiptAttachForm.svelte';
-	import { detachReceipt, updateCreditPaymentTime } from '$lib/api/client';
+	import { detachReceipt, updateCreditPaymentTime, updateTransaction } from '$lib/api/client';
+	import { formatMoneyForInput, fromCents, toAPIAmount } from '$lib/money';
+	import MoneyInput from '$lib/components/MoneyInput.svelte';
+	import ModalShell from '$lib/components/ModalShell.svelte';
 	import TransactionTimeDialog from '$lib/components/TransactionTimeDialog.svelte';
 	import { confirm } from '$lib/confirm';
 	import { toast } from '$lib/toast';
@@ -35,6 +38,10 @@
 	let clockSaving = $state(false);
 	let clockSaveGen = 0;
 	let clockOverrides = $state<Record<string, string>>({});
+	let interestTx = $state<Transaction | null>(null);
+	let interestAmount = $state('');
+	let interestTime = $state('');
+	let interestSaving = $state(false);
 	let receiptImportId = $state('');
 	let receiptTransactionId = $state('');
 
@@ -57,7 +64,7 @@
 		showDescription = false,
 		showAmountSign = false,
 		showCategory = true,
-		singleAccount = false,
+		singleWallet = false,
 		ondelete,
 		onedit,
 		onrepeat,
@@ -67,6 +74,7 @@
 		onattachSubscription,
 		onattachCredit,
 		onreceiptAttached,
+		onchanged,
 		descriptionExtra
 	}: {
 		transactions: Transaction[];
@@ -78,7 +86,7 @@
 		showDescription?: boolean;
 		showAmountSign?: boolean;
 		showCategory?: boolean;
-		singleAccount?: boolean;
+		singleWallet?: boolean;
 		ondelete?: (tx: Transaction) => void;
 		onedit?: (tx: Transaction) => void;
 		onrepeat?: (tx: Transaction) => void;
@@ -88,6 +96,7 @@
 		onattachSubscription?: (tx: Transaction) => void;
 		onattachCredit?: (tx: Transaction) => void;
 		onreceiptAttached?: () => void;
+		onchanged?: () => void;
 		descriptionExtra?: Snippet<[Transaction]>;
 	} = $props();
 
@@ -207,6 +216,28 @@
 		clockSaving = false;
 	}
 
+	async function saveInterest() {
+		if (!interestTx || interestSaving) return;
+		interestSaving = true;
+		try {
+			await updateTransaction(interestTx.id, {
+				wallet_id: interestTx.wallet_id,
+				type: 'income',
+				amount: toAPIAmount(interestAmount),
+				description: interestTx.description ?? undefined,
+				category_id: interestTx.category_id ?? undefined,
+				transaction_date: interestTx.transaction_date
+			});
+			if (interestTime) await updateCreditPaymentTime(interestTx.id, interestTime);
+			interestTx = null;
+			onchanged?.();
+		} catch (e) {
+			toast.error(formatApiError(e, 'common.error'));
+		} finally {
+			interestSaving = false;
+		}
+	}
+
 	async function saveClock() {
 		if (!clockTx || clockSaving || !clockValue) return;
 		const id = clockTx.id;
@@ -291,11 +322,22 @@
 				onclick: () => onedit(tx)
 			});
 		}
-		if (tx.credit_payment_linked) {
+		if (tx.credit_payment_linked || tx.interest_accrual) {
 			actions.push({
 				icon: 'edit',
 				label: $_('transactions.changeTime'),
 				onclick: () => openClock(tx)
+			});
+		}
+		if (tx.interest_accrual) {
+			actions.push({
+				icon: 'edit',
+				label: $_('wallets.deposit.editInterest'),
+				onclick: () => {
+					interestTx = tx;
+					interestAmount = formatMoneyForInput(fromCents(tx.amount));
+					interestTime = clockInputValue(tx.transaction_date);
+				}
 			});
 		}
 		if (showDelete && ondelete && canDeleteTransaction(tx)) {
@@ -318,7 +360,7 @@
 			<thead>
 				<tr style:color="var(--text-muted)">
 					<th class="p-3">{$_('transactions.col.date')}</th>
-					<th class="p-3">{$_('transactions.col.account')}</th>
+					<th class="p-3">{$_('transactions.col.wallet')}</th>
 					{#if showCategory}
 						<th class="p-3">{$_('transactions.col.category')}</th>
 					{/if}
@@ -347,7 +389,7 @@
 							{/if}
 						</td>
 						<td class="p-3 align-middle whitespace-nowrap">
-							<TransactionAccountCell {tx} {siblings} mode="prefix" />
+							<TransactionWalletCell {tx} {siblings} mode="prefix" />
 						</td>
 						{#if showCategory}
 							<td class="p-3 align-middle whitespace-nowrap">
@@ -362,7 +404,7 @@
 						{/if}
 						<td class="p-3 align-middle whitespace-nowrap tabular-nums font-medium">
 							<div class="inline-flex items-center gap-1">
-								{showAmountSign ? transactionAmountSign(tx, { singleAccount }) : ''}<MoneyDisplay
+								{showAmountSign ? transactionAmountSign(tx, { singleWallet }) : ''}<MoneyDisplay
 									value={tx.amount_display}
 									currency={tx.currency}
 									class=""
@@ -387,8 +429,8 @@
 							<td class="w-full max-w-0 p-3 align-middle" style:color="var(--text-muted)">
 								<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 									<TransactionMerchantTags
-										merchantName={tx.merchant_name}
-										merchantIcon={tx.merchant_icon}
+										merchantName={tx.shop_name}
+										merchantIcon={tx.shop_icon}
 										tags={tx.tags}
 									/>
 									{#if tx.description}
@@ -431,14 +473,14 @@
 							<p class="mt-0.5 text-xs" style:color="var(--text-muted)">{contributorLine(tx)}</p>
 						{/if}
 						<p class="mt-1 text-sm font-medium">
-							<TransactionAccountCell {tx} {siblings} mode="prefix" />
+							<TransactionWalletCell {tx} {siblings} mode="prefix" />
 						</p>
 					</div>
 					<div class="flex shrink-0 items-start gap-2">
 						<div class="text-right">
 							<div class="inline-flex items-center justify-end gap-1">
 								<p class="text-sm font-semibold tabular-nums">
-									{showAmountSign ? transactionAmountSign(tx, { singleAccount }) : ''}<MoneyDisplay
+									{showAmountSign ? transactionAmountSign(tx, { singleWallet }) : ''}<MoneyDisplay
 										value={tx.amount_display}
 										currency={tx.currency}
 										class=""
@@ -476,14 +518,14 @@
 						/>
 					</p>
 				{/if}
-				{#if showDescription && (tx.description || descriptionExtra || tx.merchant_name || (tx.tags && tx.tags.length > 0))}
+				{#if showDescription && (tx.description || descriptionExtra || tx.shop_name || (tx.tags && tx.tags.length > 0))}
 					<div
 						class="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm"
 						style:color="var(--text-muted)"
 					>
 						<TransactionMerchantTags
-							merchantName={tx.merchant_name}
-							merchantIcon={tx.merchant_icon}
+							merchantName={tx.shop_name}
+							merchantIcon={tx.shop_icon}
 							tags={tx.tags}
 						/>
 						{#if tx.description}
@@ -527,3 +569,44 @@
 	onclose={() => (clockTx = null)}
 	onsave={() => void saveClock()}
 />
+<ModalShell
+	open={interestTx !== null}
+	title={$_('wallets.deposit.editInterest')}
+	maxWidth="max-w-sm"
+	onclose={() => (interestTx = null)}
+>
+	<label class="block text-sm">
+		<span class="font-medium">{$_('wallets.deposit.postedAmount')}</span>
+		<div class="mt-1">
+			<MoneyInput id="interest-posted-amount" bind:value={interestAmount} />
+		</div>
+	</label>
+	{#if interestTx?.interest_calculated_amount != null}
+		<p class="mt-2 text-sm" style:color="var(--text-muted)">
+			{$_('wallets.deposit.calculated')}:
+			<MoneyDisplay cents={interestTx.interest_calculated_amount} currency={interestTx.currency} />
+		</p>
+	{/if}
+	<label class="mt-3 block text-sm">
+		<span class="font-medium">{$_('transactions.changeTime')}</span>
+		<input class="input mt-1 w-full" type="time" step="60" bind:value={interestTime} />
+	</label>
+	{#snippet footer()}
+		<button
+			type="button"
+			class="btn-ghost"
+			disabled={interestSaving}
+			onclick={() => (interestTx = null)}
+		>
+			{$_('common.cancel')}
+		</button>
+		<button
+			type="button"
+			class="btn-primary"
+			disabled={interestSaving}
+			onclick={() => void saveInterest()}
+		>
+			{interestSaving ? $_('common.loading') : $_('common.save')}
+		</button>
+	{/snippet}
+</ModalShell>

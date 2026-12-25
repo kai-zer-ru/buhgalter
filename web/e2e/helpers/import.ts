@@ -15,7 +15,7 @@ export async function advanceImportToPreview(page: Page) {
 export async function commitImportFromPreview(page: Page) {
 	const jobCreated = page.waitForResponse(
 		(res) =>
-			res.url().includes('/api/v1/import/jobs') &&
+			res.url().includes('/api/v2/import/jobs') &&
 			!res.url().match(/\/import\/jobs\/[^/]+$/) &&
 			res.request().method() === 'POST',
 		{ timeout: 20_000 }

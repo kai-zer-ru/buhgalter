@@ -9,6 +9,7 @@
 		placeholder?: string;
 		class?: string;
 		autoFocus?: boolean;
+		readonly?: boolean;
 	};
 
 	let {
@@ -17,13 +18,15 @@
 		required = false,
 		placeholder = '0.00',
 		class: className = 'input w-full tabular-nums',
-		autoFocus = false
+		autoFocus = false,
+		readonly = false
 	}: Props = $props();
 
 	let inputEl = $state<HTMLInputElement | null>(null);
 	let prevAutoFocus = $state(false);
 
 	async function onInput(e: Event) {
+		if (readonly) return;
 		const el = e.currentTarget as HTMLInputElement;
 		const raw = el.value;
 		const cursor = el.selectionStart ?? raw.length;
@@ -56,6 +59,9 @@
 	{required}
 	{placeholder}
 	{value}
+	{readonly}
 	oninput={onInput}
-	onblur={() => (value = formatMoneyInput(value))}
+	onblur={() => {
+		if (!readonly) value = formatMoneyInput(value);
+	}}
 />

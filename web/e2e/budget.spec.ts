@@ -1,19 +1,19 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
-import { createCashAccount, createExpense } from './helpers/setup-data';
+import { createCashWallet, createExpense } from './helpers/setup-data';
 import { selectLabeledCombobox } from './helpers/combobox';
 import { rowMenuAction } from './helpers/ui';
 
 test('budget: create limit → expense → progress', async ({ page }) => {
-	const accountName = `Budget Acc ${Date.now()}`;
+	const walletName = `Budget Acc ${Date.now()}`;
 	const budgetName = `Продукты E2E ${Date.now()}`;
-	const account = await createCashAccount(page, accountName);
+	const wallet = await createCashWallet(page, walletName);
 	const meta = await apiJSON<{
 		expense_categories: { id: string; name: string; is_system: boolean }[];
-	}>(page, 'GET', '/api/v1/ui/meta');
+	}>(page, 'GET', '/api/v2/ui/meta');
 	const summary = await apiJSON<{
 		items: { scope: string; category_id?: string }[];
-	}>(page, 'GET', '/api/v1/budgets/summary');
+	}>(page, 'GET', '/api/v2/budgets/summary');
 	const usedCategoryIds = new Set(
 		summary.items
 			.filter((i) => i.scope === 'category' && i.category_id)
@@ -31,7 +31,7 @@ test('budget: create limit → expense → progress', async ({ page }) => {
 	await page.getByRole('button', { name: 'Создать' }).click();
 	await expect(page.getByText(budgetName)).toBeVisible({ timeout: 10_000 });
 
-	await createExpense(page, account.id, '200.00', 'E2E budget progress', category.id);
+	await createExpense(page, wallet.id, '200.00', 'E2E budget progress', category.id);
 
 	await page.goto('/budget');
 	await waitAppReady(page);
@@ -43,13 +43,13 @@ test('budget: create limit → expense → progress', async ({ page }) => {
 });
 
 test('budget form: shows already spent for current month', async ({ page }) => {
-	const account = await createCashAccount(page, `Budget Spent Acc ${Date.now()}`);
+	const wallet = await createCashWallet(page, `Budget Spent Acc ${Date.now()}`);
 	const meta = await apiJSON<{
 		expense_categories: { id: string; name: string; is_system: boolean }[];
-	}>(page, 'GET', '/api/v1/ui/meta');
+	}>(page, 'GET', '/api/v2/ui/meta');
 	const summary = await apiJSON<{
 		items: { scope: string; category_id?: string }[];
-	}>(page, 'GET', '/api/v1/budgets/summary');
+	}>(page, 'GET', '/api/v2/budgets/summary');
 	const usedCategoryIds = new Set(
 		summary.items
 			.filter((i) => i.scope === 'category' && i.category_id)
@@ -57,7 +57,7 @@ test('budget form: shows already spent for current month', async ({ page }) => {
 	);
 	const category = meta.expense_categories.find((c) => !c.is_system && !usedCategoryIds.has(c.id))!;
 
-	await createExpense(page, account.id, '350.00', 'E2E already spent', category.id);
+	await createExpense(page, wallet.id, '350.00', 'E2E already spent', category.id);
 
 	await page.goto('/budget');
 	await waitAppReady(page);
@@ -74,14 +74,14 @@ test('budget form: shows already spent for current month', async ({ page }) => {
 test('budget form: scope field visibility', async ({ page }) => {
 	const summary = await apiJSON<{
 		items: { scope: string }[];
-	}>(page, 'GET', '/api/v1/budgets/summary');
+	}>(page, 'GET', '/api/v2/budgets/summary');
 	const hasAllExpense = summary.items.some((i) => i.scope === 'all_expense');
 
 	const meta = await apiJSON<{
 		expense_categories: { id: string; name: string; is_system: boolean }[];
-	}>(page, 'GET', '/api/v1/ui/meta');
+	}>(page, 'GET', '/api/v2/ui/meta');
 	const category = meta.expense_categories.find((c) => !c.is_system)!;
-	await apiJSON(page, 'POST', `/api/v1/categories/${category.id}/subcategories`, {
+	await apiJSON(page, 'POST', `/api/v2/categories/${category.id}/subcategories`, {
 		name: `E2E Sub ${Date.now()}`
 	});
 
@@ -115,10 +115,10 @@ test('budget: copy forward writes only the next month', async ({ page }) => {
 	const budgetName = `Копия E2E ${Date.now()}`;
 	const meta = await apiJSON<{
 		expense_categories: { id: string; name: string; is_system: boolean }[];
-	}>(page, 'GET', '/api/v1/ui/meta');
+	}>(page, 'GET', '/api/v2/ui/meta');
 	const summary = await apiJSON<{
 		items: { scope: string; category_id?: string }[];
-	}>(page, 'GET', '/api/v1/budgets/summary');
+	}>(page, 'GET', '/api/v2/budgets/summary');
 	const usedCategoryIds = new Set(
 		summary.items
 			.filter((i) => i.scope === 'category' && i.category_id)

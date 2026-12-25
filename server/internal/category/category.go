@@ -53,7 +53,8 @@ func queries(db sqlcdb.DBTX) *sqlcdb.Queries {
 
 func categoryFromRow(
 	id, ownerUserID, name, catType, icon, createdAt string,
-	sortOrder, isPrimary, isSystem, subCount int64,
+	sortOrder, subCount int64,
+	isPrimary, isSystem bool,
 ) Category {
 	return Category{
 		ID:               id,
@@ -62,28 +63,28 @@ func categoryFromRow(
 		Type:             catType,
 		Icon:             icon,
 		SortOrder:        int(sortOrder),
-		IsPrimary:        isPrimary != 0,
-		IsSystem:         isSystem != 0,
+		IsPrimary:        isPrimary,
+		IsSystem:         isSystem,
 		SubcategoryCount: int(subCount),
 		CreatedAt:        createdAt,
 	}
 }
 
 func withCatScope(sc auth.Scope, c Category) Category {
-	c.Scope = scope.AccountScope(sc, c.OwnerUserID)
+	c.Scope = scope.WalletScope(sc, c.OwnerUserID)
 	return c
 }
 
 func categoryFromGet(row sqlcdb.GetCategoryByIDRow) Category {
-	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.IsPrimary, row.IsSystem, row.SubCount)
+	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.SubCount, row.IsPrimary, row.IsSystem)
 }
 
 func categoryFromList(row sqlcdb.ListCategoriesByUserRow) Category {
-	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.IsPrimary, row.IsSystem, row.SubCount)
+	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.SubCount, row.IsPrimary, row.IsSystem)
 }
 
 func categoryFromListType(row sqlcdb.ListCategoriesByUserAndTypeRow) Category {
-	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.IsPrimary, row.IsSystem, row.SubCount)
+	return categoryFromRow(row.ID, row.UserID, row.Name, row.Type, row.Icon, row.CreatedAt, row.SortOrder, row.SubCount, row.IsPrimary, row.IsSystem)
 }
 
 func subcategoryFromRow(id, categoryID, name, icon, createdAt string, sortOrder int64) Subcategory {
@@ -210,11 +211,11 @@ func Create(ctx context.Context, db *sql.DB, userID, name, catType, icon string,
 
 	q := queries(db)
 	if sortOrder <= 0 {
-		max, err := maxSortOrder(ctx, q, userID, catType)
+		maxOrder, err := maxSortOrder(ctx, q, userID, catType)
 		if err != nil {
 			return Category{}, err
 		}
-		sortOrder = int(max) + 1
+		sortOrder = int(maxOrder) + 1
 	}
 
 	count, err := q.CountCategoriesByType(ctx, sqlcdb.CountCategoriesByTypeParams{
@@ -224,10 +225,7 @@ func Create(ctx context.Context, db *sql.DB, userID, name, catType, icon string,
 	if err != nil {
 		return Category{}, err
 	}
-	isPrimary := int64(0)
-	if count == 0 {
-		isPrimary = 1
-	}
+	isPrimary := count == 0
 
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -239,16 +237,12 @@ func Create(ctx context.Context, db *sql.DB, userID, name, catType, icon string,
 		Icon:      icon,
 		SortOrder: int64(sortOrder),
 		IsPrimary: isPrimary,
-		IsSystem:  0,
+		IsSystem:  false,
 		CreatedAt: now,
 	}); err != nil {
 		return Category{}, err
 	}
 	return GetByID(ctx, db, userID, id)
-}
-
-func Update(ctx context.Context, db *sql.DB, userID, id, name, icon string, sortOrder *int) (Category, error) {
-	return UpdateByScope(ctx, db, auth.Scope{UserID: userID}, id, name, icon, sortOrder)
 }
 
 func UpdateByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id, name, icon string, sortOrder *int) (Category, error) {
@@ -286,10 +280,6 @@ func UpdateByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id, name, ico
 	return GetByScope(ctx, db, sc, id)
 }
 
-func Reorder(ctx context.Context, db *sql.DB, userID, catType string, ids []string) error {
-	return ReorderByScope(ctx, db, auth.Scope{UserID: userID}, catType, ids)
-}
-
 func ReorderByScope(ctx context.Context, db *sql.DB, sc auth.Scope, catType string, ids []string) error {
 	if catType != "income" && catType != "expense" {
 		return ErrInvalidReorder
@@ -317,7 +307,7 @@ func ReorderByScope(ctx context.Context, db *sql.DB, sc auth.Scope, catType stri
 		}
 	}
 
-	ids, err = normalizeCategoryOrder(existing, ids)
+	ids, err = NormalizeCategoryOrder(existing, ids)
 	if err != nil {
 		return err
 	}
@@ -346,7 +336,7 @@ func ReorderByScope(ctx context.Context, db *sql.DB, sc auth.Scope, catType stri
 	return tx.Commit()
 }
 
-func normalizeCategoryOrder(existing []Category, ids []string) ([]string, error) {
+func NormalizeCategoryOrder(existing []Category, ids []string) ([]string, error) {
 	byID := make(map[string]Category, len(existing))
 	var systemIDs []string
 	for _, c := range existing {
@@ -427,10 +417,6 @@ func SetPrimaryByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id string
 		return Category{}, err
 	}
 	return GetByScope(ctx, db, sc, id)
-}
-
-func Delete(ctx context.Context, db *sql.DB, userID, id string) error {
-	return DeleteByScope(ctx, db, auth.Scope{UserID: userID}, id)
 }
 
 func DeleteByScope(ctx context.Context, db *sql.DB, sc auth.Scope, id string) error {
@@ -591,7 +577,7 @@ func CreateSubcategory(ctx context.Context, db *sql.DB, userID, categoryID, name
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
 	q := queries(db)
-	max, err := maxSubSortOrder(ctx, q, categoryID)
+	maxOrder, err := maxSubSortOrder(ctx, q, categoryID)
 	if err != nil {
 		return Subcategory{}, err
 	}
@@ -600,7 +586,7 @@ func CreateSubcategory(ctx context.Context, db *sql.DB, userID, categoryID, name
 		CategoryID: categoryID,
 		Name:       name,
 		Icon:       icon,
-		SortOrder:  max + 1,
+		SortOrder:  maxOrder + 1,
 		CreatedAt:  now,
 	}); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -629,10 +615,6 @@ func GetSubcategoryOwned(ctx context.Context, db *sql.DB, ownerIDs []string, id 
 	return subcategoryFromRow(row.ID, row.CategoryID, row.Name, row.Icon, row.CreatedAt, row.SortOrder), nil
 }
 
-func UpdateSubcategory(ctx context.Context, db *sql.DB, userID, id, name, icon string) (Subcategory, error) {
-	return UpdateSubcategoryOwned(ctx, db, []string{userID}, id, name, icon)
-}
-
 func UpdateSubcategoryOwned(ctx context.Context, db *sql.DB, ownerIDs []string, id, name, icon string) (Subcategory, error) {
 	existing, err := GetSubcategoryOwned(ctx, db, ownerIDs, id)
 	if err != nil {
@@ -652,10 +634,6 @@ func UpdateSubcategoryOwned(ctx context.Context, db *sql.DB, ownerIDs []string, 
 		return Subcategory{}, err
 	}
 	return GetSubcategoryOwned(ctx, db, ownerIDs, id)
-}
-
-func DeleteSubcategory(ctx context.Context, db *sql.DB, userID, id string) error {
-	return DeleteSubcategoryOwned(ctx, db, []string{userID}, id)
 }
 
 func DeleteSubcategoryOwned(ctx context.Context, db *sql.DB, ownerIDs []string, id string) error {

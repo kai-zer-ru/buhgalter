@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// ParseHTTPPort extracts the TCP port from BUHGALTER_ADDR-style values (:8765, host:8765).
 func ParseHTTPPort(addr string) (int, error) {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {

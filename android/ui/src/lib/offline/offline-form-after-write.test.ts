@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Regression: after an online write, mutation-clear used to wipe /accounts.
+ * Regression: after an online write, mutation-clear used to wipe /wallets.
  * Opening «Расход» offline then had empty счёт/категория and nothing could be saved.
  */
 
@@ -48,7 +48,7 @@ vi.mock('$lib/platform/debug-log', () => ({
 }));
 
 const morningSync = {
-	accounts: [{ id: 'a1', name: 'Наличные', type: 'cash' as const, status: 'active' as const }],
+	wallets: [{ id: 'a1', name: 'Наличные', type: 'cash' as const, status: 'active' as const }],
 	banks: [] as { id: string; name: string; icon_path: string }[],
 	expense_categories: [
 		{
@@ -65,7 +65,7 @@ const morningSync = {
 	],
 	income_categories: [],
 	debtors: [],
-	merchants: [],
+	shops: [],
 	tags: [],
 	active_credits: [],
 	closed_credits: []
@@ -78,12 +78,12 @@ describe('offline expense form catalogs after an online write', () => {
 		resetRefCacheForTests();
 	});
 
-	it('listAccounts and listCategories still work after mutation-clear (preserve catalogs)', async () => {
+	it('listWallets and listCategories still work after mutation-clear (preserve catalogs)', async () => {
 		const { writeRefCache, clearRefCache, seedDictionariesFromUIMeta } =
 			await import('$lib/offline/ref-cache');
-		writeRefCache('/api/v1/ui/meta', morningSync);
+		writeRefCache('/api/v2/ui/meta', morningSync);
 		seedDictionariesFromUIMeta(morningSync);
-		writeRefCache('/api/v1/accounts?status=active', [
+		writeRefCache('/api/v2/wallets?status=active', [
 			{
 				id: 'a1',
 				name: 'Наличные',
@@ -98,23 +98,23 @@ describe('offline expense form catalogs after an online write', () => {
 				updated_at: ''
 			}
 		]);
-		writeRefCache('/api/v1/dashboard', { total_balance: 100, accounts: [] });
+		writeRefCache('/api/v2/dashboard', { total_balance: 100, wallets: [] });
 
 		clearRefCache({ preserveAuthMe: true });
 
-		const { listAccounts, listCategories } = await import('$lib/api/client');
-		await expect(listAccounts('active')).resolves.toMatchObject([{ id: 'a1', name: 'Наличные' }]);
+		const { listWallets, listCategories } = await import('$lib/api/client');
+		await expect(listWallets('active')).resolves.toMatchObject([{ id: 'a1', name: 'Наличные' }]);
 		await expect(listCategories('expense')).resolves.toMatchObject([{ id: 'c1', name: 'Еда' }]);
 	});
 
-	it('rebuilds /accounts from ui/meta when the list key was never warmed', async () => {
+	it('rebuilds /wallets from ui/meta when the list key was never warmed', async () => {
 		const { writeRefCache, clearRefCache } = await import('$lib/offline/ref-cache');
-		writeRefCache('/api/v1/ui/meta', morningSync);
-		writeRefCache('/api/v1/categories?type=expense', morningSync.expense_categories);
+		writeRefCache('/api/v2/ui/meta', morningSync);
+		writeRefCache('/api/v2/categories?type=expense', morningSync.expense_categories);
 		clearRefCache({ preserveAuthMe: true });
 
-		const { listAccounts, listCategories } = await import('$lib/api/client');
-		await expect(listAccounts('active')).resolves.toMatchObject([{ id: 'a1' }]);
+		const { listWallets, listCategories } = await import('$lib/api/client');
+		await expect(listWallets('active')).resolves.toMatchObject([{ id: 'a1' }]);
 		await expect(listCategories('expense')).resolves.toMatchObject([{ id: 'c1' }]);
 	});
 });

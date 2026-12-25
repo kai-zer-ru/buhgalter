@@ -15,7 +15,7 @@
 
 Файлы `server/internal/db/sqlc/*.sql.go` **не редактировать вручную** — это артефакт генерации.
 
-Паттерн в пакете (как в `internal/account`):
+Паттерн в пакете (как в `internal/wallet`):
 
 ```go
 import sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
@@ -30,11 +30,10 @@ func queries(db *sql.DB) *sqlcdb.Queries {
 | Место | Пример | Почему |
 |-------|--------|--------|
 | `*_test.go` | `UPDATE ... SET next_run_at = ?` в тесте | фикстуры, не production |
-| `server/internal/db/manager.go` | `VACUUM INTO`, `PRAGMA wal_checkpoint` | операции SQLite, не доменные таблицы |
-| `server/internal/accountbalance/hook.go` | `pragma_table_info(...)` | метаданные схемы SQLite |
-| `admin/handler.go` | `SELECT version_id FROM goose_db_version` | инфраструктура миграций |
-| `internal/db/receipt_column_repair.go` | `INSERT INTO goose_db_version` | повтор миграций 057/059, если колонка чека уже есть |
-| `internal/household/leftover.go` | `sqlite_master` / `pragma_table_info` / `COUNT(*)` по `user_id` | dissolve: нет строк принципала ни в одной таблице |
+| `server/internal/db/db.go` | `information_schema`, `COUNT(*)` по `users`/`wallets`/`transactions`/`family` | проверка схемы v2 и пустого первого запуска |
+| `admin/handler.go` | `SELECT version_id FROM goose_db_version`, `pg_database_size` | инфраструктура миграций и диагностика |
+| `internal/family/leftover.go` | `information_schema` / `COUNT(*)` по `user_id` | dissolve: нет строк принципала ни в одной таблице |
+| `internal/legacy/` | чтение SQLite v1 и запись в PostgreSQL | импортёр, runtime этот SQL не использует |
 
 Новые исключения добавлять только с явным обоснованием в PR (и строкой в `FILE_EXCEPTIONS` в `scripts/check_inline_sql.py`).
 
@@ -52,12 +51,11 @@ func queries(db *sql.DB) *sqlcdb.Queries {
 
 ## Видимое множество семьи (`owner_ids`)
 
-Чтение доменных строк для члена группы — `user_id IN (sqlc.slice('owner_ids'))` (не больше двух id: я и принципал).  
-Скалярные `sqlc.arg` в WHERE ставить **до** `IN (sqlc.slice(...))`.
+Чтение доменных строк для члена группы — `user_id = ANY(sqlc.arg('owner_ids')::text[])` (не больше двух id: я и принципал).
 
-Сознательно остаются `user_id = ?` (один человек, не видимое множество):
+Сознательно остаются `user_id = $n` (один человек, не видимое множество):
 
-- личные таблицы: `sessions`, `api_tokens`, `password_reset_requests`, `notifications`, `user_change_events`, `feature_flags`, `system_settings`
+- личные таблицы: `sessions`, `api_tokens`, `password_reset_requests`, `notifications`, `user_change_events`, `features`, `system_settings`
 - запись уже загруженной строки (`user_id = row.user_id`)
 - schedulers и reset_data по одному принципалу
 - scan-job / import job / intercept bindings — задача пользователя, не семейный каталог
@@ -83,9 +81,9 @@ func queries(db *sql.DB) *sqlcdb.Queries {
 
 | Фаза | Файлы запросов | Пакеты | Статус |
 |------|----------------|--------|--------|
-| 1 | `users.sql`, `sessions.sql`, `api_tokens.sql`, `password_reset_requests.sql` | auth, admin, user, setup, categoryseed, notify | готово |
-| 2 | `system_settings.sql` | admin, auth, settingscache, backup, notify, db, cmd, setup | готово |
-| 3 | расширение `import.sql`, `recurring_operations.sql`, `credits.sql`, `accounts.sql`, `banks.sql` | importexport, recurring, credit, accountbalance, notify/worker, bank | готово |
+| 1 | `users.sql`, `sessions.sql`, `api_tokens.sql`, `password_reset_requests.sql` | auth, admin, user, setup, category_seed, notify | готово |
+| 2 | `system_settings.sql` | admin, auth, settings_cache, backup, notify, db, cmd, setup | готово |
+| 3 | расширение `import.sql`, `recurring_operations.sql`, `credits.sql`, `wallets.sql`, `banks.sql` | import_export, recurring, credit, wallet_balance, notify/worker, bank | готово |
 | 4 | CI-grep против inline SQL (`scripts/check_inline_sql.py`) | `Makefile`, `.github/workflows/ci.yml` | готово |
 
 ## Критерии готовности (ROADMAP v1.3.0 «Навести порядок в SQL»)

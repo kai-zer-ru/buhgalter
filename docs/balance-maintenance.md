@@ -2,7 +2,7 @@
 
 Автоматическое пополнение **банковского** счёта переводом с другого `bank`-счёта, когда баланс опускается ниже заданного порога.
 
-Связанные документы: [ui-balance-maintenance.md](ui-balance-maintenance.md), [data-model.md](data-model.md), [transactions-display.md](transactions-display.md), [notifications.md](notifications.md), [accounts-archive-delete.md](accounts-archive-delete.md), [api/openapi.yaml](api/openapi.yaml).
+Связанные документы: [ui-balance-maintenance.md](ui-balance-maintenance.md), [data-model.md](data-model.md), [transactions-display.md](transactions-display.md), [notifications.md](notifications.md), [wallets-archive-delete.md](wallets-archive-delete.md), [api/openapi.yaml](api/openapi.yaml).
 
 ---
 
@@ -22,7 +22,7 @@
 |---|----------------------------------|----------------|
 | Действие | предупреждение в тексте | реальный перевод |
 | Когда | перед плановым расходом | после фактического снижения баланса |
-| Настройка | глобальный toggle | per-account |
+| Настройка | глобальный toggle | per-wallet |
 
 ---
 
@@ -64,39 +64,39 @@
 
 ## Модель данных
 
-Колонки `accounts` (миграция `041_account_auto_topup.sql`):
+Колонки `wallets` (миграция `041_account_auto_topup.sql`):
 
 | Поле | Описание |
 |------|----------|
 | `auto_topup_enabled` | 1 = включено |
 | `auto_topup_threshold` | порог, копейки |
 | `auto_topup_target` | цель, копейки |
-| `auto_topup_source_account_id` | FK на `bank`-счёт списания |
+| `auto_topup_source_wallet_id` | FK на `bank`-счёт списания |
 
 ### Валидация API
 
 - `threshold >= 0`, `target > 0`, `threshold < target`;
 - получатель и источник — активные `bank`, разные;
-- `PUT` с включённым автопополнением для `cash` / `credit_card` → `400` (`ERR_ACCOUNT_AUTO_TOPUP_NOT_ALLOWED`);
+- `PUT` с включённым автопополнением для `cash` / `credit_card` → `400` (`ERR_WALLET_AUTO_TOPUP_NOT_ALLOWED`);
 - при архивации/удалении получателя или источника — автопополнение сбрасывается.
 
 ---
 
 ## Когда проверяется
 
-После `accountbalance.Refresh` в цепочках операций, переводов, периодики, кредитов, импорта, долгов — через `balancehooks.AfterRefresh` → `balancetopup.CheckAfterRefresh`.
+После `wallet_balance.Refresh` в цепочках операций, переводов, периодики, кредитов, импорта, долгов — через `balance_hooks.AfterRefresh` → `balance_topup.CheckAfterRefresh`.
 
-Пакет: `server/internal/balancetopup/`.
+Пакет: `server/internal/balance_topup/`.
 
 ---
 
 ## API
 
-Поля в `Account`, `AccountBalanceSummary`, `GET /dashboard`:
+Поля в `Wallet`, `WalletBalanceSummary`, `GET /dashboard`:
 
-- `auto_topup_enabled`, `auto_topup_threshold`, `auto_topup_target`, `auto_topup_source_account_id` (+ `*_display` для сумм).
+- `auto_topup_enabled`, `auto_topup_threshold`, `auto_topup_target`, `auto_topup_source_wallet_id` (+ `*_display` для сумм).
 
-`PUT /api/v1/accounts/{id}` принимает те же поля.
+`PUT /api/v2/wallets/{id}` принимает те же поля.
 
 ---
 
@@ -105,4 +105,4 @@
 | Toggle | `trigger_auto_topup_disabled` | Шаблон `auto_topup_disabled` |
 |--------|-------------------------------|------------------------------|
 
-Плейсхолдеры: `{account}`, `{source_account}`, `{amount}`, `{source_balance}`, `{account_url}`.
+Плейсхолдеры: `{wallet}`, `{source_wallet}`, `{amount}`, `{source_balance}`, `{wallet_url}`.

@@ -27,15 +27,15 @@ export function stableEqual(a: unknown, b: unknown): boolean {
 	return JSON.stringify(stripDisplayFields(a)) === JSON.stringify(stripDisplayFields(b));
 }
 
-/** Heuristic: dashboard payload from GET /api/v1/dashboard. */
+/** Heuristic: dashboard payload from GET /api/v2/dashboard. */
 export function isDashboardShape(value: unknown): boolean {
 	if (!value || typeof value !== 'object') return false;
 	const o = value as Record<string, unknown>;
-	return 'total_balance' in o && 'accounts' in o && 'debts_summary' in o;
+	return 'total_balance' in o && 'wallets' in o && 'debts_summary' in o;
 }
 
 export function isDashboardRefPath(path: string): boolean {
-	return (path.split('?')[0] ?? path) === '/api/v1/dashboard';
+	return (path.split('?')[0] ?? path) === '/api/v2/dashboard';
 }
 
 /** Skip $state assignment when value is unchanged — fewer reactive runs on background refresh. */

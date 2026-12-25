@@ -7,18 +7,17 @@ import (
 
 	"github.com/google/uuid"
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
-	"github.com/kai-zer-ru/buhgalter/internal/timeutil"
+	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
-// repairMissingSchedule rebuilds credit_payments when the graph was lost (e.g. after a failed close).
-func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f creditFields) error {
-	if f.status != "active" {
+func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f CreditFields) error {
+	if f.Status != "active" {
 		return nil
 	}
-	if PaymentInterval(f.paymentInterval) == IntervalManual {
+	if PaymentInterval(f.Interval) == IntervalManual {
 		return nil
 	}
-	count, err := queries(db).CountCreditPayments(ctx, f.id)
+	count, err := Queries(db).CountCreditPayments(ctx, f.id)
 	if err != nil {
 		return err
 	}
@@ -26,13 +25,13 @@ func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f cre
 		return nil
 	}
 
-	issueDate, err := timeutil.ParseUTC(f.issueDate)
+	issueDate, err := time_util.ParseUTC(f.IssueDate)
 	if err != nil {
 		return err
 	}
 	entries, err := GenerateAutoSchedule(
-		f.principal, f.termMonths, f.monthlyPayment,
-		PaymentInterval(f.paymentInterval), issueDate, f.interestRate, f.creditKind,
+		f.Principal, f.TermMonths, f.Monthly,
+		PaymentInterval(f.Interval), issueDate, f.interestRate, f.creditKind,
 	)
 	if err != nil {
 		return err
@@ -42,11 +41,11 @@ func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f cre
 	if err != nil {
 		return err
 	}
-	todayStart, err := timeutil.TodayStartUTC(tz, timeutil.NowUTC())
+	todayStart, err := time_util.TodayStartUTC(tz, time_util.NowUTC())
 	if err != nil {
 		return err
 	}
-	addedRetro := f.addedRetro == 1
+	addedRetro := f.addedRetro
 
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	dbTx, err := db.BeginTx(ctx, nil)
@@ -55,27 +54,27 @@ func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f cre
 	}
 	defer func() { _ = dbTx.Rollback() }()
 
-	q := queries(dbTx)
-	remainingPaid := capPaidToPrincipal(f.principal, f.paidAmount)
+	q := Queries(dbTx)
+	remainingPaid := CapPaidToPrincipal(f.Principal, f.PaidAmount)
 
 	for _, e := range entries {
-		payDate, err := timeutil.ParseUTC(e.PaymentDate)
+		payDate, err := time_util.ParseUTC(e.PaymentDate)
 		if err != nil {
 			return err
 		}
 		kind := "scheduled"
-		applied := int64(0)
-		excludeStats := int64(0)
+		applied := false
+		excludeStats := false
 
 		if addedRetro && payDate.Before(todayStart) {
 			kind = "retroactive"
-			applied = 1
-			excludeStats = 1
+			applied = true
+			excludeStats = true
 			if remainingPaid >= e.Amount {
 				remainingPaid -= e.Amount
 			}
 		} else if remainingPaid >= e.Amount {
-			applied = 1
+			applied = true
 			remainingPaid -= e.Amount
 		}
 
@@ -91,33 +90,33 @@ func repairMissingSchedule(ctx context.Context, db *sql.DB, userID string, f cre
 	return dbTx.Commit()
 }
 
-func computeFallbackNextPayment(f creditFields) (*string, *int64, error) {
-	if f.status != "active" {
+func ComputeFallbackNextPayment(f CreditFields) (*string, *int64, error) {
+	if f.Status != "active" {
 		return nil, nil, nil
 	}
-	if RemainingAmount(f.principal, f.paidAmount) <= 0 {
+	if RemainingAmount(f.Principal, f.PaidAmount) <= 0 {
 		return nil, nil, nil
 	}
-	interval := PaymentInterval(f.paymentInterval)
-	if interval == IntervalManual || f.monthlyPayment <= 0 {
+	interval := PaymentInterval(f.Interval)
+	if interval == IntervalManual || f.Monthly <= 0 {
 		return nil, nil, nil
 	}
 
-	issueDate, err := timeutil.ParseUTC(f.issueDate)
+	issueDate, err := time_util.ParseUTC(f.IssueDate)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	appliedCount := 0
-	if f.monthlyPayment > 0 {
-		appliedCount = int(f.paidAmount / f.monthlyPayment)
+	if f.Monthly > 0 {
+		appliedCount = int(f.PaidAmount / f.Monthly)
 	}
 
 	date := issueDate
 	for i := 0; i <= appliedCount; i++ {
-		date = nextPaymentDate(date, interval)
+		date = NextPaymentDate(date, interval)
 	}
-	d := timeutil.FormatUTC(date)
-	a := f.monthlyPayment
+	d := time_util.FormatUTC(date)
+	a := f.Monthly
 	return &d, &a, nil
 }

@@ -4,7 +4,6 @@ import (
 	"strings"
 )
 
-// MergeKeyboards concatenates rows: global → trigger → shortfall (nil zones skipped).
 func MergeKeyboards(global, trigger, shortfall *InlineKeyboard) *InlineKeyboard {
 	out := &InlineKeyboard{Rows: make([][]KeyboardButton, 0)}
 	appendRows := func(src *InlineKeyboard) {
@@ -29,8 +28,6 @@ func MergeKeyboards(global, trigger, shortfall *InlineKeyboard) *InlineKeyboard 
 	return out
 }
 
-// ResolveKeyboardPlaceholders replaces {placeholders} in URL/payload/text fields
-// using the same replacePlaceholders mechanism as message templates.
 func ResolveKeyboardPlaceholders(kb *InlineKeyboard, data FormatData) *InlineKeyboard {
 	if kb == nil || kb.IsEmpty() {
 		return kb
@@ -84,8 +81,6 @@ func resolveButtonPlaceholders(btn KeyboardButton, data FormatData) KeyboardButt
 	return btn
 }
 
-// FilterUnresolvedURLButtons drops buttons that require a resolved http(s) URL
-// when the URL is empty or not absolute http(s) (T1). Empty keyboard → nil.
 func FilterUnresolvedURLButtons(kb *InlineKeyboard) *InlineKeyboard {
 	if kb == nil || kb.IsEmpty() {
 		return nil
@@ -142,11 +137,6 @@ func isResolvedHTTPURL(u string) bool {
 	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
 }
 
-// ArrangeTemplateKeyboard builds the template zone.
-// No placement: global rows, then local rows.
-// With placement: tokens g:<id> / l:<id>. A global id that is missing from placement
-// is appended (original row grouping). A token whose global id is gone is dropped.
-// balance_shortfall is not part of this zone.
 func ArrangeTemplateKeyboard(global, trigger *InlineKeyboard) *InlineKeyboard {
 	if trigger == nil || len(trigger.Placement) == 0 {
 		return MergeKeyboards(global, trigger, nil)
@@ -229,8 +219,6 @@ func ArrangeTemplateKeyboard(global, trigger *InlineKeyboard) *InlineKeyboard {
 	return out
 }
 
-// NormalizeTemplateKeyboard keeps local rows and puts every live global id back into placement.
-// Empty placement stays empty (legacy order). Global keyboard itself is not modified.
 func NormalizeTemplateKeyboard(global *InlineKeyboard, trigger InlineKeyboard) InlineKeyboard {
 	EnsureButtonIDs(&trigger)
 	if len(trigger.Placement) == 0 {
@@ -294,9 +282,6 @@ func NormalizeTemplateKeyboard(global *InlineKeyboard, trigger InlineKeyboard) I
 	return trigger
 }
 
-// PrepareChannelKeyboard arranges global+trigger, appends shortfall, resolves placeholders per zone, applies T1.
-// shortfallData == nil skips the shortfall zone. When non-nil, shortfall keys overlay data
-// (so {amount} in the shortfall keyboard is the shortfall sum, not the main trigger amount).
 func PrepareChannelKeyboard(
 	globalRaw, triggerRaw, shortfallRaw string,
 	data FormatData,

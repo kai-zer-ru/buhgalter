@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 
 test('subscription notify deep link opens inline edit', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const name = `E2E Notify Sub ${Date.now()}`;
-	const sub = await apiJSON<{ id: string; name: string }>(page, 'POST', '/api/v1/subscriptions', {
+	const sub = await apiJSON<{ id: string; name: string }>(page, 'POST', '/api/v2/subscriptions', {
 		name,
 		amount: '99.00',
-		account_id: account.id,
+		wallet_id: wallet.id,
 		period: 'month',
 		day_of_month: 4,
 		start_date: '2026-05-04 08:00:00',

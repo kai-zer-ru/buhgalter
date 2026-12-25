@@ -7,64 +7,60 @@ import (
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 )
 
-type balanceLookup struct {
+type BalanceLookup struct {
 	q      *sqlcdb.Queries
 	userID string
 	cache  map[string]int64
 }
 
-func newBalanceLookup(q *sqlcdb.Queries, userID string) balanceLookup {
-	return balanceLookup{
+func NewBalanceLookup(q *sqlcdb.Queries, userID string) BalanceLookup {
+	return BalanceLookup{
 		q:      q,
 		userID: userID,
 		cache:  make(map[string]int64),
 	}
 }
 
-func (b balanceLookup) currentBalance(ctx context.Context, accountID string) (int64, bool) {
-	accountID = strings.TrimSpace(accountID)
-	if accountID == "" {
+func (b BalanceLookup) currentBalance(ctx context.Context, walletID string) (int64, bool) {
+	walletID = strings.TrimSpace(walletID)
+	if walletID == "" {
 		return 0, false
 	}
-	if value, ok := b.cache[accountID]; ok {
+	if value, ok := b.cache[walletID]; ok {
 		return value, true
 	}
-	acc, err := b.q.GetAccountByID(ctx, sqlcdb.GetAccountByIDParams{ID: accountID, OwnerIds: []string{b.userID}})
+	acc, err := b.q.GetWalletByID(ctx, sqlcdb.GetWalletByIDParams{ID: walletID, OwnerIds: []string{b.userID}})
 	if err != nil {
 		return 0, false
 	}
-	b.cache[accountID] = acc.CurrentBalance
+	b.cache[walletID] = acc.CurrentBalance
 	return acc.CurrentBalance, true
 }
 
-// formatWithBalanceShortfall appends the shortfall suffix when the account cannot cover expenseAmount.
-// shortfallData is non-nil only when the suffix was applied; it carries shortfall-specific
-// placeholders ({amount}, {account_url}) for the balance_shortfall keyboard zone so merge does not
-// reuse the main trigger's amount.
-func formatWithBalanceShortfall(
+func FormatWithBalanceShortfall(
 	ctx context.Context,
-	lookup balanceLookup,
+	lookup BalanceLookup,
 	enabled bool,
 	localeCode, currencyCode string,
 	customMap map[string]*string,
 	mainText string,
-	accountID string,
+	walletID string,
 	expenseAmount int64,
 	externalURL string,
 ) (text string, shortfallData FormatData, err error) {
 	if !enabled || expenseAmount <= 0 {
 		return mainText, nil, nil
 	}
-	balance, ok := lookup.currentBalance(ctx, accountID)
+	balance, ok := lookup.currentBalance(ctx, walletID)
 	if !ok || balance >= expenseAmount {
 		return mainText, nil, nil
 	}
 	shortfall := expenseAmount - balance
 	amountDisplay := FormatAmountDisplay(shortfall, currencyCode)
-	accountURL := accountURLPlaceholderValue(externalURL, localeCode, accountID)
+	walletURL := walletURLPlaceholderValue(externalURL, localeCode, walletID)
 	data := FormatData{
-		"amount":      amountDisplay,
-		"account_url": accountURL,
+		"amount":     amountDisplay,
+		"wallet_url": walletURL,
 	}
 	suffix, err := Format(TriggerBalanceShortfall, localeCode, customMap[TriggerBalanceShortfall], data)
 	if err != nil {

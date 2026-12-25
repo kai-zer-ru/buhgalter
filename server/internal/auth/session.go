@@ -99,7 +99,6 @@ func LookupSession(ctx context.Context, db *sql.DB, rawToken string) (*Session, 
 	return s, nil
 }
 
-// LookupSessionWithUser loads session and user in one query.
 func LookupSessionWithUser(ctx context.Context, db *sql.DB, rawToken string) (*Session, *User, error) {
 	if rawToken == "" {
 		return nil, nil, errors.New("empty token")
@@ -180,7 +179,7 @@ func LookupAPIToken(ctx context.Context, db *sql.DB, rawToken string) (userID st
 		}
 		return "", err
 	}
-	if apiTokenExpired(row.ExpiresAt) {
+	if ApiTokenExpired(row.ExpiresAt) {
 		return "", errors.New("api token expired")
 	}
 	_ = queries(db).TouchAPITokenByID(ctx, row.ID)
@@ -193,7 +192,7 @@ func verifyAPIToken(ctx context.Context, db *sql.DB, rawToken string) bool {
 	if err != nil {
 		return false
 	}
-	if apiTokenExpired(expiresAt) {
+	if ApiTokenExpired(expiresAt) {
 		return false
 	}
 	_ = queries(db).TouchAPITokenByHash(ctx, hash)
@@ -224,7 +223,7 @@ func parseTime(value string) (time.Time, error) {
 	return t, err
 }
 
-func apiTokenExpired(expiresAt *string) bool {
+func ApiTokenExpired(expiresAt *string) bool {
 	if expiresAt == nil {
 		return false
 	}

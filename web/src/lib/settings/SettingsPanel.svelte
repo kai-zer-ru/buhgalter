@@ -16,9 +16,9 @@
 	} = $props();
 </script>
 
-<!-- account-group-panel / account-group-summary: shared chevron styles and the e2e helper. -->
-<details class="account-group-panel settings-panel">
-	<summary class="account-group-summary settings-panel-summary">
+<!-- wallet-group-panel / wallet-group-summary: shared chevron styles and the e2e helper. -->
+<details class="wallet-group-panel settings-panel">
+	<summary class="wallet-group-summary settings-panel-summary">
 		<span class="min-w-0">
 			<span class="flex flex-wrap items-center gap-2">
 				<span class="font-medium">{label}</span>
@@ -37,7 +37,7 @@
 			{/if}
 		</span>
 		<svg
-			class="account-group-chevron"
+			class="wallet-group-chevron"
 			aria-hidden="true"
 			viewBox="0 0 24 24"
 			fill="none"

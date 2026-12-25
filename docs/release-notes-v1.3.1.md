@@ -70,4 +70,4 @@
 
 - Общий список операций — `TransactionList.svelte`, колонка категории — `TransactionCategoryCell.svelte`.
 - Иконки в селектах — `$lib/select-options.ts`, `SelectOptionIcon.svelte`.
-- Миграция категории «Перевод» — `categoryseed.EnsureTransferCategory` при старте приложения (без отдельной SQL-миграции).
+- Миграция категории «Перевод» — `category_seed.EnsureTransferCategory` при старте приложения (без отдельной SQL-миграции).

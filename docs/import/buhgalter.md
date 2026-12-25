@@ -2,7 +2,7 @@
 
 Нативный CSV для переноса учёта между инстансами Buhgalter. Это не Cubux: файл начинается с `#BUHGALTER,1` и состоит из секций `#SECTION`.
 
-Для выгрузки в Cubux используйте формат Cubux в UI экспорта или `GET /api/v1/export?format=cubux`.
+Для выгрузки в Cubux используйте формат Cubux в UI экспорта или `GET /api/v2/export?format=cubux`.
 
 ---
 
@@ -12,7 +12,7 @@
 
 ```
 #BUHGALTER,1
-#SECTION,accounts
+#SECTION,wallets
 id,name,type,bank,initial_balance,...
 ...
 #SECTION,transactions
@@ -20,7 +20,7 @@ id,name,type,bank,initial_balance,...
 ...
 ```
 
-Секции (порядок при экспорте): `profile`, `accounts`, `categories`, `subcategories`, `merchants`, `tags`, `transactions`, `credits`, `credit_payments`, `debtors`, `debts`, `debt_links`, `subscriptions`, `recurring`, `budgets`, `templates`.
+Секции (порядок при экспорте): `profile`, `wallets`, `categories`, `subcategories`, `shops`, `tags`, `transactions`, `credits`, `credit_payments`, `debtors`, `debts`, `debt_links`, `subscriptions`, `recurring`, `budgets`, `templates`.
 
 Пустая секция всё равно пишется с заголовками.
 
@@ -36,6 +36,7 @@ id,name,type,bank,initial_balance,...
 | `Комиссия` | сумма | Комиссия перевода (ноги комиссии в CSV нет — она на строке перевода) |
 | `ID` | UUID исходной операции | Для связей кредитов, долгов, подписок |
 | `Подписка` | имя | После импорта секции `subscriptions` привязывается к операции |
+| `interest_period_from`, `interest_period_to` | `YYYY-MM-DD` | Период начисления процентов. Если колонки заполнены, импорт восстанавливает шаг; иначе доход с категорией «Проценты» на `deposit` закрывает день операции, чтобы scheduler не начислил его снова |
 
 Файл Cubux без магии `#BUHGALTER` по-прежнему принимается пресетом `cubux` (только операции). Плоский CSV с колонками Cubux+время/магазин/теги — пресетом `buhgalter` без секций (счета, кредиты и справочники из него не восстанавливаются).
 
@@ -47,15 +48,15 @@ id,name,type,bank,initial_balance,...
 
 ## Магазины
 
-Секция `merchants`: колонки `name`, `icon`, `aliases`. `aliases` — JSON-массив строк в ячейке (`["Pyaterochka","Пятёрочка у дома"]`). Файл без колонки `aliases` импортируется как раньше, алиасов нет. Cubux эту колонку не использует.
+Секция `shops`: колонки `name`, `icon`, `aliases`. `aliases` — JSON-массив строк в ячейке (`["Pyaterochka","Пятёрочка у дома"]`). Файл без колонки `aliases` импортируется как раньше, алиасов нет. Cubux эту колонку не использует.
 
 ## Счета
 
-Секция `accounts` задаёт тип (`cash` / `bank` / `credit_card`), банк, **валюту** (`currency`; нет колонки — валюта профиля), **начальный остаток**, лимит кредитки, основной счёт, статус, автопополнение. Операции накатываются поверх `initial_balance`, поэтому балансы после полного переноса совпадают с источником (в том числе у кредитных карт).
+Секция `wallets` задаёт тип (`cash` / `bank` / `credit_card` / `deposit`), банк, **валюту** (`currency`; нет колонки — валюта профиля), **начальный остаток**, лимит кредитки, основной счёт, статус, автопополнение. Для `deposit` дополнительно колонки `opened_on`, `target_amount`, `target_date`, `interest_rate`, `interest_period`, `interest_anchor`, `interest_time_local`, `alert_at_percent`. Операции накатываются поверх `initial_balance`, поэтому балансы после полного переноса совпадают с источником (в том числе у кредитных карт).
 
 ## Импорт
 
-`preset=buhgalter` в `POST /api/v1/import/preview`, `POST /api/v1/import`, `POST /api/v1/import/jobs`.
+`preset=buhgalter` в `POST /api/v2/import/preview`, `POST /api/v2/import`, `POST /api/v2/import/jobs`.
 
 Если файл начинается с `#BUHGALTER`, пресет переключается на `buhgalter` автоматически (кроме `custom`).
 
@@ -75,8 +76,8 @@ id,name,type,bank,initial_balance,...
 
 ## Экспорт
 
-`GET /api/v1/export?format=buhgalter`
+`GET /api/v2/export?format=buhgalter`
 
-Всегда полный перенос учёта: параметры `from`/`to`/`account_id`/`category_id` **игнорируются** (в отличие от Cubux). В UI экспорта фильтры скрыты, пока выбран формат «Бухгалтер».
+Всегда полный перенос учёта: параметры `from`/`to`/`wallet_id`/`category_id` **игнорируются** (в отличие от Cubux). В UI экспорта фильтры скрыты, пока выбран формат «Бухгалтер».
 
-Без `format` (пустая строка и пробелы — тоже; регистр не важен, `BUHGALTER` — тот же формат) — формат «Бухгалтер»: полный дамп, фильтры `from`/`to`/`account_id`/`category_id` не применяются. В UI экспорта по умолчанию формат «Бухгалтер».
+Без `format` (пустая строка и пробелы — тоже; регистр не важен, `BUHGALTER` — тот же формат) — формат «Бухгалтер»: полный дамп, фильтры `from`/`to`/`wallet_id`/`category_id` не применяются. В UI экспорта по умолчанию формат «Бухгалтер».

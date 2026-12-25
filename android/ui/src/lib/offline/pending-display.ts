@@ -3,12 +3,12 @@ import { getOutboxEntries, isLocalEntityKey } from '$lib/offline/store';
 import type { OutboxEntry, TransactionPayload, TransferPayload } from '$lib/offline/types';
 import { dedupeTransferLegs } from '$lib/transaction-display';
 
-export type AccountNameRef = { id: string; name: string };
+export type WalletNameRef = { id: string; name: string };
 
 const nowIso = () => new Date().toISOString();
 
-function accountName(accounts: AccountNameRef[], id: string): string {
-	return accounts.find((a) => a.id === id)?.name ?? '';
+function walletName(wallets: WalletNameRef[], id: string): string {
+	return wallets.find((a) => a.id === id)?.name ?? '';
 }
 
 function categoryMeta(categories: Category[], id?: string) {
@@ -25,16 +25,16 @@ function amountToCents(amount: string): number {
 function transactionFromCreate(
 	entry: OutboxEntry,
 	payload: TransactionPayload,
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[]
 ): Transaction {
 	const cat = categoryMeta(categories, payload.category_id);
 	const ts = nowIso();
 	return {
 		id: entry.entityKey,
-		account_id: payload.account_id,
-		account_name: accountName(accounts, payload.account_id),
-		account_status: 'active',
+		wallet_id: payload.wallet_id,
+		wallet_name: walletName(wallets, payload.wallet_id),
+		wallet_status: 'active',
 		type: payload.type,
 		kind: 'manual',
 		amount: amountToCents(payload.amount),
@@ -47,8 +47,8 @@ function transactionFromCreate(
 		subcategory_id: payload.subcategory_id ?? null,
 		subcategory_name: payload.subcategory_name ?? null,
 		transfer_group_id: undefined,
-		transfer_account_id: undefined,
-		transfer_account_name: undefined,
+		transfer_wallet_id: undefined,
+		transfer_wallet_name: undefined,
 		transfer_is_out: undefined,
 		transaction_date: payload.transaction_date,
 		created_at: ts,
@@ -65,16 +65,16 @@ function systemTransferCategory(categories: Category[]) {
 function transferFromCreate(
 	entry: OutboxEntry,
 	payload: TransferPayload,
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[]
 ): Transaction {
 	const transferCat = systemTransferCategory(categories);
 	const ts = nowIso();
 	return {
 		id: `${entry.entityKey}:out`,
-		account_id: payload.from_account_id,
-		account_name: accountName(accounts, payload.from_account_id),
-		account_status: 'active',
+		wallet_id: payload.from_wallet_id,
+		wallet_name: walletName(wallets, payload.from_wallet_id),
+		wallet_status: 'active',
 		type: 'transfer',
 		kind: 'manual',
 		amount: amountToCents(payload.amount),
@@ -87,9 +87,9 @@ function transferFromCreate(
 		subcategory_id: null,
 		subcategory_name: null,
 		transfer_group_id: entry.entityKey,
-		transfer_account_id: payload.to_account_id,
-		transfer_account_name: accountName(accounts, payload.to_account_id),
-		transfer_account_status: 'active',
+		transfer_wallet_id: payload.to_wallet_id,
+		transfer_wallet_name: walletName(wallets, payload.to_wallet_id),
+		transfer_wallet_status: 'active',
 		transfer_is_out: true,
 		commission: amountToCents(payload.commission ?? '0'),
 		commission_display: payload.commission?.trim() ? payload.commission : undefined,
@@ -102,7 +102,7 @@ function transferFromCreate(
 }
 
 export function pendingTransactions(
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[]
 ): Transaction[] {
 	const result: Transaction[] = [];
@@ -110,11 +110,11 @@ export function pendingTransactions(
 		if (entry.op === 'delete' || !entry.payload) continue;
 		if (entry.kind === 'transaction') {
 			result.push(
-				transactionFromCreate(entry, entry.payload as TransactionPayload, accounts, categories)
+				transactionFromCreate(entry, entry.payload as TransactionPayload, wallets, categories)
 			);
 		} else {
 			result.push(
-				transferFromCreate(entry, entry.payload as TransferPayload, accounts, categories)
+				transferFromCreate(entry, entry.payload as TransferPayload, wallets, categories)
 			);
 		}
 	}
@@ -123,7 +123,7 @@ export function pendingTransactions(
 
 export function mergeTransactionLists(
 	server: Transaction[],
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[],
 	opts?: { hidePendingDeletes?: boolean }
 ): Transaction[] {
@@ -157,15 +157,15 @@ export function mergeTransactionLists(
 		const upd = updates.get(key);
 		if (!upd?.payload) return tx;
 		if (upd.kind === 'transfer' && tx.type === 'transfer') {
-			return transferFromCreate(upd, upd.payload as TransferPayload, accounts, categories);
+			return transferFromCreate(upd, upd.payload as TransferPayload, wallets, categories);
 		}
 		if (upd.kind === 'transaction' && tx.type !== 'transfer') {
-			return transactionFromCreate(upd, upd.payload as TransactionPayload, accounts, categories);
+			return transactionFromCreate(upd, upd.payload as TransactionPayload, wallets, categories);
 		}
 		return tx;
 	});
 
-	const pending = pendingTransactions(accounts, categories);
+	const pending = pendingTransactions(wallets, categories);
 	const combined = [...pending, ...merged];
 	return sortTransactionsDateDesc(dedupeTransferLegs(combined));
 }
@@ -193,16 +193,16 @@ function pendingEntryForKey(id: string): OutboxEntry | undefined {
 /** Resolve a pending outbox transaction or transfer out-leg by entity / group id. */
 export function lookupPendingTransaction(
 	id: string,
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[]
 ): Transaction | null {
 	const entry = pendingEntryForKey(id);
 	if (!entry?.payload) return null;
 	if (entry.kind === 'transfer') {
-		return transferFromCreate(entry, entry.payload as TransferPayload, accounts, categories);
+		return transferFromCreate(entry, entry.payload as TransferPayload, wallets, categories);
 	}
 	if (entry.kind === 'transaction') {
-		return transactionFromCreate(entry, entry.payload as TransactionPayload, accounts, categories);
+		return transactionFromCreate(entry, entry.payload as TransactionPayload, wallets, categories);
 	}
 	return null;
 }
@@ -210,18 +210,18 @@ export function lookupPendingTransaction(
 /** Both legs for a pending local transfer (edit form). */
 export function lookupPendingTransferLegs(
 	groupId: string,
-	accounts: AccountNameRef[],
+	wallets: WalletNameRef[],
 	categories: Category[]
 ): Transaction[] {
 	const entry = pendingEntryForKey(groupId);
 	if (!entry?.payload || entry.kind !== 'transfer') return [];
 	const payload = entry.payload as TransferPayload;
-	const out = transferFromCreate(entry, payload, accounts, categories);
+	const out = transferFromCreate(entry, payload, wallets, categories);
 	const inLeg: Transaction = {
 		...out,
 		id: `${entry.entityKey}:in`,
-		account_id: payload.to_account_id,
-		account_name: accountName(accounts, payload.to_account_id),
+		wallet_id: payload.to_wallet_id,
+		wallet_name: walletName(wallets, payload.to_wallet_id),
 		transfer_is_out: false
 	};
 	return [out, inLeg];

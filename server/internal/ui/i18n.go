@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/kai-zer-ru/buhgalter/internal/apperror"
+	"github.com/kai-zer-ru/buhgalter/internal/app_error"
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
 	uilocales "github.com/kai-zer-ru/buhgalter/ui_locales"
 )
@@ -43,27 +43,25 @@ func loadCatalogs() {
 	})
 }
 
-// I18n returns the UI string catalog for Android remote sync when the APK is behind the server.
 func (h *Handler) I18n(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.FromContext(r.Context()); !ok {
-		apperror.WriteR(w, r, http.StatusUnauthorized, apperror.Unauthorized)
+	if _, ok := auth.Require(w, r); !ok {
 		return
 	}
 
 	lang := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "lang")))
 	if lang != "ru" && lang != "en" {
-		apperror.WriteR(w, r, http.StatusBadRequest, apperror.ValidationError, "ERR_LANGUAGE")
+		app_error.WriteR(w, r, http.StatusBadRequest, app_error.ValidationError, "ERR_LANGUAGE")
 		return
 	}
 
 	loadCatalogs()
 	if catalogErr != nil {
-		apperror.WriteR(w, r, http.StatusInternalServerError, apperror.InternalError)
+		app_error.WriteInternal(w, r, catalogErr)
 		return
 	}
 	messages := catalogs[lang]
 	if messages == nil {
-		apperror.WriteR(w, r, http.StatusNotFound, apperror.NotFound)
+		app_error.WriteR(w, r, http.StatusNotFound, app_error.NotFound)
 		return
 	}
 
@@ -71,7 +69,7 @@ func (h *Handler) I18n(w http.ResponseWriter, r *http.Request) {
 	if version == "" {
 		version = "0.0.0"
 	}
-	writeJSON(w, http.StatusOK, I18nResponse{
+	app_error.WriteJSON(w, http.StatusOK, I18nResponse{
 		Version:  version,
 		Lang:     lang,
 		Messages: messages,

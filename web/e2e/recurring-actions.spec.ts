@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { waitAppReady, apiJSON } from './helpers/auth';
-import { createCashAccount } from './helpers/setup-data';
+import { createCashWallet } from './helpers/setup-data';
 import { selectLabeledCombobox } from './helpers/transactions';
 import { confirmDialog, rowMenuAction } from './helpers/ui';
 
 test.describe.configure({ mode: 'serial' });
 
 async function createRecurring(page: import('@playwright/test').Page, description: string) {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	await page.goto('/recurring-operations');
 	await waitAppReady(page);
 	const header = page
@@ -18,7 +18,7 @@ async function createRecurring(page: import('@playwright/test').Page, descriptio
 	await page.getByRole('button', { name: 'Добавить' }).click();
 	await page.locator('#recurring-amount-create').fill('55');
 	await page.locator('#recurring-description-create').fill(description);
-	await selectLabeledCombobox(page, 'Счёт', { label: account.name });
+	await selectLabeledCombobox(page, 'Счёт', { label: wallet.name });
 	await selectLabeledCombobox(page, 'Категория', { index: 0 });
 	await page.getByRole('button', { name: 'Создать' }).click();
 	await expect(page.getByRole('row', { name: new RegExp(description) })).toBeVisible({
@@ -27,7 +27,7 @@ async function createRecurring(page: import('@playwright/test').Page, descriptio
 }
 
 test('create recurring uses 08:00 local time by default', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const description = `E2E Rec Time ${Date.now()}`;
 
 	await page.goto('/recurring-operations');
@@ -36,14 +36,14 @@ test('create recurring uses 08:00 local time by default', async ({ page }) => {
 	await page.getByRole('button', { name: 'Добавить' }).click();
 	await page.locator('#recurring-amount-create').fill('42');
 	await page.locator('#recurring-description-create').fill(description);
-	await selectLabeledCombobox(page, 'Счёт', { label: account.name });
+	await selectLabeledCombobox(page, 'Счёт', { label: wallet.name });
 	await selectLabeledCombobox(page, 'Категория', { index: 0 });
 
 	// waitForRequest is race-free vs page.route + side-effect flag (flaky empty postedTime).
 	const postPromise = page.waitForRequest((req) => {
 		if (req.method() !== 'POST') return false;
 		const path = new URL(req.url()).pathname.replace(/\/$/, '');
-		return path.endsWith('/api/v1/recurring-operations');
+		return path.endsWith('/api/v2/recurring-operations');
 	});
 	await page.getByRole('button', { name: 'Создать' }).click();
 	const body = (await postPromise).postDataJSON() as { time_local?: string };
@@ -83,7 +83,7 @@ test('delete recurring operation', async ({ page }) => {
 });
 
 test('create weekly recurring with weekday selector', async ({ page }) => {
-	const account = await createCashAccount(page);
+	const wallet = await createCashWallet(page);
 	const description = `E2E Weekly ${Date.now()}`;
 
 	await page.goto('/recurring-operations');
@@ -91,7 +91,7 @@ test('create weekly recurring with weekday selector', async ({ page }) => {
 	await page.getByRole('button', { name: 'Добавить' }).click();
 	await page.locator('#recurring-amount-create').fill('33');
 	await page.locator('#recurring-description-create').fill(description);
-	await selectLabeledCombobox(page, 'Счёт', { label: account.name });
+	await selectLabeledCombobox(page, 'Счёт', { label: wallet.name });
 	await selectLabeledCombobox(page, 'Категория', { index: 0 });
 	await page.locator('#recurring-period-create').selectOption('week');
 	await page.getByRole('button', { name: 'Создать' }).click();
@@ -101,20 +101,20 @@ test('create weekly recurring with weekday selector', async ({ page }) => {
 	});
 });
 
-test('recurring expense updates account balance when applied', async ({ page }) => {
-	const account = await createCashAccount(page);
+test('recurring expense updates wallet balance when applied', async ({ page }) => {
+	const wallet = await createCashWallet(page);
 	const categories = await apiJSON<{ id: string }[]>(
 		page,
 		'GET',
-		'/api/v1/categories?type=expense&scope=personal'
+		'/api/v2/categories?type=expense&scope=personal'
 	);
 	const description = `E2E Rec Balance ${Date.now()}`;
 
-	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v1/recurring-operations', {
+	const created = await apiJSON<{ id: string }>(page, 'POST', '/api/v2/recurring-operations', {
 		type: 'expense',
 		amount: '50.00',
 		description,
-		account_id: account.id,
+		wallet_id: wallet.id,
 		category_id: categories[0].id,
 		period: 'month',
 		day_of_month: 1,
@@ -125,20 +125,20 @@ test('recurring expense updates account balance when applied', async ({ page }) 
 	await apiJSON<{ applied: number }>(
 		page,
 		'POST',
-		`/api/v1/test/recurring-operations/${created.id}/run-now`
+		`/api/v2/test/recurring-operations/${created.id}/run-now`
 	);
 
 	const bal = await apiJSON<{ balance: number }>(
 		page,
 		'GET',
-		`/api/v1/accounts/${account.id}/balance`
+		`/api/v2/wallets/${wallet.id}/balance`
 	);
 	expect(bal.balance).toBe(95_000);
 
 	const txs = await apiJSON<{ data: { description?: string }[] }>(
 		page,
 		'GET',
-		`/api/v1/transactions?search=${encodeURIComponent(description)}`
+		`/api/v2/transactions?search=${encodeURIComponent(description)}`
 	);
 	expect(txs.data.some((tx) => tx.description === description)).toBeTruthy();
 });

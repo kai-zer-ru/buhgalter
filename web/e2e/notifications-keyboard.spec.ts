@@ -5,13 +5,13 @@ import { expandCollapsibleSection, expectToast } from './helpers/ui';
 test.describe('notification keyboards', () => {
 	test.beforeEach(async ({ page }) => {
 		await restoreAdminSession(page);
-		await apiJSON(page, 'PUT', '/api/v1/admin/settings/notification-secret', {
+		await apiJSON(page, 'PUT', '/api/v2/admin/settings/notification-secret', {
 			notification_secret_key: '12345678901234567890123456789012'
 		});
 	});
 
 	test('global default buttons: add preset, save, reload', async ({ page }) => {
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true
 		});
 		await page.goto('/settings/notifications');
@@ -27,7 +27,7 @@ test.describe('notification keyboards', () => {
 
 		const putPromise = page.waitForResponse(
 			(res) =>
-				res.url().includes('/api/v1/user/notifications') &&
+				res.url().includes('/api/v2/user/notifications') &&
 				res.request().method() === 'PUT' &&
 				res.ok()
 		);
@@ -60,7 +60,7 @@ test.describe('notification keyboards', () => {
 	});
 
 	test('global default buttons: both channels use tabs', async ({ page }) => {
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true,
 			max_enabled: true
 		});
@@ -75,7 +75,7 @@ test.describe('notification keyboards', () => {
 	});
 
 	test('global default buttons: disabled MAX has no tabs and shows Telegram', async ({ page }) => {
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true,
 			max_enabled: false
 		});
@@ -89,7 +89,7 @@ test.describe('notification keyboards', () => {
 	});
 
 	test('template preview returns keyboard schemas', async ({ page }) => {
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true,
 			max_enabled: true
 		});
@@ -107,7 +107,7 @@ test.describe('notification keyboards', () => {
 
 		const previewPromise = page.waitForResponse(
 			(res) =>
-				res.url().includes('/api/v1/user/notifications/templates/preview') &&
+				res.url().includes('/api/v2/user/notifications/templates/preview') &&
 				res.request().method() === 'POST' &&
 				res.ok()
 		);
@@ -126,7 +126,7 @@ test.describe('notification keyboards', () => {
 	});
 
 	test('template keyboard hides MAX tab when max is disabled', async ({ page }) => {
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true,
 			max_enabled: false
 		});
@@ -144,11 +144,11 @@ test.describe('notification keyboards', () => {
 	test('template includes global buttons, add keeps them, delete is hidden', async ({ page }) => {
 		const settings = await apiJSON<{
 			templates: { trigger_type: string; template: string }[];
-		}>(page, 'GET', '/api/v1/user/notifications');
+		}>(page, 'GET', '/api/v2/user/notifications');
 		const testTpl = settings.templates.find((tpl) => tpl.trigger_type === 'test');
 		const templateText = testTpl?.template?.trim() || 'Тест';
 
-		await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+		await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 			telegram_enabled: true,
 			keyboard_telegram: {
 				rows: [
@@ -190,7 +190,7 @@ test.describe('notification keyboards', () => {
 
 			const putPromise = page.waitForResponse(
 				(res) =>
-					res.url().includes('/api/v1/user/notifications') &&
+					res.url().includes('/api/v2/user/notifications') &&
 					res.request().method() === 'PUT' &&
 					res.ok()
 			);
@@ -212,7 +212,7 @@ test.describe('notification keyboards', () => {
 			expect(kb?.rows?.some((row) => row.some((btn) => btn.text === 'Своя кнопка'))).toBe(true);
 			await expectToast(page, 'success', 'Шаблон «Тестовое сообщение» сохранён.');
 		} finally {
-			await apiJSON(page, 'PUT', '/api/v1/user/notifications', {
+			await apiJSON(page, 'PUT', '/api/v2/user/notifications', {
 				keyboard_telegram: { rows: [] },
 				templates: [
 					{

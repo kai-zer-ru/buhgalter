@@ -9,7 +9,7 @@
 		putAdminReceiptApiToken,
 		putAdminSettings
 	} from '$lib/api/client';
-	import { loadFeatureFlags } from '$lib/features';
+	import { loadFeatures } from '$lib/features';
 	import PageLoadGate from '$lib/components/PageLoadGate.svelte';
 	import { reportPageLoadFailure } from '$lib/page-load';
 	import { toast } from '$lib/toast';
@@ -97,7 +97,7 @@
 			receiptApiToken = '';
 			const s = await getAdminSettings();
 			receiptApiTokenSet = s.receipt_api_token_set === true;
-			await loadFeatureFlags();
+			await loadFeatures();
 			toast($_('admin.system.receiptToken.saved'));
 		} catch (err) {
 			toast.fromError(err);
