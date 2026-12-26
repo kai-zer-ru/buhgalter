@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:19.7
+        image: postgres:19
         env:
           POSTGRES_USER: buhgalter
           POSTGRES_PASSWORD: buhgalter
