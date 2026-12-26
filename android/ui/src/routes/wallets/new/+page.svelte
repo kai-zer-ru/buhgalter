@@ -341,7 +341,7 @@
 						<label class="mb-1 block text-sm" style:color="var(--text-muted)" for="interest-time">
 							{$_('wallets.deposit.time')}
 						</label>
-						<input id="interest-time" class="input w-full" type="time" bind:value={interestTime} />
+						<input id="interest-time" class="input w-full" type="time" bind:value={interestTime} use:nativeTimePicker />
 					</div>
 				{/if}
 			{/if}

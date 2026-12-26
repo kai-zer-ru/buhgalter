@@ -253,7 +253,7 @@ func TestSetupRestoreFromBackup(t *testing.T) {
 		t.Fatalf("source setup status %d", setupResp.StatusCode)
 	}
 
-	targetTS, _, _ := testServer(t)
+	targetTS, targetMgr, _ := testServer(t)
 	defer targetTS.Close()
 
 	sourceBackupSvc := &backup.Service{
@@ -294,6 +294,15 @@ func TestSetupRestoreFromBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := waitSetupRestoreJob(t, targetTS.URL, resp)
+	var gooseVer int
+	if err := targetMgr.DB().QueryRow(
+		`SELECT version_id FROM goose_db_version ORDER BY id DESC LIMIT 1`).Scan(&gooseVer); err != nil {
+		t.Logf("goose: %v", err)
+	}
+	var users int
+	_ = targetMgr.DB().QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+	t.Logf("after restore: goose=%d users=%d", gooseVer, users)
+
 	if job.Configured == nil || !*job.Configured {
 		t.Fatal("expected configured=true after restoring configured backup")
 	}

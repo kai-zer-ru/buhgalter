@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -171,16 +172,54 @@ func (s *Service) RestoreFile(tmpPath string) error {
 	}
 
 	args := []string{"--clean", "--if-exists", "--no-owner", "--dbname", s.Manager.DatabaseURL()}
-	if schema := schemaFromURL(s.Manager.DatabaseURL()); schema != "" {
-		args = append(args, "--schema", schema)
-	}
 	args = append(args, tmpPath)
 	cmd := exec.Command("pg_restore", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		_ = s.Manager.Reopen()
 		return fmt.Errorf("pg_restore: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	return s.Manager.Reopen()
+
+	if err := s.Manager.Reopen(); err != nil {
+		return err
+	}
+
+	target := schemaFromURL(s.Manager.DatabaseURL())
+	if target != "" {
+		if err := s.remapSchema(tmpPath, target); err != nil {
+			return fmt.Errorf("schema remap: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) remapSchema(tmpPath, target string) error {
+	toc, err := exec.Command("pg_restore", "--list", tmpPath).Output()
+	if err != nil {
+		return fmt.Errorf("pg_restore --list: %w", err)
+	}
+	m := regexp.MustCompile(`SCHEMA - (\S+)`).FindSubmatch(toc)
+	if m == nil {
+		return nil
+	}
+	from := string(m[1])
+	if from == target {
+		return nil
+	}
+	q := func(n string) string { return `"` + strings.ReplaceAll(n, `"`, `""`) + `"` }
+	old := q(target + "__restore_old")
+	stmts := []string{
+		fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, old),
+		fmt.Sprintf(`ALTER SCHEMA %s RENAME TO %s`, q(target), old),
+		fmt.Sprintf(`ALTER SCHEMA %s RENAME TO %s`, q(from), q(target)),
+		fmt.Sprintf(`DROP SCHEMA %s CASCADE`, old),
+	}
+	for _, stmt := range stmts {
+		if _, err := s.Manager.DB().Exec(stmt); err != nil {
+			return fmt.Errorf("%q: %w", stmt, err)
+		}
+	}
+	return nil
 }
 
 func schemaFromURL(databaseURL string) string {

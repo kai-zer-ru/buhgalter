@@ -853,6 +853,7 @@
 														id="acc-interest-time"
 														class="input w-full"
 														type="time"
+														use:nativeTimePicker
 														bind:value={interestTime}
 													/>
 												</div>

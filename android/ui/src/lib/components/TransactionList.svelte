@@ -673,7 +673,7 @@
 	{/if}
 	<label class="mt-3 block text-sm">
 		<span class="font-medium">{$_('transactions.changeTime')}</span>
-		<input class="input mt-1 w-full" type="time" step="60" bind:value={interestTime} />
+		<input class="input mt-1 w-full" type="time" step="60" bind:value={interestTime} use:nativeTimePicker />
 	</label>
 	{#snippet footer()}
 		<button

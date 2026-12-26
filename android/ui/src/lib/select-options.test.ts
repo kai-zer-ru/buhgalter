@@ -20,6 +20,12 @@ const bank: Bank = {
 	icon_path: '/icons/yandex.png',
 	sort_order: 0
 };
+import { beforeAll } from 'vitest';
+import { init } from 'svelte-i18n';
+
+beforeAll(() => {
+	init({ fallbackLocale: 'ru', initialLocale: 'ru' });
+});
 
 function wallet(overrides: Partial<Wallet> = {}): Wallet {
 	return {

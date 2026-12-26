@@ -12,6 +12,12 @@ import {
 	categorySelectIcon,
 	subcategorySelectIcon
 } from './select-options';
+import { beforeAll } from 'vitest';
+import { init } from 'svelte-i18n';
+
+beforeAll(() => {
+	init({ fallbackLocale: 'ru', initialLocale: 'ru' });
+});
 
 const bank: Bank = {
 	id: 'bank-1',
