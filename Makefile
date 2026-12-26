@@ -89,6 +89,7 @@ test-unit: test-server test-web test-android
 
 test-server: copy-openapi copy-ui-i18n
 	cd server && go test -timeout 30m ./...
+	#bash -c 'set -o pipefail; cd server && go test -json -timeout 30m ./... | python3 "$(CURDIR)/scripts/gotest_console.py"'
 
 test-web: category-icons-json
 	cd web && npm run test:unit

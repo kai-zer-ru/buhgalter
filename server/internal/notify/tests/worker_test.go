@@ -23,7 +23,7 @@ func TestWorkerCreditPaymentReminder(t *testing.T) {
 	now := time.Now().UTC()
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'creduser', 'hash', 'Cred', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'creduser', 'hash', 'Cred', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestWorkerCreditPaymentReminder(t *testing.T) {
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credits (id, user_id, name, principal_amount, issue_date, term_months, interest_rate, payment_interval,
 			paid_amount, monthly_payment, debit_wallet_id, added_retroactively, recorded_at, status, created_at, updated_at)
-		VALUES ('cr-1', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-n', 0, utc_now_text(), 'active', $2, $3)`,
+		VALUES ('cr-1', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-n', FALSE, utc_now_text(), 'active', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestWorkerCreditPaymentReminder(t *testing.T) {
 	payDate := now.Format("2006-01-02 15:04:05")
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credit_payments (id, credit_id, amount, payment_date, kind, is_applied, exclude_from_stats, created_at)
-		VALUES ('cp-1', 'cr-1', 10000, $1, 'scheduled', 0, 0, utc_now_text())`, payDate)
+		VALUES ('cp-1', 'cr-1', 10000, $1, 'scheduled', FALSE, FALSE, utc_now_text())`, payDate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestWorkerCreditPaymentReminder(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 1, 0, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, TRUE, FALSE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestWorkerCreditPaymentShortfall(t *testing.T) {
 	now := time.Now().UTC()
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'credshort', 'hash', 'Cred', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'credshort', 'hash', 'Cred', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestWorkerCreditPaymentShortfall(t *testing.T) {
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credits (id, user_id, name, principal_amount, issue_date, term_months, interest_rate, payment_interval,
 			paid_amount, monthly_payment, debit_wallet_id, added_retroactively, recorded_at, status, created_at, updated_at)
-		VALUES ('cr-short', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-short', 0, utc_now_text(), 'active', $2, $3)`,
+		VALUES ('cr-short', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-short', FALSE, utc_now_text(), 'active', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestWorkerCreditPaymentShortfall(t *testing.T) {
 	payDate := now.Format("2006-01-02 15:04:05")
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credit_payments (id, credit_id, amount, payment_date, kind, is_applied, exclude_from_stats, created_at)
-		VALUES ('cp-short', 'cr-short', 1000000, $1, 'scheduled', 0, 0, utc_now_text())`, payDate)
+		VALUES ('cp-short', 'cr-short', 1000000, $1, 'scheduled', FALSE, FALSE, utc_now_text())`, payDate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestWorkerCreditPaymentShortfall(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, trigger_negative_balance,
 			debt_days_before, credit_days_before, notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 1, 0, 1, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, TRUE, FALSE, TRUE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestWorkerCreditPaymentNoShortfallWhenDisabled(t *testing.T) {
 	now := time.Now().UTC()
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'crednoshort', 'hash', 'Cred', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'crednoshort', 'hash', 'Cred', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestWorkerCreditPaymentNoShortfallWhenDisabled(t *testing.T) {
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credits (id, user_id, name, principal_amount, issue_date, term_months, interest_rate, payment_interval,
 			paid_amount, monthly_payment, debit_wallet_id, added_retroactively, recorded_at, status, created_at, updated_at)
-		VALUES ('cr-noshort', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-noshort', 0, utc_now_text(), 'active', $2, $3)`,
+		VALUES ('cr-noshort', $1, 'Кредит', 100000, (utc_now_text()::timestamp + interval '-1 month')::text, 12, 0, 'month', 0, 10000, 'acc-noshort', FALSE, utc_now_text(), 'active', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestWorkerCreditPaymentNoShortfallWhenDisabled(t *testing.T) {
 	payDate := now.Format("2006-01-02 15:04:05")
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO credit_payments (id, credit_id, amount, payment_date, kind, is_applied, exclude_from_stats, created_at)
-		VALUES ('cp-noshort', 'cr-noshort', 1000000, $1, 'scheduled', 0, 0, utc_now_text())`, payDate)
+		VALUES ('cp-noshort', 'cr-noshort', 1000000, $1, 'scheduled', FALSE, FALSE, utc_now_text())`, payDate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestWorkerCreditPaymentNoShortfallWhenDisabled(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, trigger_negative_balance,
 			debt_days_before, credit_days_before, notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 1, 0, 0, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, TRUE, FALSE, FALSE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestWorkerPlannedOperations(t *testing.T) {
 	userID := "u-plan"
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'planuser', 'hash', 'Plan', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'planuser', 'hash', 'Plan', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestWorkerPlannedOperations(t *testing.T) {
 	catID := "cat-expense"
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, 1, 0, $3)`,
+		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, TRUE, FALSE, $3)`,
 		catID, userID, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestWorkerPlannedOperations(t *testing.T) {
 		INSERT INTO transactions (
 			id, user_id, wallet_id, type, kind, amount, description, category_id,
 			transaction_date, affects_balance, created_at, updated_at
-		) VALUES ('tx-future', $1, 'acc-p', 'expense', 'future', 5000, 'Подписка', $2, $3, 1, $4, $5)`,
+		) VALUES ('tx-future', $1, 'acc-p', 'expense', 'future', 5000, 'Подписка', $2, $3, TRUE, $4, $5)`,
 		userID, catID, txDate, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestWorkerPlannedOperations(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 0, 1, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, FALSE, TRUE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +357,7 @@ func TestWorkerPlannedUSDWalletUsesDollarSymbol(t *testing.T) {
 	userID := "u-plan-usd"
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'planusd', 'hash', 'PlanUSD', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'planusd', 'hash', 'PlanUSD', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestWorkerPlannedUSDWalletUsesDollarSymbol(t *testing.T) {
 	catID := "cat-expense-usd"
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, 1, 0, $3)`,
+		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, TRUE, FALSE, $3)`,
 		catID, userID, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +381,7 @@ func TestWorkerPlannedUSDWalletUsesDollarSymbol(t *testing.T) {
 		INSERT INTO transactions (
 			id, user_id, wallet_id, type, kind, amount, description, category_id,
 			transaction_date, affects_balance, created_at, updated_at
-		) VALUES ('tx-future-usd', $1, 'acc-usd', 'expense', 'future', 1000, 'Coffee', $2, $3, 1, $4, $5)`,
+		) VALUES ('tx-future-usd', $1, 'acc-usd', 'expense', 'future', 1000, 'Coffee', $2, $3, TRUE, $4, $5)`,
 		userID, catID, txDate, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +414,7 @@ func TestWorkerPlannedUSDWalletUsesDollarSymbol(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 0, 1, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, FALSE, TRUE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -442,7 +442,7 @@ func TestWorkerPlannedOffDoesNotActivateFuture(t *testing.T) {
 	userID := "u-plan-off"
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'planoff', 'hash', 'PlanOff', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'planoff', 'hash', 'PlanOff', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +456,7 @@ func TestWorkerPlannedOffDoesNotActivateFuture(t *testing.T) {
 	catID := "cat-expense"
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, 1, 0, $3)`,
+		VALUES ($1, $2, 'Еда', 'expense', 'default', 0, TRUE, FALSE, $3)`,
 		catID, userID, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -466,7 +466,7 @@ func TestWorkerPlannedOffDoesNotActivateFuture(t *testing.T) {
 		INSERT INTO transactions (
 			id, user_id, wallet_id, type, kind, amount, description, category_id,
 			transaction_date, affects_balance, created_at, updated_at
-		) VALUES ('tx-future', $1, 'acc-p', 'expense', 'future', 5000, 'Подписка', $2, $3, 1, $4, $5)`,
+		) VALUES ('tx-future', $1, 'acc-p', 'expense', 'future', 5000, 'Подписка', $2, $3, TRUE, $4, $5)`,
 		userID, catID, txDate, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -498,7 +498,7 @@ func TestWorkerPlannedOffDoesNotActivateFuture(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 0, 0, 1, 0, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, FALSE, FALSE, 1, 0, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -536,7 +536,7 @@ func TestWorkerSendsOverdueDebtNotification(t *testing.T) {
 	now := time.Now().UTC()
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'user', 'hash', 'User', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'user', 'hash', 'User', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +548,7 @@ func TestWorkerSendsOverdueDebtNotification(t *testing.T) {
 	dueDate := now.Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
 	_, err = manager.DB().ExecContext(ctx, `
 		INSERT INTO debts (id, user_id, debtor_id, direction, amount, affects_balance, debt_date, due_date, is_settled, created_at)
-		VALUES ('debt-1', $1, 'debtor-1', 'lent', 100000, 0, $2, $3, 0, $4)`,
+		VALUES ('debt-1', $1, 'debtor-1', 'lent', 100000, FALSE, $2, $3, FALSE, $4)`,
 		userID, now.Format("2006-01-02 15:04:05"), dueDate, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)
@@ -580,7 +580,7 @@ func TestWorkerSendsOverdueDebtNotification(t *testing.T) {
 			user_id, telegram_enabled, telegram_bot_token, telegram_chat_id,
 			max_enabled, trigger_debt, trigger_credit, trigger_planned, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 1, 0, 0, 1, 1, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, TRUE, FALSE, FALSE, 1, 1, '00:00', $3)`,
 		userID, token, now.Format(time.RFC3339))
 	if err != nil {
 		t.Fatal(err)

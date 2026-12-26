@@ -224,7 +224,7 @@ func mortgageEqualPaymentResidual(principal int64, annualRate float64, termMonth
 	}
 	balance := float64(principal)
 	prevDate := issueDate
-	for i := 0; i < termMonths; i++ {
+	for i := range termMonths {
 		interest := mortgagePeriodInterestFloat(balance, annualRate, prevDate, dates[i])
 		balance = balance + float64(interest) - float64(payment)
 		prevDate = dates[i]

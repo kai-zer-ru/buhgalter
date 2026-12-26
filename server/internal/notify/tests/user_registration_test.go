@@ -51,7 +51,7 @@ func TestNotifyAdminsOnUserRegistration(t *testing.T) {
 			max_enabled, trigger_debt, trigger_credit, trigger_planned,
 			trigger_user_registration, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 0, 0, 1, 1, 1, '00:00', $3)`,
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, FALSE, FALSE, TRUE, 1, 1, '00:00', $3)`,
 		adminID, token, now)
 	if err != nil {
 		t.Fatal(err)

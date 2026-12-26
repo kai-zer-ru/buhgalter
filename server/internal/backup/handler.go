@@ -219,7 +219,7 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 	app_error.WriteJSON(w, http.StatusAccepted, job)
 }
 
-func (h *Handler) GetCurrentRestoreJob(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetCurrentRestoreJob(w http.ResponseWriter, _ *http.Request) {
 	if h == nil || h.Service == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

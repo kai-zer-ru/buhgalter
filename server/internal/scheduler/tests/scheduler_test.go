@@ -136,7 +136,7 @@ func TestBudgetCopyForwardRunsOnceOnTheFirst(t *testing.T) {
 		INSERT INTO budgets (
 			id, user_id, name, scope, amount, period, month, copy_forward,
 			alert_at_percent, is_active, created_at, updated_at
-		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', 1, 90, 1, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
+		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', TRUE, 90, TRUE, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
 		t.Fatal(err)
 	}
 	countMonth := func(month string) int {
@@ -174,7 +174,7 @@ func TestBudgetCopyForwardRetriesSameDayAfterError(t *testing.T) {
 		INSERT INTO budgets (
 			id, user_id, name, scope, amount, period, month, copy_forward,
 			alert_at_percent, is_active, created_at, updated_at
-		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', 1, 90, 1, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
+		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', TRUE, 90, TRUE, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sqlDB.Exec(`ALTER TABLE budgets RENAME TO budgets_off`); err != nil {
@@ -212,7 +212,7 @@ func TestBudgetCopyForwardSkipsWhenFeatureOff(t *testing.T) {
 		INSERT INTO budgets (
 			id, user_id, name, scope, amount, period, month, copy_forward,
 			alert_at_percent, is_active, created_at, updated_at
-		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', 1, 90, 1, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
+		) VALUES ('b-nov', $1, 'Ноябрь', 'all_expense', 10000, 'month', '2026-11', TRUE, 90, TRUE, '2026-11-01 00:00:00', '2026-11-01 00:00:00')`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if err := features.SetOne(context.Background(), sqlDB, features.Budget, false); err != nil {

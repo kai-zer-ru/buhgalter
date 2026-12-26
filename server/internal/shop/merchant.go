@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ func withTx(ctx context.Context, db sqlcdb.DBTX, fn func(*sql.Tx) error) error {
 }
 
 func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return err != nil && strings.Contains(err.Error(), "duplicate key value violates unique constraint")
 }
 
 func fromRow(row sqlcdb.Shop) Shop {
@@ -263,7 +264,6 @@ func Create(ctx context.Context, db sqlcdb.DBTX, userID, name, icon string) (Sho
 	return CreateWithAliases(ctx, db, userID, name, icon, nil)
 }
 
-// A match on the primary name or any alias returns that shop unchanged.
 func CreateWithAliases(ctx context.Context, db sqlcdb.DBTX, userID, name, icon string, aliases []string) (Shop, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -311,8 +311,6 @@ func CreateWithAliases(ctx context.Context, db sqlcdb.DBTX, userID, name, icon s
 	return Get(ctx, db, userID, id)
 }
 
-// Update: aliases == nil leaves the list untouched; a non-nil slice replaces it.
-// Renaming onto this shop's own alias consumes that alias.
 func Update(ctx context.Context, db sqlcdb.DBTX, userID, id, name, icon string, aliases *[]string) (Shop, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -389,8 +387,6 @@ func Delete(ctx context.Context, db sqlcdb.DBTX, userID, id string) error {
 	return nil
 }
 
-// Empty id and name → nil.
-// A name that matches an alias resolves to that shop and does not create another.
 func Resolve(ctx context.Context, db sqlcdb.DBTX, userID string, merchantID, merchantName *string) (*string, error) {
 	if merchantID != nil && *merchantID != "" {
 		if _, err := Get(ctx, db, userID, *merchantID); err != nil {
@@ -441,10 +437,8 @@ func Merge(ctx context.Context, db *sql.DB, userID, targetID string, sourceIDs [
 	if strings.TrimSpace(targetID) == "" || len(ids) == 0 {
 		return Shop{}, ErrInvalidMerge
 	}
-	for _, id := range ids {
-		if id == targetID {
-			return Shop{}, ErrInvalidMerge
-		}
+	if slices.Contains(ids, targetID) {
+		return Shop{}, ErrInvalidMerge
 	}
 	err := withTx(ctx, db, func(tx *sql.Tx) error {
 		target, err := Get(ctx, tx, userID, targetID)

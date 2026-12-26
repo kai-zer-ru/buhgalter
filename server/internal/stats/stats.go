@@ -378,15 +378,13 @@ func (s *Service) ContextDebtor(ctx context.Context, userID, debtorID string, f 
 	lent := row.LentTotal
 	borrowed := row.BorrowedTotal
 	return ContextSummary{
-		Summary: Summary{
-			IncomeTotal:      row.IncomeTotal,
-			ExpenseTotal:     row.ExpenseTotal,
-			TransactionCount: row.TransactionCount,
-		},
-		Scope:         "debtor",
-		ScopeID:       debtorID,
-		LentTotal:     &lent,
-		BorrowedTotal: &borrowed,
+		IncomeTotal:      row.IncomeTotal,
+		ExpenseTotal:     row.ExpenseTotal,
+		TransactionCount: row.TransactionCount,
+		Scope:            "debtor",
+		ScopeID:          debtorID,
+		LentTotal:        &lent,
+		BorrowedTotal:    &borrowed,
 	}, nil
 }
 
@@ -433,16 +431,14 @@ func (s *Service) ContextCredit(ctx context.Context, userID, creditID string, f 
 	paid := paidRow.PaidTotal
 	paymentCount := paidRow.PaymentCount
 	return ContextSummary{
-		Summary: Summary{
-			IncomeTotal:      row.IncomeTotal,
-			ExpenseTotal:     row.ExpenseTotal,
-			TransactionCount: row.TransactionCount,
-		},
-		Scope:           "credit",
-		ScopeID:         creditID,
-		PaidTotal:       &paid,
-		PaymentCount:    &paymentCount,
-		RemainingAmount: &remaining,
+		IncomeTotal:      row.IncomeTotal,
+		ExpenseTotal:     row.ExpenseTotal,
+		TransactionCount: row.TransactionCount,
+		Scope:            "credit",
+		ScopeID:          creditID,
+		PaidTotal:        &paid,
+		PaymentCount:     &paymentCount,
+		RemainingAmount:  &remaining,
 	}, nil
 }
 
@@ -465,12 +461,10 @@ func (s *Service) ContextDebts(ctx context.Context, userID string, f Filters) (C
 		return ContextSummary{}, err
 	}
 	return ContextSummary{
-		Summary: Summary{
-			IncomeTotal:      row.IncomeTotal,
-			ExpenseTotal:     row.ExpenseTotal,
-			TransactionCount: row.TransactionCount,
-		},
-		Scope: "debts",
+		IncomeTotal:      row.IncomeTotal,
+		ExpenseTotal:     row.ExpenseTotal,
+		TransactionCount: row.TransactionCount,
+		Scope:            "debts",
 	}, nil
 }
 

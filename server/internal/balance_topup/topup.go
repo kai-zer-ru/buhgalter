@@ -28,7 +28,6 @@ type walletSnap struct {
 	sourceID *string
 }
 
-// asOf is the trigger operation's transaction_date; zero means "now".
 func CheckAfterRefresh(ctx context.Context, db *sql.DB, userID string, asOf time.Time, walletIDs ...string) {
 	for _, id := range walletIDs {
 		if id == "" {

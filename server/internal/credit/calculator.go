@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// principal — сумма в копейках; annualRate — годовая ставка в процентах; termMonths — число платежей.
 func MonthlyPayment(principal int64, annualRate float64, termMonths int) int64 {
 	if termMonths <= 0 || principal <= 0 {
 		return 0
@@ -19,10 +18,6 @@ func MonthlyPayment(principal int64, annualRate float64, termMonths int) int64 {
 	return int64(math.Round(payment))
 }
 
-// MonthlyPaymentMortgage computes a stable monthly payment for mortgage schedules
-// that use daily interest accrual by calendar day (monthly interval).
-// It finds the smallest payment that keeps all interim payments valid
-// (interest is covered and debt is not closed before the last period).
 func MonthlyPaymentMortgage(principal int64, annualRate float64, termMonths int, issueDate time.Time) int64 {
 	if termMonths <= 0 || principal <= 0 {
 		return 0
@@ -74,10 +69,7 @@ func absInt64(v int64) int64 {
 }
 
 func mortgagePeriodInterestFloat(balance float64, annualRate float64, from, to time.Time) int64 {
-	days := int(to.Sub(from).Hours() / 24)
-	if days < 1 {
-		days = 1
-	}
+	days := max(int(to.Sub(from).Hours()/24), 1)
 	yearDays := 365.0
 	if to.Year()%4 == 0 && (to.Year()%100 != 0 || to.Year()%400 == 0) {
 		yearDays = 366.0
@@ -86,12 +78,10 @@ func mortgagePeriodInterestFloat(balance float64, annualRate float64, from, to t
 	return int64(balance * dailyRate * float64(days))
 }
 
-// Floored at zero.
 func RemainingAmount(principal, paid int64) int64 {
 	return principal - CapPaidToPrincipal(principal, paid)
 }
 
-// paid_amount is clamped to [0, principal].
 func CapPaidToPrincipal(principal, paid int64) int64 {
 	if paid < 0 {
 		return 0

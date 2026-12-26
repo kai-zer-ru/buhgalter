@@ -116,7 +116,7 @@ func TestPayNextScheduledRejectsForeignCurrency(t *testing.T) {
 		t.Fatalf("err %v, want ErrCurrencyMismatch", err)
 	}
 	var n int
-	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM credit_payments WHERE credit_id = $1 AND is_applied = 1`, c.ID).Scan(&n); err != nil || n != 0 {
+	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM credit_payments WHERE credit_id = $1 AND is_applied = TRUE`, c.ID).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("applied payments %d err %v", n, err)
 	}
 }
@@ -127,7 +127,7 @@ func TestCreateListGetCredit(t *testing.T) {
 	issue := time_util.NowUTC().AddDate(0, 1, 0)
 
 	c, err := credit.Create(ctx, sqlDB, userID, credit.CreateInput{
-		Name:               strPtr("Ипотека"),
+		Name:               new("Ипотека"),
 		PrincipalAmount:    1_000_000,
 		IssueDate:          issue,
 		TermMonths:         12,
@@ -235,7 +235,7 @@ func TestCreateValidationErrors(t *testing.T) {
 		PrincipalAmount: 0, IssueDate: issue, TermMonths: 12,
 		PaymentInterval: credit.IntervalMonth, DebitWalletID: walletID,
 	})
-	if err != credit.ErrInvalidAmount {
+	if !errors.Is(err, credit.ErrInvalidAmount) {
 		t.Fatalf("expected ErrInvalidAmount, got %v", err)
 	}
 
@@ -243,7 +243,7 @@ func TestCreateValidationErrors(t *testing.T) {
 		PrincipalAmount: 100_000, IssueDate: issue, TermMonths: 0,
 		PaymentInterval: credit.IntervalMonth, DebitWalletID: walletID,
 	})
-	if err != credit.ErrInvalidTerm {
+	if !errors.Is(err, credit.ErrInvalidTerm) {
 		t.Fatalf("expected ErrInvalidTerm, got %v", err)
 	}
 }
@@ -309,7 +309,7 @@ func TestApplyDuePayments(t *testing.T) {
 		UPDATE credit_payments SET payment_date = (utc_now_text()::timestamp + interval '-1 day')::text
 		WHERE id = (
 			SELECT id FROM credit_payments
-			WHERE credit_id = $1 AND is_applied = 0 AND kind = 'scheduled' LIMIT 1
+			WHERE credit_id = $1 AND is_applied = FALSE AND kind = 'scheduled' LIMIT 1
 		)`, c.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestApplyDuePayments(t *testing.T) {
 	err = sqlDB.QueryRowContext(ctx, `
 		SELECT t.kind FROM transactions t
 		JOIN credit_payments cp ON cp.transaction_id = t.id
-		WHERE cp.credit_id = $1 AND cp.is_applied = 1
+		WHERE cp.credit_id = $1 AND cp.is_applied = TRUE
 		ORDER BY cp.payment_date DESC LIMIT 1`, c.ID).Scan(&txKind)
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestApplyDuePaymentsUsesDebitTimeForTransaction(t *testing.T) {
 		UPDATE credit_payments SET payment_date = (utc_now_text()::timestamp + interval '-1 day')::text
 		WHERE id = (
 			SELECT id FROM credit_payments
-			WHERE credit_id = $1 AND is_applied = 0 AND kind = 'scheduled' LIMIT 1
+			WHERE credit_id = $1 AND is_applied = FALSE AND kind = 'scheduled' LIMIT 1
 		)`, c.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -442,7 +442,7 @@ func TestApplyDuePaymentsWithoutPrecreatedTx(t *testing.T) {
 		UPDATE credit_payments SET payment_date = (utc_now_text()::timestamp + interval '-1 day')::text
 		WHERE id = (
 			SELECT id FROM credit_payments
-			WHERE credit_id = $1 AND is_applied = 0 AND kind = 'scheduled' LIMIT 1
+			WHERE credit_id = $1 AND is_applied = FALSE AND kind = 'scheduled' LIMIT 1
 		)`, c.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -1104,7 +1104,7 @@ func TestPayNextScheduledAndDelete(t *testing.T) {
 	if err := credit.Delete(ctx, sqlDB, userID, c.ID, "cascade"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credit.GetByID(ctx, sqlDB, userID, c.ID, false); err != credit.ErrNotFound {
+	if _, err := credit.GetByID(ctx, sqlDB, userID, c.ID, false); !errors.Is(err, credit.ErrNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 }
@@ -1319,7 +1319,7 @@ func TestPayNextScheduledAttachExistingTransaction(t *testing.T) {
 
 	var otherCat string
 	if err := sqlDB.QueryRowContext(ctx, `
-		SELECT id FROM categories WHERE user_id = $1 AND is_system = 0 AND type = 'expense' LIMIT 1`,
+		SELECT id FROM categories WHERE user_id = $1 AND is_system = FALSE AND type = 'expense' LIMIT 1`,
 		userID).Scan(&otherCat); err != nil {
 		t.Fatal(err)
 	}
@@ -1330,7 +1330,7 @@ func TestPayNextScheduledAttachExistingTransaction(t *testing.T) {
 		INSERT INTO transactions (
 			id, user_id, wallet_id, type, kind, amount, description, category_id,
 			transaction_date, affects_balance, created_at, updated_at
-		) VALUES ($1, $2, $3, 'expense', 'manual', $4, $5, $6, $7, 1, $8, $9)`,
+		) VALUES ($1, $2, $3, 'expense', 'manual', $4, $5, $6, $7, TRUE, $8, $9)`,
 		txID, userID, walletID, c.MonthlyPayment, desc, otherCat, now, now, now)
 	if err != nil {
 		t.Fatal(err)
@@ -1456,7 +1456,7 @@ func TestEnsureCreditPaymentCategories(t *testing.T) {
 
 	var otherCat string
 	if err := sqlDB.QueryRowContext(ctx, `
-		SELECT id FROM categories WHERE user_id = $1 AND is_system = 0 AND type = 'expense' LIMIT 1`,
+		SELECT id FROM categories WHERE user_id = $1 AND is_system = FALSE AND type = 'expense' LIMIT 1`,
 		userID).Scan(&otherCat); err != nil {
 		t.Fatal(err)
 	}
@@ -1625,5 +1625,3 @@ func TestRepairMissingScheduleCapsPaidApply(t *testing.T) {
 		t.Fatalf("applied amounts %d exceed principal %d", appliedSum, c.PrincipalAmount)
 	}
 }
-
-func strPtr(s string) *string { return &s }

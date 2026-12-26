@@ -2,6 +2,7 @@ package deposit_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func TestCreateDepositAndPostInterest(t *testing.T) {
 	if profile == nil || profile.InterestReceived != 10 {
 		t.Fatalf("interest received %+v", profile)
 	}
-	if _, err := deposit.PostManual(ctx, mgr.DB(), userID, acc.ID, opened, opened, nil, deposit.NewCalendar("")); err != deposit.ErrOverlap {
+	if _, err := deposit.PostManual(ctx, mgr.DB(), userID, acc.ID, opened, opened, nil, deposit.NewCalendar("")); !errors.Is(err, deposit.ErrOverlap) {
 		t.Fatalf("overlap err %v", err)
 	}
 }
@@ -288,7 +289,7 @@ func TestOpenedOnFutureRejected(t *testing.T) {
 		Name: "Будущий", Type: "deposit", InitialBalance: 0,
 		Deposit: &deposit.Input{OpenedOn: "2099-01-01"},
 	})
-	if err != deposit.ErrFutureDate {
+	if !errors.Is(err, deposit.ErrFutureDate) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -567,6 +568,90 @@ func TestRunDuePostsTodayAfterInterestTime(t *testing.T) {
 	days := interestDays(t, ctx, mgr, userID, acc.ID)
 	if len(days) != 1 || days[0] != "2026-12-25" {
 		t.Fatalf("want only today, got %v", days)
+	}
+}
+
+func TestPostManualUsesInterestTimeLocal(t *testing.T) {
+	mgr := db.OpenTestManager(t)
+	defer mgr.Close()
+	ctx := context.Background()
+	userID, err := auth.CreateUser(ctx, mgr.DB(), "dep-hhmm", "hash", "Dep", false, auth.UserStatusActive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.DB().ExecContext(ctx, `UPDATE users SET timezone = 'UTC' WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	rate := 36.5
+	period := deposit.PeriodDay
+	opened := "2026-01-15"
+	hhmm := "10:30"
+	acc, err := wallet.Create(ctx, mgr.DB(), userID, wallet.CreateInput{
+		Name: "Вклад", Type: "deposit", InitialBalance: 100_00,
+		Deposit: &deposit.Input{
+			OpenedOn: opened, InterestRate: &rate, InterestPeriod: &period,
+			InterestTimeLocal: &hhmm, RateEffectiveFrom: opened,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deposit.PostManual(ctx, mgr.DB(), userID, acc.ID, opened, opened, nil, deposit.NewCalendar("")); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := transaction.List(ctx, mgr.DB(), userID, transaction.ListFilters{WalletID: acc.ID, Limit: 5, Page: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Data) != 1 || !strings.HasSuffix(listed.Data[0].TransactionDate, "10:30:00") {
+		t.Fatalf("date %v", listed.Data)
+	}
+}
+
+func TestRunDueWaitsForCustomInterestTime(t *testing.T) {
+	mgr := db.OpenTestManager(t)
+	defer mgr.Close()
+	ctx := context.Background()
+	userID, err := auth.CreateUser(ctx, mgr.DB(), "dep-due-hhmm", "hash", "Dep", false, auth.UserStatusActive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.DB().ExecContext(ctx, `UPDATE users SET timezone = 'UTC' WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	rate := 36.5
+	period := deposit.PeriodDay
+	opened := "2026-12-13"
+	hhmm := "10:30"
+	acc, err := wallet.Create(ctx, mgr.DB(), userID, wallet.CreateInput{
+		Name: "Вклад", Type: "deposit", InitialBalance: 100_00,
+		Deposit: &deposit.Input{
+			OpenedOn: opened, InterestRate: &rate, InterestPeriod: &period,
+			InterestTimeLocal: &hhmm, RateEffectiveFrom: opened,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := time.Date(2026, 12, 25, 10, 29, 0, 0, time.UTC)
+	if err := deposit.RunDue(ctx, mgr.DB(), userID, "UTC", before, deposit.NewCalendar("")); err != nil {
+		t.Fatal(err)
+	}
+	if days := interestDays(t, ctx, mgr, userID, acc.ID); len(days) != 0 {
+		t.Fatalf("before interest time %v", days)
+	}
+
+	after := time.Date(2026, 12, 25, 10, 30, 0, 0, time.UTC)
+	if err := deposit.RunDue(ctx, mgr.DB(), userID, "UTC", after, deposit.NewCalendar("")); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := transaction.List(ctx, mgr.DB(), userID, transaction.ListFilters{WalletID: acc.ID, Limit: 5, Page: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Data) != 1 || listed.Data[0].TransactionDate != "2026-12-25 10:30:00" {
+		t.Fatalf("want today 10:30, got %v", listed.Data)
 	}
 }
 

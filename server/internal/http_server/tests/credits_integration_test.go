@@ -35,7 +35,7 @@ func TestCreateCreditWithSchedule(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Ипотека-счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Ипотека",
 		"principal_amount":    "100000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -45,15 +45,15 @@ func TestCreateCreditWithSchedule(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	if credit["id"] == nil {
+	if c["id"] == nil {
 		t.Fatal("expected credit id")
 	}
-	schedule, ok := credit["schedule"].([]any)
+	schedule, ok := c["schedule"].([]any)
 	if !ok || len(schedule) != 12 {
-		t.Fatalf("expected 12 schedule entries, got %v", credit["schedule"])
+		t.Fatalf("expected 12 schedule entries, got %v", c["schedule"])
 	}
-	if remaining, ok := credit["remaining_amount"].(float64); !ok || int64(remaining) != 10000000 {
-		t.Fatalf("remaining %v", credit["remaining_amount"])
+	if remaining, ok := c["remaining_amount"].(float64); !ok || int64(remaining) != 10000000 {
+		t.Fatalf("remaining %v", c["remaining_amount"])
 	}
 	for _, item := range schedule {
 		row := item.(map[string]any)
@@ -125,7 +125,7 @@ func TestCreateCreditWithoutAutoTransactions(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"principal_amount":    "10000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
 		"term_months":         3,
@@ -134,7 +134,7 @@ func TestCreateCreditWithoutAutoTransactions(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"create_transactions": false,
 	})
-	for _, item := range credit["schedule"].([]any) {
+	for _, item := range c["schedule"].([]any) {
 		row := item.(map[string]any)
 		if row["kind"] == "scheduled" && row["transaction_id"] != nil {
 			t.Fatal("expected no transaction_id when create_transactions is false")
@@ -148,7 +148,7 @@ func TestCreateCreditRetroactiveWithAutoTransactions(t *testing.T) {
 	accID := createTestWallet(t, env, "Ретро-счёт")
 
 	issueDate := time.Now().UTC().AddDate(0, -3, 0).Format("2006-01-02 00:00:00")
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"principal_amount":    "12000.00",
 		"issue_date":          issueDate,
 		"term_months":         12,
@@ -159,7 +159,7 @@ func TestCreateCreditRetroactiveWithAutoTransactions(t *testing.T) {
 		"create_transactions": true,
 	})
 	var retroWithoutTx, pendingWithoutTx int
-	for _, item := range credit["schedule"].([]any) {
+	for _, item := range c["schedule"].([]any) {
 		row := item.(map[string]any)
 		if row["kind"] == "retroactive" {
 			if row["transaction_id"] != nil {
@@ -187,7 +187,7 @@ func TestRepairEmptyCreditSchedule(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"principal_amount":    "12000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
 		"term_months":         6,
@@ -195,7 +195,7 @@ func TestRepairEmptyCreditSchedule(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"create_transactions": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	if _, err := env.db.Exec("DELETE FROM credit_payments WHERE credit_id = $1", creditID); err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ func TestPayScheduledPaymentCreatesFutureTransaction(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -249,7 +249,7 @@ func TestPayScheduledPaymentCreatesFutureTransaction(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	payDate := time.Now().UTC().Format("2006-01-02 15:04:05")
 
@@ -323,7 +323,7 @@ func TestDeleteCreditPaymentTransaction(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -332,7 +332,7 @@ func TestDeleteCreditPaymentTransaction(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	payDate := time.Now().UTC().Format("2006-01-02 15:04:05")
 
@@ -410,7 +410,7 @@ func TestDeleteCreditPaymentRow(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -419,10 +419,10 @@ func TestDeleteCreditPaymentRow(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	var pendingID string
-	for _, item := range credit["schedule"].([]any) {
+	for _, item := range c["schedule"].([]any) {
 		row := item.(map[string]any)
 		if row["kind"] == "scheduled" && row["is_applied"] != true {
 			pendingID = row["id"].(string)
@@ -448,7 +448,7 @@ func TestDeleteAppliedScheduledPaymentRestoresRow(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, -1, 0).Format("2006-01-02 00:00:00"),
@@ -457,8 +457,8 @@ func TestDeleteAppliedScheduledPaymentRestoresRow(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
-	beforeLen := len(credit["schedule"].([]any))
+	creditID := c["id"].(string)
+	beforeLen := len(c["schedule"].([]any))
 
 	payDate := time.Now().UTC().Format("2006-01-02 15:04:05")
 	payBody, _ := json.Marshal(map[string]any{
@@ -536,7 +536,7 @@ func TestFutureCreditPaymentAffectsDashboardForecast(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "WB")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().Format("2006-01-02 00:00:00"),
@@ -545,7 +545,7 @@ func TestFutureCreditPaymentAffectsDashboardForecast(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	payDate := time.Now().UTC().Add(2 * time.Hour).Format("2006-01-02 15:04:05")
 	payBody, _ := json.Marshal(map[string]any{
@@ -613,12 +613,12 @@ func TestFutureCreditPaymentAffectsDashboardForecast(t *testing.T) {
 	if txDate.Before(monthStartTime) || txDate.After(monthEndTime) {
 		t.Fatalf("tx date %s outside month [%s..%s]", txDateRaw, monthStart, monthEnd)
 	}
-	var affects int
+	var affects bool
 	if err := env.db.QueryRow("SELECT affects_balance FROM transactions WHERE id = $1", txID).Scan(&affects); err != nil {
 		t.Fatal(err)
 	}
-	if affects != 1 {
-		t.Fatalf("expected affects_balance=1, got %d", affects)
+	if !affects {
+		t.Fatalf("expected affects_balance=true, got %v", affects)
 	}
 
 	dashResp, err := env.authedRequest(http.MethodGet, "/api/v2/dashboard", nil)
@@ -661,7 +661,7 @@ func TestUnpaidCreditPaymentAffectsDashboardForecast(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "WB")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Потреб",
 		"principal_amount":    "50000.00",
 		"issue_date":          time.Now().UTC().Format("2006-01-02 00:00:00"),
@@ -685,7 +685,7 @@ func TestUnpaidCreditPaymentAffectsDashboardForecast(t *testing.T) {
 		t.Fatal(err)
 	}
 	var unpaid int64
-	for _, item := range credit["schedule"].([]any) {
+	for _, item := range c["schedule"].([]any) {
 		row := item.(map[string]any)
 		if row["kind"] != "scheduled" || row["is_applied"] == true {
 			continue
@@ -754,7 +754,7 @@ func TestChangeDebitWallet(t *testing.T) {
 	acc1 := createTestWallet(t, env, "Счёт 1")
 	acc2 := createTestWallet(t, env, "Счёт 2")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":             "Тест",
 		"principal_amount": "30000.00",
 		"issue_date":       time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -762,7 +762,7 @@ func TestChangeDebitWallet(t *testing.T) {
 		"interest_rate":    0,
 		"debit_wallet_id":  acc1,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	body, _ := json.Marshal(map[string]any{"debit_wallet_id": acc2})
 	resp, err := env.authedRequest(http.MethodPut, "/api/v2/credits/"+creditID, bytes.NewReader(body))
@@ -785,7 +785,7 @@ func TestDeleteCreditKeepTransactions(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Удаляемый",
 		"principal_amount":    "20000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -794,7 +794,7 @@ func TestDeleteCreditKeepTransactions(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": false,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	payDate := time.Now().UTC().Format("2006-01-02 15:04:05")
 	payBody, _ := json.Marshal(map[string]any{"amount": "2000.00", "payment_date": payDate})
@@ -844,7 +844,7 @@ func TestDeleteCreditCascade(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"principal_amount":    "30000.00",
 		"issue_date":          time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
 		"term_months":         6,
@@ -852,7 +852,7 @@ func TestDeleteCreditCascade(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"create_transactions": true,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	payDate := time.Now().UTC().Format("2006-01-02 15:04:05")
 
@@ -917,7 +917,7 @@ func TestRetroactiveCreditNoTransactions(t *testing.T) {
 	_ = json.NewDecoder(balBefore.Body).Decode(&bal1)
 	balBefore.Body.Close()
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":                "Старый кредит",
 		"principal_amount":    "60000.00",
 		"issue_date":          "2022-01-01 00:00:00",
@@ -926,10 +926,10 @@ func TestRetroactiveCreditNoTransactions(t *testing.T) {
 		"debit_wallet_id":     accID,
 		"added_retroactively": true,
 	})
-	if credit["added_retroactively"] != true {
+	if c["added_retroactively"] != true {
 		t.Fatal("expected added_retroactively")
 	}
-	schedule := credit["schedule"].([]any)
+	schedule := c["schedule"].([]any)
 	retroCount := 0
 	for _, item := range schedule {
 		row := item.(map[string]any)
@@ -970,7 +970,7 @@ func TestCompleteWithoutBalanceCreatesTransaction(t *testing.T) {
 	_ = json.NewDecoder(balBefore.Body).Decode(&bal1)
 	balBefore.Body.Close()
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":             "Завершение без баланса",
 		"principal_amount": "10000.00",
 		"issue_date":       time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -978,7 +978,7 @@ func TestCompleteWithoutBalanceCreatesTransaction(t *testing.T) {
 		"interest_rate":    0,
 		"debit_wallet_id":  accID,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	closeBody, _ := json.Marshal(map[string]any{
 		"affects_balance": false,
@@ -1038,7 +1038,7 @@ func TestCloseCreditHidesFromActive(t *testing.T) {
 	env.login(t, "admin", "secret123")
 	accID := createTestWallet(t, env, "Счёт")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":             "Закрываемый",
 		"principal_amount": "10000.00",
 		"issue_date":       time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02 00:00:00"),
@@ -1046,7 +1046,7 @@ func TestCloseCreditHidesFromActive(t *testing.T) {
 		"interest_rate":    0,
 		"debit_wallet_id":  accID,
 	})
-	creditID := credit["id"].(string)
+	creditID := c["id"].(string)
 
 	closeBody, _ := json.Marshal(map[string]any{
 		"affects_balance": false,
@@ -1105,7 +1105,7 @@ func TestCreateCreditManualSchedule(t *testing.T) {
 	d2 := time.Now().UTC().AddDate(0, 2, 0).Format("2006-01-02 15:04:05")
 	d3 := time.Now().UTC().AddDate(0, 3, 0).Format("2006-01-02 15:04:05")
 
-	credit := createCredit(t, env, map[string]any{
+	c := createCredit(t, env, map[string]any{
 		"name":             "Ручной график",
 		"principal_amount": "30000.00",
 		"issue_date":       time.Now().UTC().Format("2006-01-02 00:00:00"),
@@ -1119,10 +1119,10 @@ func TestCreateCreditManualSchedule(t *testing.T) {
 			{"payment_date": d3, "amount": "10000.00"},
 		},
 	})
-	if credit["payment_interval"] != "manual" {
-		t.Fatalf("expected manual interval, got %v", credit["payment_interval"])
+	if c["payment_interval"] != "manual" {
+		t.Fatalf("expected manual interval, got %v", c["payment_interval"])
 	}
-	schedule := credit["schedule"].([]any)
+	schedule := c["schedule"].([]any)
 	if len(schedule) != 3 {
 		t.Fatalf("expected 3 payments, got %d", len(schedule))
 	}
@@ -1208,7 +1208,7 @@ func TestCreditApplyDueUsesDebitTimeForTransaction(t *testing.T) {
 		UPDATE credit_payments SET payment_date = (utc_now_text()::timestamp + interval '-1 day')::text
 		WHERE id = (
 			SELECT id FROM credit_payments
-			WHERE credit_id = $1 AND is_applied = 0 AND kind = 'scheduled' LIMIT 1
+			WHERE credit_id = $1 AND is_applied = FALSE AND kind = 'scheduled' LIMIT 1
 		)`, creditID)
 	if err != nil {
 		t.Fatal(err)

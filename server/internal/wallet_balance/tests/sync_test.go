@@ -68,14 +68,14 @@ func TestComputeAllAsOfCutoff(t *testing.T) {
 	}
 	_, err = sqlDB.ExecContext(ctx, `
 		INSERT INTO transactions (id, user_id, wallet_id, type, kind, amount, affects_balance, transaction_date, created_at, updated_at)
-		VALUES ('tx-jan', $1, $2, 'expense', 'manual', 10000, 1, '2026-01-10 11:00:00', utc_now_text(), utc_now_text())`,
+		VALUES ('tx-jan', $1, $2, 'expense', 'manual', 10000, TRUE, '2026-01-10 11:00:00', utc_now_text(), utc_now_text())`,
 		userID, walletID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = sqlDB.ExecContext(ctx, `
 		INSERT INTO transactions (id, user_id, wallet_id, type, kind, amount, affects_balance, transaction_date, created_at, updated_at)
-		VALUES ('tx-feb', $1, $2, 'expense', 'manual', 5000, 1, '2026-02-15 11:00:00', utc_now_text(), utc_now_text())`,
+		VALUES ('tx-feb', $1, $2, 'expense', 'manual', 5000, TRUE, '2026-02-15 11:00:00', utc_now_text(), utc_now_text())`,
 		userID, walletID)
 	if err != nil {
 		t.Fatal(err)

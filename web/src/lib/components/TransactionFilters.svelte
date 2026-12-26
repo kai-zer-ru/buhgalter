@@ -65,9 +65,7 @@
 	]);
 
 	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
-	const scopedCategories = $derived(
-		walletId ? refsForWallet(selectedAcc, categories) : categories
-	);
+	const scopedCategories = $derived(walletId ? refsForWallet(selectedAcc, categories) : categories);
 	const scopedMerchants = $derived(walletId ? refsForWallet(selectedAcc, shops) : shops);
 	const scopedTags = $derived(walletId ? refsForWallet(selectedAcc, tags) : tags);
 	const filteredCategories = $derived(

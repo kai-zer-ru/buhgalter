@@ -652,7 +652,7 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	var walletID, amountMin, amountMax, dateFrom, dateTo interface{}
+	var walletID, amountMin, amountMax, dateFrom, dateTo any
 	if f.WalletID != nil {
 		walletID = *f.WalletID
 	}
@@ -714,10 +714,7 @@ func ListCandidates(ctx context.Context, db *sql.DB, userID, subscriptionID stri
 	if f.Offset > total {
 		f.Offset = total
 	}
-	end := f.Offset + f.Limit
-	if end > total {
-		end = total
-	}
+	end := min(f.Offset+f.Limit, total)
 	return CandidateResult{Items: items[f.Offset:end], Total: total}, nil
 }
 

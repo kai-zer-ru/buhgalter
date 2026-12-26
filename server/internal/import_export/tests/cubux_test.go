@@ -136,7 +136,7 @@ func TestMapCubuxIncomeRow(t *testing.T) {
 
 func TestPreview1CSV(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	data, err := os.ReadFile(filepath.Join(root, "1.csv"))
+	data, err := os.ReadFile(filepath.Join(root, "for_dev/1.csv"))
 	if err != nil {
 		t.Skip("1.csv not in repo root")
 	}

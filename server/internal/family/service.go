@@ -232,7 +232,7 @@ func CreateInvite(ctx context.Context, db *sql.DB, scope auth.Scope, baseURL str
 	q := sqlcdb.New(db)
 	expires := time.Now().UTC().Add(inviteTTL).Format(time.RFC3339)
 	var last error
-	for i := 0; i < inviteAttempts; i++ {
+	for range inviteAttempts {
 		code, err := GenerateInviteCode()
 		if err != nil {
 			return Invite{}, err

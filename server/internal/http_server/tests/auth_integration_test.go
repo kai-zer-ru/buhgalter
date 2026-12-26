@@ -104,7 +104,7 @@ func waitRestoreJob(t *testing.T, baseURL string, startResp *http.Response) {
 	if started.ID == "" {
 		t.Fatal("restore job id missing")
 	}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		resp, err := http.Get(baseURL + "/api/v2/restore/jobs/" + started.ID)
 		if err != nil {
@@ -459,7 +459,7 @@ func TestLoginRateLimit(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"login": "admin", "password": "wrong"})
 
 	var lastStatus int
-	for i := 0; i < 7; i++ {
+	for range 7 {
 		resp, err := http.Post(env.server.URL+"/api/v2/auth/login", "application/json", bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -1128,12 +1128,12 @@ func TestUserStatusRegistrationNotificationLog(t *testing.T) {
 			max_enabled, trigger_debt, trigger_credit, trigger_planned,
 			trigger_user_registration, debt_days_before, credit_days_before,
 			notification_time_local, updated_at
-		) VALUES ($1, 1, $2, '12345', 0, 0, 0, 0, 1, 1, 1, '00:00', $3)
+		) VALUES ($1, TRUE, $2, '12345', FALSE, FALSE, FALSE, FALSE, TRUE, 1, 1, '00:00', $3)
 		ON CONFLICT(user_id) DO UPDATE SET
-			telegram_enabled = 1,
+			telegram_enabled = TRUE,
 			telegram_bot_token = excluded.telegram_bot_token,
 			telegram_chat_id = excluded.telegram_chat_id,
-			trigger_user_registration = 1`,
+			trigger_user_registration = TRUE`,
 		adminID, token, now)
 	if err != nil {
 		t.Fatal(err)

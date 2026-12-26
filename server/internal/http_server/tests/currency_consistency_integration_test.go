@@ -312,9 +312,9 @@ func TestAutoTopupSourceCurrency(t *testing.T) {
 		"auto_topup_source_wallet_id": src.ID,
 	})
 	assertErrorMessage(t, status, raw, http.StatusBadRequest, msgCurrencyMismatch)
-	var enabled int
-	if err := env.db.QueryRow(`SELECT auto_topup_enabled FROM wallets WHERE id = $1`, dst.ID).Scan(&enabled); err != nil || enabled != 0 {
-		t.Fatalf("auto topup enabled %d err %v", enabled, err)
+	var enabled bool
+	if err := env.db.QueryRow(`SELECT auto_topup_enabled FROM wallets WHERE id = $1`, dst.ID).Scan(&enabled); err != nil || enabled {
+		t.Fatalf("auto topup enabled %v err %v", enabled, err)
 	}
 }
 
@@ -427,7 +427,7 @@ func TestCreditPaymentWalletCurrency(t *testing.T) {
 	assertErrorMessage(t, status, raw, http.StatusBadRequest, msgCurrencyMismatch)
 
 	var n int
-	if err := env.db.QueryRow(`SELECT COUNT(*) FROM credit_payments WHERE credit_id = $1 AND is_applied = 1`, credit["id"]).Scan(&n); err != nil || n != 0 {
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM credit_payments WHERE credit_id = $1 AND is_applied = TRUE`, credit["id"]).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("applied payments %d err %v", n, err)
 	}
 }
@@ -579,10 +579,11 @@ func TestAutoTopupSameCurrencySucceeds(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("enable auto topup status %d: %s", status, raw)
 	}
-	var enabled int
-	if err := env.db.QueryRow(`SELECT auto_topup_enabled FROM wallets WHERE id = $1`, dst.ID).Scan(&enabled); err != nil || enabled != 1 {
-		t.Fatalf("auto topup enabled %d err %v", enabled, err)
+	var enabled bool
+	if err := env.db.QueryRow(`SELECT auto_topup_enabled FROM wallets WHERE id = $1`, dst.ID).Scan(&enabled); err != nil || !enabled {
+		t.Fatalf("auto topup enabled %v err %v", enabled, err)
 	}
+
 }
 
 func TestInboxAndListCarryUsdCurrency(t *testing.T) {

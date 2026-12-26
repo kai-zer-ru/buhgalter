@@ -2,11 +2,7 @@
 	import EntityLink from '$lib/components/EntityLink.svelte';
 	import type { Transaction } from '$lib/api/client';
 	import { _ } from 'svelte-i18n';
-	import {
-		transferWalletIds,
-		transferRoute,
-		type WalletLabelMode
-	} from '$lib/transaction-display';
+	import { transferWalletIds, transferRoute, type WalletLabelMode } from '$lib/transaction-display';
 
 	let {
 		tx,

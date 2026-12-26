@@ -123,9 +123,6 @@ export async function executeArchiveWallet(
 	return archiveWallet(acc.id, transferToWalletId);
 }
 
-export async function executeDeleteWallet(
-	acc: Wallet,
-	transferToWalletId?: string
-): Promise<void> {
+export async function executeDeleteWallet(acc: Wallet, transferToWalletId?: string): Promise<void> {
 	await deleteWallet(acc.id, transferToWalletId);
 }

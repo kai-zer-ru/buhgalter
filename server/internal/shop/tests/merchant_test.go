@@ -3,6 +3,7 @@ package shop_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
@@ -66,7 +67,7 @@ func TestMerchantCRUDAndResolve(t *testing.T) {
 	if err := shop.Delete(ctx, database, userID, m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shop.Get(ctx, database, userID, m.ID); err != shop.ErrNotFound {
+	if _, err := shop.Get(ctx, database, userID, m.ID); !errors.Is(err, shop.ErrNotFound) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
@@ -135,11 +136,11 @@ func TestShopAliasesResolveAndRename(t *testing.T) {
 		t.Fatalf("new name id=%v err=%v", createdID, err)
 	}
 
-	if _, err := shop.CreateWithAliases(ctx, database, userID, "Дикси", "default", []string{"магнит"}); err != shop.ErrNameTaken {
+	if _, err := shop.CreateWithAliases(ctx, database, userID, "Дикси", "default", []string{"магнит"}); !errors.Is(err, shop.ErrNameTaken) {
 		t.Fatalf("alias vs primary: %v", err)
 	}
 	otherAliases := []string{"pyaterochka"}
-	if _, err := shop.CreateWithAliases(ctx, database, userID, "Перекрёсток", "default", otherAliases); err != shop.ErrNameTaken {
+	if _, err := shop.CreateWithAliases(ctx, database, userID, "Перекрёсток", "default", otherAliases); !errors.Is(err, shop.ErrNameTaken) {
 		t.Fatalf("alias vs alias: %v", err)
 	}
 

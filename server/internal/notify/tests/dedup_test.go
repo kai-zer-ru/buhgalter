@@ -23,7 +23,7 @@ func TestDedupExistsCompositeKey(t *testing.T) {
 
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'dedup', 'hash', 'Dedup', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'dedup', 'hash', 'Dedup', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now, now)
 	if err != nil {
 		t.Fatal(err)

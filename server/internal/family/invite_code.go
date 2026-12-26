@@ -15,7 +15,7 @@ func GenerateInviteCode() (string, error) {
 	n := len(inviteAlphabet)
 	limit := 256 - (256 % n)
 	buf := make([]byte, 1)
-	for i := 0; i < inviteRawLen; i++ {
+	for i := range inviteRawLen {
 		for {
 			if _, err := rand.Read(buf); err != nil {
 				return "", err

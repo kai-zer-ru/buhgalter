@@ -3,6 +3,7 @@ package deposit
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/money"
@@ -48,7 +49,7 @@ func LoadProfiles(ctx context.Context, db sqlcdb.DBTX, walletIDs []string, balan
 
 func LoadOne(ctx context.Context, db sqlcdb.DBTX, walletID string, balance int64) (*Profile, error) {
 	row, err := sqlcdb.New(db).GetDeposit(ctx, walletID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

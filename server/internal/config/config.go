@@ -55,7 +55,7 @@ func Load(version, installMethod, buildCommit, buildTime string) (Config, error)
 
 	// "*" reflects request Origin (required with session cookies; literal "*" is forbidden with credentials).
 	origins := envOr("BUHGALTER_CORS_ORIGINS", "*")
-	for _, o := range strings.Split(origins, ",") {
+	for o := range strings.SplitSeq(origins, ",") {
 		o = strings.TrimSpace(o)
 		if o != "" {
 			cfg.CORSOrigins = append(cfg.CORSOrigins, o)

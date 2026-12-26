@@ -128,7 +128,7 @@ func TestCreateUpdateDeleteExpense(t *testing.T) {
 		CategoryID:      &env.incomeID,
 		TransactionDate: past,
 	})
-	if err != transaction.ErrTypeChange {
+	if !errors.Is(err, transaction.ErrTypeChange) {
 		t.Fatalf("expected ErrTypeChange, got %v", err)
 	}
 
@@ -150,7 +150,7 @@ func TestCreateUpdateDeleteExpense(t *testing.T) {
 	if err := transaction.DeleteOwned(ctx, database, []string{env.userID}, env.userID, tx.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := transaction.GetByID(ctx, database, env.userID, tx.ID); err != transaction.ErrNotFound {
+	if _, err := transaction.GetByID(ctx, database, env.userID, tx.ID); !errors.Is(err, transaction.ErrNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 }
@@ -190,14 +190,14 @@ func TestCreateValidationErrors(t *testing.T) {
 	_, err := transaction.Create(ctx, database, env.userID, transaction.CreateInput{
 		WalletID: env.walletID, Type: "transfer", Amount: 100, TransactionDate: past,
 	})
-	if err != transaction.ErrInvalidType {
+	if !errors.Is(err, transaction.ErrInvalidType) {
 		t.Fatalf("expected ErrInvalidType, got %v", err)
 	}
 
 	_, err = transaction.Create(ctx, database, env.userID, transaction.CreateInput{
 		WalletID: env.walletID, Type: "expense", Amount: 0, TransactionDate: past,
 	})
-	if err != transaction.ErrInvalidAmount {
+	if !errors.Is(err, transaction.ErrInvalidAmount) {
 		t.Fatalf("expected ErrInvalidAmount, got %v", err)
 	}
 }
@@ -242,7 +242,7 @@ func TestTransferCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = transaction.GetTransferOwned(ctx, database, []string{env.userID}, env.userID, tr.GroupID)
-	if err != transaction.ErrTransferNotFound {
+	if !errors.Is(err, transaction.ErrTransferNotFound) {
 		t.Fatalf("expected transfer not found, got %v", err)
 	}
 }
@@ -897,7 +897,7 @@ func TestCreditCardConcurrentPaymentsMayBothExceedLimit(t *testing.T) {
 	const n = 2
 	errs := make([]error, n)
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -944,14 +944,23 @@ func TestCreateRollsBackWhenTagsFail(t *testing.T) {
 	database := handle.DB()
 	ctx := context.Background()
 	if _, err := database.Exec(`
-		CREATE TRIGGER test_fail_tx_tags
-		AFTER INSERT ON transaction_tags
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-tags');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_tx_tags()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-tags';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := database.Exec(`
+	CREATE TRIGGER test_fail_tx_tags
+	AFTER INSERT ON transaction_tags
+	FOR EACH ROW EXECUTE FUNCTION test_fail_tx_tags();
+`); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err := transaction.Create(ctx, database, env.userID, transaction.CreateInput{
 		WalletID:        env.walletID,
 		Type:            "expense",
@@ -973,14 +982,23 @@ func TestCreateRollsBackWhenBalanceRefreshFails(t *testing.T) {
 	database := handle.DB()
 	ctx := context.Background()
 	if _, err := database.Exec(`
-		CREATE TRIGGER test_fail_balance_refresh
-		AFTER UPDATE OF current_balance ON wallets
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-refresh');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_balance_refresh()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-refresh';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := database.Exec(`
+	CREATE TRIGGER test_fail_balance_refresh
+	AFTER UPDATE OF current_balance ON wallets
+	FOR EACH ROW EXECUTE FUNCTION test_fail_balance_refresh();
+`); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err := transaction.Create(ctx, database, env.userID, transaction.CreateInput{
 		WalletID:        env.walletID,
 		Type:            "expense",
@@ -1012,14 +1030,23 @@ func TestUpdateRollsBackWhenTagsFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`
-		CREATE TRIGGER test_fail_tx_tags_update
-		AFTER INSERT ON transaction_tags
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-tags');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_tx_tags_update()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-tags';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := database.Exec(`
+	CREATE TRIGGER test_fail_tx_tags_update
+	AFTER INSERT ON transaction_tags
+	FOR EACH ROW EXECUTE FUNCTION test_fail_tx_tags_update();
+`); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err = transaction.UpdateOwned(ctx, database, []string{env.userID}, env.userID, tx.ID, transaction.UpdateInput{
 		WalletID:        env.walletID,
 		Type:            "expense",
@@ -1046,14 +1073,23 @@ func TestCreateTransferRollsBackWhenBalanceRefreshFails(t *testing.T) {
 	database := handle.DB()
 	ctx := context.Background()
 	if _, err := database.Exec(`
-		CREATE TRIGGER test_fail_transfer_refresh
-		AFTER UPDATE OF current_balance ON wallets
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-refresh');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_transfer_refresh()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-refresh';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := database.Exec(`
+	CREATE TRIGGER test_fail_transfer_refresh
+	AFTER UPDATE OF current_balance ON wallets
+	FOR EACH ROW EXECUTE FUNCTION test_fail_transfer_refresh();
+`); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err := transaction.CreateTransfer(ctx, database, env.userID, transaction.TransferInput{
 		FromWalletID:    env.walletID,
 		ToWalletID:      env.wallet2,

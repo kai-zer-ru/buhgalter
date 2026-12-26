@@ -314,10 +314,7 @@ func TestFamilyAcceptRaceAndExpired(t *testing.T) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, login := range []string{"alice1", "alice2"} {
-		login := login
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			req, _ := http.NewRequest(http.MethodPost, env.server.URL+"/api/v2/auth/login", bytes.NewReader(mustJSON(map[string]string{"login": login, "password": "password1"})))
 			req.Header.Set("Content-Type", "application/json")
 			lr, err := http.DefaultClient.Do(req)
@@ -342,7 +339,7 @@ func TestFamilyAcceptRaceAndExpired(t *testing.T) {
 			statuses = append(statuses, ar.StatusCode)
 			mu.Unlock()
 			ar.Body.Close()
-		}()
+		})
 	}
 	wg.Wait()
 	ok, bad := 0, 0

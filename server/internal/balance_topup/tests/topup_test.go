@@ -3,6 +3,7 @@ package balance_topup_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -347,7 +348,7 @@ func TestUpdateRejectsAutoTopupForCash(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for cash auto topup")
 	}
-	if err != wallet.ErrAutoTopupNotAllowed {
+	if !errors.Is(err, wallet.ErrAutoTopupNotAllowed) {
 		t.Fatalf("got %v, want ErrAutoTopupNotAllowed", err)
 	}
 }

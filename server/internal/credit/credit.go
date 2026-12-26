@@ -236,8 +236,6 @@ func calculatedMonthlyPayment(principal int64, termMonths int, interestRate floa
 	return monthly
 }
 
-// Only an exact match counts as "no override": a whole-ruble truncation of the calculated
-// amount (e.g. 323.00 vs 323.83) is a real user edit and must be applied.
 func ResolvesToCalculatedPayment(calculated, userMonthly int64) bool {
 	return userMonthly == calculated
 }

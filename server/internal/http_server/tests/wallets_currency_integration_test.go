@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"testing"
 
@@ -283,9 +284,7 @@ func assertNoWalletTransactions(t *testing.T, env *testEnv, walletID string) {
 func assertCurrencyLocked(t *testing.T, env *testEnv, acc currencyWallet, extra map[string]any) {
 	t.Helper()
 	body := map[string]any{"name": acc.Name, "currency": "USD"}
-	for k, v := range extra {
-		body[k] = v
-	}
+	maps.Copy(body, extra)
 	status, raw := currencyDo(t, env, http.MethodPut, "/api/v2/wallets/"+acc.ID, body)
 	assertErrorMessage(t, status, raw, http.StatusBadRequest, msgCurrencyLocked)
 }

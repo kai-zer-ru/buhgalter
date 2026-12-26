@@ -386,8 +386,8 @@ func TestBudgetCopyForwardPicksActiveOrLatestInactive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		insertRawBudget(t, ctx, sqlDB, "old-inactive", userID, "Старый", budget.ScopeCategory, &cat, nil, 1_500, next, 1, 0, "2026-01-01 00:00:00")
-		insertRawBudget(t, ctx, sqlDB, "new-inactive", userID, "Поздний", budget.ScopeCategory, &cat, nil, 1_600, next, 1, 0, "2026-06-01 00:00:00")
+		insertRawBudget(t, ctx, sqlDB, "old-inactive", userID, "Старый", budget.ScopeCategory, &cat, nil, 1_500, next, true, false, "2026-01-01 00:00:00")
+		insertRawBudget(t, ctx, sqlDB, "new-inactive", userID, "Поздний", budget.ScopeCategory, &cat, nil, 1_600, next, true, false, "2026-06-01 00:00:00")
 		if _, err := budget.Update(ctx, sqlDB, userID, src.ID, budget.Input{
 			Name: "Обновлённый", Scope: budget.ScopeCategory, CategoryID: &cat,
 			Amount: 8_000, AlertAtPercent: 90, IsActive: false, CopyForward: true,
@@ -417,8 +417,8 @@ func TestBudgetCopyForwardPicksActiveOrLatestInactive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		insertRawBudget(t, ctx, sqlDB, "pref-active", userID, "Активная цель", budget.ScopeCategory, &otherID, nil, 2_000, next, 1, 1, "2026-01-01 00:00:00")
-		insertRawBudget(t, ctx, sqlDB, "pref-inactive", userID, "Новее неактивная", budget.ScopeCategory, &otherID, nil, 2_100, next, 1, 0, "2026-08-01 00:00:00")
+		insertRawBudget(t, ctx, sqlDB, "pref-active", userID, "Активная цель", budget.ScopeCategory, &otherID, nil, 2_000, next, true, true, "2026-01-01 00:00:00")
+		insertRawBudget(t, ctx, sqlDB, "pref-inactive", userID, "Новее неактивная", budget.ScopeCategory, &otherID, nil, 2_100, next, true, false, "2026-08-01 00:00:00")
 		if _, err := budget.Update(ctx, sqlDB, userID, src.ID, budget.Input{
 			Name: "С источника", Scope: budget.ScopeCategory, CategoryID: &otherID,
 			Amount: 6_000, AlertAtPercent: 90, IsActive: false, CopyForward: true,
@@ -450,7 +450,7 @@ func TestBudgetCopyForwardReadDoesNotWrite(t *testing.T) {
 	ctx, sqlDB, userID, _, categoryID := seedBudgetEnv(t)
 	month, next, _ := adjacentMonths(t, ctx, sqlDB, userID)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "flagged-source", userID, "Уже включён", budget.ScopeCategory, &cat, nil, 10_000, month, 1, 1, "2026-10-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "flagged-source", userID, "Уже включён", budget.ScopeCategory, &cat, nil, 10_000, month, true, true, "2026-10-01 00:00:00")
 	if len(mustList(t, ctx, sqlDB, userID, next)) != 0 {
 		t.Fatal("list created a next month")
 	}
@@ -490,7 +490,7 @@ func TestBudgetCopyForwardConcurrentSave(t *testing.T) {
 	const workers = 8
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		wg.Add(1)
 		go func(amount int64) {
 			defer wg.Done()
@@ -680,10 +680,10 @@ func TestBudgetCopyForwardFirstOfMonthSourceRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherID := other.ID
-	insertRawBudget(t, ctx, sqlDB, "off-src", userID, "Выключен", budget.ScopeAllExpense, nil, nil, 1_000, "2026-11", 0, 1, "2026-11-01 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "inactive-src", userID, "Неактивный", budget.ScopeCategory, &cat, nil, 2_000, "2026-11", 1, 0, "2026-11-01 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "active-src", userID, "Активный", budget.ScopeCategory, &otherID, nil, 111, "2026-11", 1, 1, "2026-01-01 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "newer-inactive", userID, "Новее", budget.ScopeCategory, &otherID, nil, 999, "2026-11", 1, 0, "2026-08-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "off-src", userID, "Выключен", budget.ScopeAllExpense, nil, nil, 1_000, "2026-11", false, true, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "inactive-src", userID, "Неактивный", budget.ScopeCategory, &cat, nil, 2_000, "2026-11", true, false, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "active-src", userID, "Активный", budget.ScopeCategory, &otherID, nil, 111, "2026-11", true, true, "2026-01-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "newer-inactive", userID, "Новее", budget.ScopeCategory, &otherID, nil, 999, "2026-11", true, false, "2026-08-01 00:00:00")
 
 	n, err := budget.CopyMissingNextMonthOnDate(ctx, sqlDB, userID, time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC))
 	if err != nil {
@@ -714,8 +714,8 @@ func TestBudgetCopyForwardFirstOfMonthSourceRules(t *testing.T) {
 func TestBudgetCopyForwardFirstOfMonthContinuesAfterRowError(t *testing.T) {
 	ctx, sqlDB, userID, _, categoryID := seedBudgetEnv(t)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "first-row", userID, "Первый", budget.ScopeCategory, &cat, nil, 1_000, "2026-11", 1, 1, "2026-11-02 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "second-row", userID, "Второй", budget.ScopeAllExpense, nil, nil, 4_000, "2026-11", 1, 1, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "first-row", userID, "Первый", budget.ScopeCategory, &cat, nil, 1_000, "2026-11", true, true, "2026-11-02 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "second-row", userID, "Второй", budget.ScopeAllExpense, nil, nil, 4_000, "2026-11", true, true, "2026-11-01 00:00:00")
 	calls := 0
 	budget.SetCopyForwardHookForTest(func() error {
 		calls++
@@ -796,7 +796,7 @@ func TestBudgetCopyForwardScopeChangeKeepsOld(t *testing.T) {
 func TestBudgetCopyForwardFirstOfMonth(t *testing.T) {
 	ctx, sqlDB, userID, walletID, categoryID := seedBudgetEnv(t)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "nov-src", userID, "Ноябрь", budget.ScopeCategory, &cat, &walletID, 15_000, "2026-11", 1, 1, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "nov-src", userID, "Ноябрь", budget.ScopeCategory, &cat, &walletID, 15_000, "2026-11", true, true, "2026-11-01 00:00:00")
 	var notifies int
 	realtime.SetUserDataChangedHandler(func(id string) {
 		if id == userID {
@@ -841,8 +841,8 @@ func TestBudgetCopyForwardFirstOfMonth(t *testing.T) {
 func TestBudgetCopyForwardFirstOfMonthLeavesExisting(t *testing.T) {
 	ctx, sqlDB, userID, _, categoryID := seedBudgetEnv(t)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "nov-src-2", userID, "Ноябрь", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", 1, 1, "2026-11-01 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "dec-exists", userID, "Свой декабрь", budget.ScopeCategory, &cat, nil, 99_000, "2026-12", 1, 1, "2026-10-02 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "nov-src-2", userID, "Ноябрь", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", true, true, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "dec-exists", userID, "Свой декабрь", budget.ScopeCategory, &cat, nil, 99_000, "2026-12", true, true, "2026-10-02 00:00:00")
 	var notifies int
 	realtime.SetUserDataChangedHandler(func(string) { notifies++ })
 	t.Cleanup(func() { realtime.SetUserDataChangedHandler(nil) })
@@ -872,7 +872,7 @@ func TestBudgetCopyForwardFirstOfMonthLeavesExisting(t *testing.T) {
 func TestBudgetCopyForwardOtherDaysDoNotCreate(t *testing.T) {
 	ctx, sqlDB, userID, _, categoryID := seedBudgetEnv(t)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "nov-src-3", userID, "Ноябрь", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", 1, 1, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "nov-src-3", userID, "Ноябрь", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", true, true, "2026-11-01 00:00:00")
 	n, err := budget.CopyMissingNextMonthOnDate(ctx, sqlDB, userID, time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -923,13 +923,13 @@ func mustOne(t *testing.T, items []budget.Budget, name string) budget.Budget {
 	return budget.Budget{}
 }
 
-func insertRawBudget(t *testing.T, ctx context.Context, db *sql.DB, id, userID, name, scope string, categoryID, walletID *string, amount int64, month string, copyForward, active int, updatedAt string) {
+func insertRawBudget(t *testing.T, ctx context.Context, db *sql.DB, id, userID, name, scope string, categoryID, walletID *string, amount int64, month string, copyForward, active bool, updatedAt string) {
 	t.Helper()
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO budgets (
 			id, user_id, name, scope, category_id, amount, period, wallet_id,
 			month, copy_forward, rollover, alert_at_percent, is_active, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, 'month', $7, $8, $9, 0, 90, $10, $11, $12)`,
+		) VALUES ($1, $2, $3, $4, $5, $6, 'month', $7, $8, $9, FALSE, 90, $10, $11, $12)`,
 		id, userID, name, scope, categoryID, amount, walletID, month, copyForward, active, updatedAt, updatedAt)
 	if err != nil {
 		t.Fatal(err)
@@ -939,9 +939,9 @@ func insertRawBudget(t *testing.T, ctx context.Context, db *sql.DB, id, userID, 
 func TestBudgetCopyKeepsCurrency(t *testing.T) {
 	ctx, sqlDB, userID, _, categoryID := seedBudgetEnv(t)
 	cat := categoryID
-	insertRawBudget(t, ctx, sqlDB, "nov-rub", userID, "Рубли", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", 1, 1, "2026-11-01 00:00:00")
-	insertRawBudget(t, ctx, sqlDB, "nov-usd", userID, "Доллары", budget.ScopeCategory, &cat, nil, 2_000, "2026-11", 1, 0, "2026-11-01 00:00:00")
-	if _, err := sqlDB.ExecContext(ctx, `UPDATE budgets SET currency = 'USD', is_active = 1 WHERE id = 'nov-usd'`); err != nil {
+	insertRawBudget(t, ctx, sqlDB, "nov-rub", userID, "Рубли", budget.ScopeCategory, &cat, nil, 15_000, "2026-11", true, true, "2026-11-01 00:00:00")
+	insertRawBudget(t, ctx, sqlDB, "nov-usd", userID, "Доллары", budget.ScopeCategory, &cat, nil, 2_000, "2026-11", true, false, "2026-11-01 00:00:00")
+	if _, err := sqlDB.ExecContext(ctx, `UPDATE budgets SET currency = 'USD', is_active = TRUE WHERE id = 'nov-usd'`); err != nil {
 		t.Fatal(err)
 	}
 

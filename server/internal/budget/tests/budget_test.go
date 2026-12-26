@@ -3,6 +3,7 @@ package budget_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
@@ -81,7 +82,7 @@ func TestBudgetCRUDAndSummary(t *testing.T) {
 		IsActive:   true,
 		Month:      month,
 	})
-	if err != budget.ErrDuplicateActive {
+	if !errors.Is(err, budget.ErrDuplicateActive) {
 		t.Fatalf("expected duplicate error, got %v", err)
 	}
 
@@ -140,7 +141,7 @@ func TestBudgetCRUDAndSummary(t *testing.T) {
 	if err := budget.Delete(ctx, sqlDB, userID, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := budget.Get(ctx, sqlDB, userID, b.ID); err != budget.ErrNotFound {
+	if _, err := budget.Get(ctx, sqlDB, userID, b.ID); !errors.Is(err, budget.ErrNotFound) {
 		t.Fatalf("expected not found after delete, got %v", err)
 	}
 }
@@ -284,7 +285,7 @@ func TestSummaryAllExpenseFirstWithChildrenTotals(t *testing.T) {
 		Name: "Дубликат общий", Scope: budget.ScopeAllExpense,
 		Amount: 10_000, IsActive: true, Month: month,
 	})
-	if err != budget.ErrDuplicateActive {
+	if !errors.Is(err, budget.ErrDuplicateActive) {
 		t.Fatalf("expected duplicate all_expense, got %v", err)
 	}
 }
@@ -375,14 +376,14 @@ func TestPreviewSpentMatchesSummary(t *testing.T) {
 	_, err = budget.PreviewSpent(ctx, sqlDB, userID, budget.SpentPreviewInput{
 		Month: month, Scope: "nope",
 	})
-	if err != budget.ErrInvalidScope {
+	if !errors.Is(err, budget.ErrInvalidScope) {
 		t.Fatalf("expected invalid scope, got %v", err)
 	}
 
 	_, err = budget.PreviewSpent(ctx, sqlDB, userID, budget.SpentPreviewInput{
 		Month: month, Scope: budget.ScopeCategory,
 	})
-	if err != budget.ErrInvalidCategory {
+	if !errors.Is(err, budget.ErrInvalidCategory) {
 		t.Fatalf("expected missing category, got %v", err)
 	}
 }

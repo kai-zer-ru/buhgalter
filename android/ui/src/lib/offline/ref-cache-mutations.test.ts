@@ -194,9 +194,7 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 			{ id: 'old-t', name: 'old', created_at: '2026-01-01T00:00:00Z' }
 		]);
 		writeRefCache('/api/v2/ui/meta', {
-			shops: [
-				{ id: 'old-m', name: 'Старый', icon: 'default', created_at: '2026-01-01T00:00:00Z' }
-			],
+			shops: [{ id: 'old-m', name: 'Старый', icon: 'default', created_at: '2026-01-01T00:00:00Z' }],
 			tags: [{ id: 'old-t', name: 'old', created_at: '2026-01-01T00:00:00Z' }],
 			expense_categories: [],
 			income_categories: []
@@ -226,9 +224,8 @@ describe('ensureMerchantsTagsFromTransaction', () => {
 			'old-m'
 		]);
 		expect(
-			readRefCache<{ id: string; icon: string }[]>('/api/v2/shops')?.find(
-				(m) => m.id === 'm-new'
-			)?.icon
+			readRefCache<{ id: string; icon: string }[]>('/api/v2/shops')?.find((m) => m.id === 'm-new')
+				?.icon
 		).toBe('shopping');
 		expect(readRefCache<{ id: string }[]>('/api/v2/tags')?.map((t) => t.id)).toEqual([
 			't-new',
@@ -507,9 +504,7 @@ describe('onMerchantDeleted', () => {
 		reconcileOfflineCatalogsOnUnlock();
 
 		expect(readRefCache<CachedMerchant[]>('/api/v2/shops')).toEqual([keep]);
-		expect(readRefCache<{ shops: CachedMerchant[] }>('/api/v2/ui/meta')?.shops).toEqual([
-			keep
-		]);
+		expect(readRefCache<{ shops: CachedMerchant[] }>('/api/v2/ui/meta')?.shops).toEqual([keep]);
 		expect(readStableOfflineCatalog()?.shops).toEqual([keep]);
 	});
 

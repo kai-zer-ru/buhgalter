@@ -27,7 +27,7 @@ func ParseHostList(raw string) []string {
 		}
 	}
 	var out []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		part = normalizeAllowedHost(part)
 		if part != "" {
 			out = append(out, part)

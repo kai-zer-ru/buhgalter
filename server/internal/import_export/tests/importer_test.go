@@ -285,7 +285,7 @@ func TestImportSystemCategoryWithUnknownSubcategory(t *testing.T) {
 	if err := sqlDB.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transactions t
 		JOIN categories c ON c.id = t.category_id
-		WHERE t.user_id = $1 AND c.is_system = 1 AND t.subcategory_id IS NOT NULL`,
+		WHERE t.user_id = $1 AND c.is_system = TRUE AND t.subcategory_id IS NOT NULL`,
 		userID).Scan(&subCount); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestImportSystemCategoryReusesExistingSubcategory(t *testing.T) {
 	ctx, sqlDB, userID := seedImportUser(t)
 	var catID string
 	if err := sqlDB.QueryRowContext(ctx, `
-		SELECT id FROM categories WHERE user_id = $1 AND name = 'Кредиты' AND type = 'expense' AND is_system = 1`,
+		SELECT id FROM categories WHERE user_id = $1 AND name = 'Кредиты' AND type = 'expense' AND is_system = TRUE`,
 		userID).Scan(&catID); err != nil {
 		t.Fatal(err)
 	}

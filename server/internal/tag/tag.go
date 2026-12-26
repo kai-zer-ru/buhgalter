@@ -86,7 +86,7 @@ func Create(ctx context.Context, db *sql.DB, userID, name string) (Tag, error) {
 	if err := queries(db).InsertTag(ctx, sqlcdb.InsertTagParams{
 		ID: id, UserID: userID, Name: name, CreatedAt: now,
 	}); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 			return Tag{}, ErrNameTaken
 		}
 		return Tag{}, err
@@ -142,7 +142,7 @@ func Update(ctx context.Context, db *sql.DB, userID, id, name string) (Tag, erro
 		Name: name, ID: id, UserID: userID,
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 			return Tag{}, ErrNameTaken
 		}
 		return Tag{}, err

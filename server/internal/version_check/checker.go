@@ -145,11 +145,8 @@ func normalizeVersion(v string) string {
 func CompareVersions(current, latest string) int {
 	currentParts := versionParts(normalizeVersion(current))
 	latestParts := versionParts(normalizeVersion(latest))
-	maxLen := len(currentParts)
-	if len(latestParts) > maxLen {
-		maxLen = len(latestParts)
-	}
-	for i := 0; i < maxLen; i++ {
+	maxLen := max(len(latestParts), len(currentParts))
+	for i := range maxLen {
 		var currentPart, latestPart int
 		if i < len(currentParts) {
 			currentPart = currentParts[i]

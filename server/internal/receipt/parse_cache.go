@@ -12,7 +12,6 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/receipt/fiscal"
 )
 
-// DB cache first, then external API.
 func ParseForUser(ctx context.Context, db *sql.DB, userID, qr string, fetcher Fetcher) (fiscal.ParsedReceipt, error) {
 	params, err := fiscal.ParseQR(qr)
 	if err != nil {

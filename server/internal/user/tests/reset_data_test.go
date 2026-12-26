@@ -53,7 +53,7 @@ func TestResetUserDataWipesLedgerAndReseedsCategories(t *testing.T) {
 	}
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-		VALUES ('cat-custom', $1, 'Кастом', 'expense', 'default', 50, 0, 0, utc_now_text())`,
+		VALUES ('cat-custom', $1, 'Кастом', 'expense', 'default', 50, FALSE, FALSE, utc_now_text())`,
 		authUser.ID)
 	if err != nil {
 		t.Fatal(err)

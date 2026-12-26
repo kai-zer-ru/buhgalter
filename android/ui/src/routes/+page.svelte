@@ -574,9 +574,7 @@
 					onexpense={() => openNewTransaction('expense')}
 					onreceipt={receiptScannerActive ? openReceiptImport : undefined}
 					ontransfer={() =>
-						void goto(
-							resolve(transferNewPath({ from: '/', walletId: preferredFamilyWalletId() }))
-						)}
+						void goto(resolve(transferNewPath({ from: '/', walletId: preferredFamilyWalletId() })))}
 				/>
 			</div>
 		</div>

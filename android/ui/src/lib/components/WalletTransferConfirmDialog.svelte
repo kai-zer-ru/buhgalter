@@ -88,11 +88,7 @@
 		>
 			<div class="p-4 sm:p-6">
 				<h2 id="wallet-transfer-dialog-title" class="text-lg font-semibold">{title}</h2>
-				<p
-					id="wallet-transfer-dialog-message"
-					class="mt-2 text-sm"
-					style:color="var(--text-muted)"
-				>
+				<p id="wallet-transfer-dialog-message" class="mt-2 text-sm" style:color="var(--text-muted)">
 					{state.options.message}
 				</p>
 				{#if needsTransfer}

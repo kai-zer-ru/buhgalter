@@ -29,8 +29,8 @@ func TestNativeImportStartedMonthDoesNotCopyForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionTx, import_export.BuhgalterHeaders, nil},
-		{import_export.SectionBudgets, import_export.NativeBudgetHeaders, [][]string{
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: nil},
+		{Name: import_export.SectionBudgets, Headers: import_export.NativeBudgetHeaders, Rows: [][]string{
 			{"src", "Текущий", "all_expense", "", "", "100.00", "", month, "1", "0", "90", "1"},
 			{"nxt", "Следующий из файла", "all_expense", "", "", "50.00", "", next, "0", "0", "80", "1"},
 		}},
@@ -63,11 +63,11 @@ func TestNativeImportStartedMonthDoesNotCopyForward(t *testing.T) {
 
 func TestNativeCSVParseSections(t *testing.T) {
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionWallets, import_export.NativeWalletHeaders, [][]string{{
+		{Name: import_export.SectionWallets, Headers: import_export.NativeWalletHeaders, Rows: [][]string{{
 			"id-1", "Кошелёк", "cash", "", "100.00", "", "1", "active", "", "0", "", "", "",
 		}}},
-		{import_export.SectionTags, import_export.NativeTagHeaders, [][]string{{"дом"}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, [][]string{{
+		{Name: import_export.SectionTags, Headers: import_export.NativeTagHeaders, Rows: [][]string{{"дом"}}},
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: [][]string{{
 			"Расходы", "01.01.2025", "10.00", "RUB", "Кошелёк", "", "", "", "Транспорт", "Автобус", "", "", "User",
 			"09:15:00", "Пятёрочка", "дом", "", "tx-1", "",
 		}}},
@@ -96,13 +96,13 @@ func TestNativeCSVParseSections(t *testing.T) {
 
 func TestParseImportFileIgnoresCatalogSections(t *testing.T) {
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionWallets, import_export.NativeWalletHeaders, [][]string{{
+		{Name: import_export.SectionWallets, Headers: import_export.NativeWalletHeaders, Rows: [][]string{{
 			"id-1", "Кошелёк", "cash", "", "100.00", "", "1", "active", "", "0", "", "", "",
 		}}},
-		{import_export.SectionCategories, import_export.NativeCategoryHeaders, [][]string{{
+		{Name: import_export.SectionCategories, Headers: import_export.NativeCategoryHeaders, Rows: [][]string{{
 			"Транспорт", "expense", "transport", "1", "0", "0",
 		}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, [][]string{{
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: [][]string{{
 			"Расходы", "01.01.2025", "10.00", "RUB", "Кошелёк", "", "", "", "Транспорт", "Автобус", "", "", "User",
 			"09:15:00", "", "", "", "tx-1", "",
 		}}},
@@ -131,10 +131,10 @@ func TestParseImportFileIgnoresCatalogSections(t *testing.T) {
 
 func TestNativeFallbackWhenMagicParsedAsHeader(t *testing.T) {
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionWallets, import_export.NativeWalletHeaders, [][]string{{
+		{Name: import_export.SectionWallets, Headers: import_export.NativeWalletHeaders, Rows: [][]string{{
 			"id-1", "Кошелёк", "cash", "", "100.00", "", "1", "active", "", "0", "", "", "",
 		}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, [][]string{{
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: [][]string{{
 			"Расходы", "18.09.2026", "10.00", "RUB", "Кошелёк", "", "", "", "Транспорт", "Автобус", "", "", "User",
 			"", "", "", "", "", "",
 		}}},
@@ -166,10 +166,10 @@ func TestNativeFallbackWhenMagicParsedAsHeader(t *testing.T) {
 func TestPreviewNativeFileDoesNotReportMissingDates(t *testing.T) {
 	ctx, sqlDB, userID := seedImportUser(t)
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionWallets, import_export.NativeWalletHeaders, [][]string{{
+		{Name: import_export.SectionWallets, Headers: import_export.NativeWalletHeaders, Rows: [][]string{{
 			"id-1", "Наличные", "cash", "", "288.00", "", "0", "active", "", "0", "", "", "",
 		}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, [][]string{{
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: [][]string{{
 			"Расходы", "01.01.2025", "50.00", "RUB", "Наличные", "", "", "", "Транспорт", "Автобус", "", "", "User",
 			"09:15:00", "", "", "", "tx-1", "",
 		}}},
@@ -460,8 +460,8 @@ func TestNativeShopAliasesRoundtrip(t *testing.T) {
 func TestNativeMerchantImportWithoutAliasColumn(t *testing.T) {
 	ctx, sqlDB, userID := seedImportUser(t)
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionMerchants, []string{"name", "icon"}, [][]string{{"Магнит", "default"}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, nil},
+		{Name: import_export.SectionMerchants, Headers: []string{"name", "icon"}, Rows: [][]string{{"Магнит", "default"}}},
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: nil},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -14,9 +14,7 @@
 	} = $props();
 
 	const familyTabLabel = $derived(
-		$familyMe.family
-			? $_(familyNavLabelKey($familyMe))
-			: $_('family.scope.family')
+		$familyMe.family ? $_(familyNavLabelKey($familyMe)) : $_('family.scope.family')
 	);
 	const tabs = $derived.by(() => {
 		if (mode === 'catalog') {

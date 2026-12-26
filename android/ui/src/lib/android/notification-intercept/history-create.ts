@@ -121,10 +121,7 @@ export function transferPrefillFromHistory(
 ): TransferCreatePrefill | null {
 	const draft = draftFromHistoryItem(row, settings, shops);
 	if (!draft) return null;
-	const complement = findUniqueTransferComplement(
-		draft,
-		draftsFromHistory(items, settings, shops)
-	);
+	const complement = findUniqueTransferComplement(draft, draftsFromHistory(items, settings, shops));
 	if (!complement) return null;
 	const prefill = transferPrefillFromDrafts(draft, complement);
 	if (!prefill) return null;

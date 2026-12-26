@@ -594,7 +594,7 @@ func checkActiveUniqueness(ctx context.Context, db sqlcdb.DBTX, userID string, i
 }
 
 func isUniqueConstraintError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return err != nil && strings.Contains(err.Error(), "duplicate key value violates unique constraint")
 }
 
 func userTimezone(ctx context.Context, db sqlcdb.DBTX, userID string) (string, error) {

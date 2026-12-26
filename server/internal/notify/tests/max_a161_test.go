@@ -2,6 +2,7 @@ package notify_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,7 @@ func TestMaxA161NotifierValidateConfig(t *testing.T) {
 	}
 
 	invalid := &notify.MaxA161Notifier{Token: "short", UserID: ""}
-	if err := invalid.ValidateConfig(); err != notify.ErrInvalidConfig {
+	if err := invalid.ValidateConfig(); !errors.Is(err, notify.ErrInvalidConfig) {
 		t.Fatalf("expected ErrInvalidConfig, got: %v", err)
 	}
 }

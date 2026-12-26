@@ -187,9 +187,7 @@ test('search text stays and the deleted row leaves the filtered list', async ({ 
 	await expectToast(page, 'success', 'Удалено');
 });
 
-test('deleting the last shop shows the empty state without a loading flash', async ({
-	page
-}) => {
+test('deleting the last shop shows the empty state without a loading flash', async ({ page }) => {
 	const tag = Date.now();
 	const name = `Последний ${tag}`;
 	const only = {

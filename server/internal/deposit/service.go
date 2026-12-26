@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -246,10 +245,7 @@ func AttachProgress(p *Profile, balance int64) {
 	}
 	pct := float64(balance) / float64(*p.TargetAmount) * 100
 	p.ProgressPercent = &pct
-	rem := *p.TargetAmount - balance
-	if rem < 0 {
-		rem = 0
-	}
+	rem := max(*p.TargetAmount-balance, 0)
 	p.Remaining = &rem
 }
 
@@ -480,13 +476,19 @@ func RunDue(ctx context.Context, db *sql.DB, userID, timezone string, now time.T
 	return nil
 }
 
+func parseHHMM(hhmm string) (hour, minute int, ok bool) {
+	t, err := time.Parse("15:04", strings.TrimSpace(hhmm))
+	if err != nil {
+		return 0, 0, false
+	}
+	return t.Hour(), t.Minute(), true
+}
+
 func stepReady(day time.Time, hhmm string, now time.Time) bool {
-	parts := strings.Split(hhmm, ":")
-	if len(parts) != 2 {
+	h, m, ok := parseHHMM(hhmm)
+	if !ok {
 		return !now.Before(day)
 	}
-	var h, m int
-	fmt.Sscanf(hhmm, "%d:%d", &h, &m)
 	at := time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, now.Location())
 	return !now.Before(at)
 }
@@ -569,8 +571,10 @@ func interestInstant(ctx context.Context, db *sql.DB, userID string, day time.Ti
 			loc = loaded
 		}
 	}
-	var h, m int
-	fmt.Sscanf(hhmm, "%d:%d", &h, &m)
+	h, m, ok := parseHHMM(hhmm)
+	if !ok {
+		h, m = 8, 0
+	}
 	return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, loc)
 }
 
@@ -643,11 +647,4 @@ func deref(p *string, fallback string) string {
 		return fallback
 	}
 	return *p
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -103,8 +104,6 @@ func SetOne(ctx context.Context, db sqlcdb.DBTX, key string, enabled bool) error
 
 func copyMap(in map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }

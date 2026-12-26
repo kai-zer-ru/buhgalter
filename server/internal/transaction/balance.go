@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
 	"github.com/kai-zer-ru/buhgalter/internal/debt"
@@ -235,9 +236,7 @@ func WalletsSummaryForOwners(ctx context.Context, db *sql.DB, tzUserID string, o
 		if err != nil {
 			return WalletsSummary{}, err
 		}
-		for id, fc := range part {
-			forecasts[id] = fc
-		}
+		maps.Copy(forecasts, part)
 	}
 	for i := range out {
 		if fc, ok := forecasts[out[i].ID]; ok {

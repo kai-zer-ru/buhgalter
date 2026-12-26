@@ -59,11 +59,8 @@ func detectHeaderRow(rows [][]string) int {
 	bestScore := -1
 	requiredBest := false
 
-	limit := len(rows)
-	if limit > 30 {
-		limit = 30
-	}
-	for i := 0; i < limit; i++ {
+	limit := min(len(rows), 30)
+	for i := range limit {
 		row := rows[i]
 		if isEmptyRow(row) {
 			continue

@@ -40,8 +40,6 @@ func (c *Cache) Epoch() uint64 {
 	return c.epoch
 }
 
-// Store only if no invalidation happened since epoch.
-// Prevents a GET that started before a write from filling the cache after InvalidateUser.
 func (c *Cache) SetIfEpoch(key string, resp Response, ttl time.Duration, epoch uint64) bool {
 	resp.until = time.Now().Add(ttl)
 	c.mu.Lock()

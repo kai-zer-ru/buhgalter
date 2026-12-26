@@ -300,9 +300,7 @@ function rowId(row: unknown): string | null {
  */
 export function onMerchantDeleted(id: string, remaining: Shop[]): void {
 	publishRefCachePath(MERCHANTS_PATH, remaining);
-	const meta = readRefCacheActive<{ shops?: Shop[] } & Record<string, unknown>>(
-		UI_META_PATH
-	);
+	const meta = readRefCacheActive<{ shops?: Shop[] } & Record<string, unknown>>(UI_META_PATH);
 	if (meta && Array.isArray(meta.shops) && meta.shops.some((row) => row.id === id)) {
 		publishRefCachePath(UI_META_PATH, {
 			...meta,
@@ -434,9 +432,7 @@ function toWalletRef(wallet: Wallet): UIMetaWalletRef {
 }
 
 function patchUIMetaWallets(mutator: (list: UIMetaWalletRef[]) => UIMetaWalletRef[]): void {
-	const meta = readRefCache<{ wallets: UIMetaWalletRef[] } & Record<string, unknown>>(
-		UI_META_PATH
-	);
+	const meta = readRefCache<{ wallets: UIMetaWalletRef[] } & Record<string, unknown>>(UI_META_PATH);
 	if (!meta) return;
 	publishRefCachePath(UI_META_PATH, {
 		...meta,
@@ -447,10 +443,7 @@ function patchUIMetaWallets(mutator: (list: UIMetaWalletRef[]) => UIMetaWalletRe
 export function onWalletCreated(wallet: Wallet): void {
 	prependRefCacheList(ACCOUNTS_ACTIVE, wallet);
 	prependRefCacheList(ACCOUNTS_ALL, wallet);
-	patchUIMetaWallets((list) => [
-		toWalletRef(wallet),
-		...list.filter((a) => a.id !== wallet.id)
-	]);
+	patchUIMetaWallets((list) => [toWalletRef(wallet), ...list.filter((a) => a.id !== wallet.id)]);
 	invalidateRefCache('/api/v2/dashboard');
 }
 

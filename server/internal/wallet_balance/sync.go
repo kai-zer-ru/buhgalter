@@ -11,7 +11,7 @@ import (
 	"github.com/kai-zer-ru/buhgalter/internal/time_util"
 )
 
-func sumInt64(v interface{}, err error) (int64, error) {
+func sumInt64(v any, err error) (int64, error) {
 	if err != nil {
 		return 0, err
 	}

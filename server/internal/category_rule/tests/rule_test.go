@@ -2,6 +2,7 @@ package category_rule_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
@@ -123,7 +124,7 @@ func TestCategoryWalletCRUDReorderAndMatch(t *testing.T) {
 	if err := category_rule.Delete(ctx, sqlDB, userID, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := category_rule.Get(ctx, sqlDB, userID, rule.ID); err != category_rule.ErrNotFound {
+	if _, err := category_rule.Get(ctx, sqlDB, userID, rule.ID); !errors.Is(err, category_rule.ErrNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 }
@@ -134,7 +135,7 @@ func TestTextCategoryRejectsSystemCategory(t *testing.T) {
 
 	var systemID string
 	err := sqlDB.QueryRowContext(ctx, `
-		SELECT id FROM categories WHERE user_id = $1 AND is_system = 1 LIMIT 1`, userID).Scan(&systemID)
+		SELECT id FROM categories WHERE user_id = $1 AND is_system = TRUE LIMIT 1`, userID).Scan(&systemID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestTextCategoryRejectsSystemCategory(t *testing.T) {
 		CategoryID: systemID,
 		Pattern:    &pat,
 	})
-	if err != category_rule.ErrSystemCategory {
+	if !errors.Is(err, category_rule.ErrSystemCategory) {
 		t.Fatalf("expected system err, got %v", err)
 	}
 
@@ -167,7 +168,7 @@ func TestCategoryWalletValidation(t *testing.T) {
 		Kind:       category_rule.KindCategoryWallet,
 		CategoryID: catID,
 	})
-	if err != category_rule.ErrInvalidWallet {
+	if !errors.Is(err, category_rule.ErrInvalidWallet) {
 		t.Fatalf("expected wallet err, got %v", err)
 	}
 
@@ -178,7 +179,7 @@ func TestCategoryWalletValidation(t *testing.T) {
 		DefaultWalletID: &cashID,
 		Pattern:         &pat,
 	})
-	if err != category_rule.ErrInvalidPattern {
+	if !errors.Is(err, category_rule.ErrInvalidPattern) {
 		t.Fatalf("expected pattern err, got %v", err)
 	}
 }

@@ -162,12 +162,20 @@ func TestApplyDueRollsBackChargeIfMarkFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := mgr.DB().Exec(`
-		CREATE TRIGGER test_fail_sub_mark
-		AFTER UPDATE OF next_run_at ON subscriptions
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-mark');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_sub_mark()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-mark';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.DB().Exec(`
+	CREATE TRIGGER test_fail_sub_mark
+	AFTER UPDATE OF next_run_at ON subscriptions
+	FOR EACH ROW EXECUTE FUNCTION test_fail_sub_mark();
+`); err != nil {
 		t.Fatal(err)
 	}
 

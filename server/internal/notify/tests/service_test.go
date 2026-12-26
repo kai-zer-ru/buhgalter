@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestGetAndUpdateSettings(t *testing.T) {
 		TelegramBotToken:      &token,
 		TelegramChatID:        &chatID,
 		DebtDaysBefore:        &days,
-		NotificationTimeLocal: strPtr("09:30"),
+		NotificationTimeLocal: new("09:30"),
 	}, box)
 	if err != nil {
 		t.Fatal(err)
@@ -172,13 +173,7 @@ func TestAvailablePlaceholders(t *testing.T) {
 		t.Fatal("expected placeholders")
 	}
 	phReset := AvailablePlaceholders(TriggerPasswordReset)
-	found := false
-	for _, p := range phReset {
-		if p == "reset_url" {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(phReset, "reset_url")
 	if !found {
 		t.Fatalf("password_reset placeholders: %v", phReset)
 	}
@@ -217,7 +212,7 @@ func TestSendTestTelegram(t *testing.T) {
 	enabled := true
 	_, err = UpdateSettings(ctx, sqlDB, userID, UpdateSettingsInput{
 		TelegramEnabled:  &enabled,
-		TelegramBotToken: strPtr("bot-token"),
+		TelegramBotToken: new("bot-token"),
 		TelegramChatID:   &chat,
 	}, box)
 	if err != nil {
@@ -323,7 +318,7 @@ func TestGetSettingsHidesUserRegistrationWhenDisabled(t *testing.T) {
 		t.Fatal("expected trigger_user_registration to be false when registration is disabled")
 	}
 
-	_, err = sqlDB.ExecContext(ctx, `INSERT INTO features (key, enabled, updated_at) VALUES ('registration', 1, utc_now_text()) ON CONFLICT(key) DO UPDATE SET enabled = 1`)
+	_, err = sqlDB.ExecContext(ctx, `INSERT INTO features (key, enabled, updated_at) VALUES ('registration', TRUE, utc_now_text()) ON CONFLICT(key) DO UPDATE SET enabled = TRUE`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,8 +338,6 @@ func TestGetSettingsHidesUserRegistrationWhenDisabled(t *testing.T) {
 		t.Fatal("expected user_registration template when registration is enabled")
 	}
 }
-
-func strPtr(s string) *string { return &s }
 
 func TestDeliverNoPanicWithoutSecretKey(t *testing.T) {
 	t.Parallel()

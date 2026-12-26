@@ -109,7 +109,7 @@ func TestHandlerLoginInvalidCredentials(t *testing.T) {
 func TestHandlerRegister(t *testing.T) {
 	mgr := testDB(t)
 	seedAdmin(t, mgr)
-	_, err := mgr.DB().Exec(`INSERT INTO features (key, enabled, updated_at) VALUES ('registration', 1, utc_now_text()) ON CONFLICT(key) DO UPDATE SET enabled = 1`)
+	_, err := mgr.DB().Exec(`INSERT INTO features (key, enabled, updated_at) VALUES ('registration', TRUE, utc_now_text()) ON CONFLICT(key) DO UPDATE SET enabled = TRUE`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestLoginRateLimited(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"login": "admin", "password": "wrong"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v2/auth/login", bytes.NewReader(body))
 	req.RemoteAddr = "9.9.9.9:1234"
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		rec := httptest.NewRecorder()
 		h.Login(rec, req)
 		if i == 1 && rec.Code != http.StatusTooManyRequests {

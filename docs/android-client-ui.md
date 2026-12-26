@@ -98,7 +98,7 @@
 | Раздел | Маршруты |
 |--------|----------|
 | Главная | `/` |
-| Счета | `/wallets`, `/wallets/new`, `/wallets/[id]` — редактирование: поле «Начальный баланс» из `initial_balance`, не `balance_display` ([data-model.md](data-model.md)). На `/wallets/[id]` поля правки стоят сеткой: с `sm` по два в ряд, на широком экране по три. Подписи — `.field-label`, поля одного ряда на одной высоте. У кредитки лимит в форме правки — `MoneyInput` только для чтения |
+| Счета | `/wallets`, `/wallets/new`, `/wallets/[id]` — редактирование: поле «Начальный баланс» из `initial_balance`, не `balance_display` ([data-model.md](data-model.md)). На `/wallets/[id]` поля правки стоят сеткой: с `sm` по два в ряд, на широком экране по три. Подписи — `.field-label`, поля одного ряда на одной высоте. У кредитки лимит в форме правки — `MoneyInput` только для чтения. У накопления `deposit` те же кнопки дохода, расхода и перевода, что у остальных счетов |
 | Операции | `/transactions`, `/transactions/new`, `/transactions/[id]/edit`, `/transfers/new`, `/transfers/[groupId]/edit` |
 | Долги | `/debts`, `/debts/[id]/settle`, `/debtors/[id]` |
 | Кредиты | `/credits`, `/credits/new/*` (мастер), `/credits/[id]` и подмаршруты действий. Деталь кредита в SWR (`GET /credits/{id}`); слушает **path-aware** `refCacheUpdate` (+ `dataRefreshTick`), **не** `refCacheTick` — иначе без `assignIfChanged` залипал «Обновляем данные…». Фоновый soft-refresh через `assignIfChanged`. После оплаты список активных не подменяется одним кредитом (`onCreditUpdated` патчит только уже лежащий GET) |

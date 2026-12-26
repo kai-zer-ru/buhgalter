@@ -18,7 +18,7 @@ func TestFormatWithBalanceShortfallAppendsSuffix(t *testing.T) {
 	now := mustTime("2026-06-01 12:00:00")
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'baluser', 'hash', 'Bal', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'baluser', 'hash', 'Bal', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestFormatWithBalanceShortfallDisabled(t *testing.T) {
 	now := mustTime("2026-06-01 12:00:00")
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'baloff', 'hash', 'Bal', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'baloff', 'hash', 'Bal', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestFormatWithBalanceShortfallSufficientFunds(t *testing.T) {
 	now := mustTime("2026-06-01 12:00:00")
 	_, err := manager.DB().ExecContext(ctx, `
 		INSERT INTO users (id, login, password_hash, display_name, is_admin, language, currency, timezone, theme, created_at, updated_at)
-		VALUES ($1, 'balok', 'hash', 'Bal', 0, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
+		VALUES ($1, 'balok', 'hash', 'Bal', FALSE, 'ru', 'RUB', 'Europe/Moscow', 'light', $2, $3)`,
 		userID, now.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		t.Fatal(err)

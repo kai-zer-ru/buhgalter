@@ -1,6 +1,7 @@
 package credit_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/credit"
@@ -72,7 +73,7 @@ func TestUpdateScheduleAmounts(t *testing.T) {
 	_, err = credit.UpdateScheduleAmounts(ctx, sqlDB, userID, c.ID, []credit.ScheduleAmountUpdate{
 		{PaymentID: pendingID, Amount: 0},
 	})
-	if err != credit.ErrInvalidAmount {
+	if !errors.Is(err, credit.ErrInvalidAmount) {
 		t.Fatalf("zero amount err %v", err)
 	}
 
@@ -81,7 +82,7 @@ func TestUpdateScheduleAmounts(t *testing.T) {
 			_, err = credit.UpdateScheduleAmounts(ctx, sqlDB, userID, c.ID, []credit.ScheduleAmountUpdate{
 				{PaymentID: p.ID, Amount: p.Amount + 100},
 			})
-			if err != credit.ErrCannotEditPayment {
+			if !errors.Is(err, credit.ErrCannotEditPayment) {
 				t.Fatalf("applied payment err %v", err)
 			}
 			break

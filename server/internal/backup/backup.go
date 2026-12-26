@@ -86,7 +86,7 @@ func (s *Service) List() ([]FileInfo, error) {
 
 	var files []FileInfo
 	for _, e := range entries {
-		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".dump") || strings.HasSuffix(e.Name(), ".sql")) {
+		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".dump") && !strings.HasSuffix(e.Name(), ".sql")) {
 			continue
 		}
 		info, err := e.Info()
@@ -190,8 +190,8 @@ func schemaFromURL(databaseURL string) string {
 	}
 	opt := u.Query().Get("options")
 	const prefix = "-csearch_path="
-	if strings.HasPrefix(opt, prefix) {
-		return strings.TrimSpace(strings.TrimPrefix(opt, prefix))
+	if after, ok := strings.CutPrefix(opt, prefix); ok {
+		return strings.TrimSpace(after)
 	}
 	return ""
 }

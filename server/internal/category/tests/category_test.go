@@ -1,6 +1,7 @@
 package category_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/category"
@@ -32,7 +33,7 @@ func TestNormalizeCategoryOrderRequiresAllUserCategories(t *testing.T) {
 		{ID: "debt", Name: "Долги", SortOrder: 9999, IsSystem: true},
 	}
 	_, err := category.NormalizeCategoryOrder(existing, []string{"debt"})
-	if err != category.ErrInvalidReorder {
+	if !errors.Is(err, category.ErrInvalidReorder) {
 		t.Fatalf("got %v want ErrInvalidReorder", err)
 	}
 }

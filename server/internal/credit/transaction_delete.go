@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	sqlcdb "github.com/kai-zer-ru/buhgalter/internal/db/sqlc"
@@ -128,8 +129,7 @@ func RemovePayment(ctx context.Context, db *sql.DB, userID, creditID, paymentID 
 }
 
 func latestDeletableAppliedPaymentID(c Credit) string {
-	for i := len(c.Schedule) - 1; i >= 0; i-- {
-		p := c.Schedule[i]
+	for _, p := range slices.Backward(c.Schedule) {
 		if p.Kind == "retroactive" || !p.IsApplied || p.TransactionID == nil {
 			continue
 		}
@@ -145,10 +145,7 @@ func adjustPaidAfterPaymentRemoved(
 	paidAmount, paymentAmount int64,
 	creditStatus, nowStr string,
 ) error {
-	newPaid := paidAmount - paymentAmount
-	if newPaid < 0 {
-		newPaid = 0
-	}
+	newPaid := max(paidAmount-paymentAmount, 0)
 	if err := q.UpdateCreditPaidAmount(ctx, sqlcdb.UpdateCreditPaidAmountParams{
 		PaidAmount: newPaid,
 		UpdatedAt:  nowStr,

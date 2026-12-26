@@ -27,7 +27,7 @@ func init() {
 func SeedUpcoming(in schedule.Input, tz string, ref time.Time) ([]string, error) {
 	out := make([]string, 0, UpcomingCount)
 	cur := ref
-	for i := 0; i < UpcomingCount; i++ {
+	for range UpcomingCount {
 		next, err := schedule.NextRunAt(in, tz, cur)
 		if err != nil {
 			return nil, err
@@ -60,7 +60,6 @@ func ValidateUpcoming(dates []string) error {
 	return nil
 }
 
-// Calendar day is preserved.
 func NormalizeUpcoming(dates []string, timeLocal, tz string) ([]string, error) {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {

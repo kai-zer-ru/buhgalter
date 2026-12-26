@@ -18,7 +18,6 @@ func ResolveEnvFilePath() string {
 	return defaultEnvFileName
 }
 
-// Variables already set in the environment are not overwritten.
 func LoadDotEnv(path string) error {
 	values, err := readDotEnv(path)
 	if err != nil {

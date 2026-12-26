@@ -42,7 +42,7 @@ func seedCategory(t *testing.T, database *sql.DB, userID, catType string) string
 	id := "cat-" + catType
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_system, created_at)
-		VALUES ($1, $2, $3, $4, 'other', 0, 0, utc_now_text())`,
+		VALUES ($1, $2, $3, $4, 'other', 0, FALSE, utc_now_text())`,
 		id, userID, "Cat "+catType, catType)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func atLocal(day time.Time, timeLocal string) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, time.UTC)
 }
 
-func insertSubscription(t *testing.T, database *sql.DB, userID, walletID string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt string, active int) {
+func insertSubscription(t *testing.T, database *sql.DB, userID, walletID string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt string, active bool) {
 	t.Helper()
 	upcoming, _ := json.Marshal([]string{
 		nextRunAt,
@@ -68,7 +68,7 @@ func insertSubscription(t *testing.T, database *sql.DB, userID, walletID string,
 	insertSubscriptionWithUpcoming(t, database, userID, walletID, amount, period, weekday, dayOfMonth, startDate, timeLocal, nextRunAt, string(upcoming), active)
 }
 
-func insertSubscriptionWithUpcoming(t *testing.T, database *sql.DB, userID, walletID string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt, upcoming string, active int) {
+func insertSubscriptionWithUpcoming(t *testing.T, database *sql.DB, userID, walletID string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt, upcoming string, active bool) {
 	t.Helper()
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO subscriptions (
@@ -90,7 +90,7 @@ func mustParseUTC(t *testing.T, v string) time.Time {
 	return parsed
 }
 
-func insertRecurring(t *testing.T, database *sql.DB, id, userID, walletID, catID, typ string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt string, active int) {
+func insertRecurring(t *testing.T, database *sql.DB, id, userID, walletID, catID, typ string, amount int64, period string, weekday, dayOfMonth *int64, startDate, timeLocal, nextRunAt string, active bool) {
 	t.Helper()
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO recurring_operations (
@@ -144,7 +144,7 @@ func TestScheduledEffects_MonthlySubscription(t *testing.T) {
 	next := atLocal(futureInMonth(t, now), "10:00")
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 5000, "month", nil, &day,
-		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), 1)
+		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -171,8 +171,8 @@ func TestScheduledEffects_RecurringIncomeAndExpense(t *testing.T) {
 	day := int64(next.Day())
 	start := time_util.FormatUTC(now.AddDate(0, -2, 0))
 	nextStr := time_util.FormatUTC(next)
-	insertRecurring(t, database, "ro-exp", userID, walletID, expCat, "expense", 3000, "month", nil, &day, start, "09:00", nextStr, 1)
-	insertRecurring(t, database, "ro-inc", userID, walletID, incCat, "income", 10000, "month", nil, &day, start, "09:00", nextStr, 1)
+	insertRecurring(t, database, "ro-exp", userID, walletID, expCat, "expense", 3000, "month", nil, &day, start, "09:00", nextStr, true)
+	insertRecurring(t, database, "ro-inc", userID, walletID, incCat, "income", 10000, "month", nil, &day, start, "09:00", nextStr, true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -217,7 +217,7 @@ func TestScheduledEffects_WeeklyMultiple(t *testing.T) {
 		time_util.FormatUTC(first.AddDate(0, 0, 14)),
 	})
 	insertSubscriptionWithUpcoming(t, database, userID, walletID, 1000, "week", &weekday, nil,
-		start, "12:00", time_util.FormatUTC(first), string(upcoming), 1)
+		start, "12:00", time_util.FormatUTC(first), string(upcoming), true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -240,7 +240,7 @@ func TestScheduledEffects_NextMonthIgnored(t *testing.T) {
 	next := nextMonthRun(t, now)
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 5000, "month", nil, &day,
-		time_util.FormatUTC(now), "10:00", time_util.FormatUTC(next), 1)
+		time_util.FormatUTC(now), "10:00", time_util.FormatUTC(next), true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -262,7 +262,7 @@ func TestScheduledEffects_TimeLocalAheadOfNextRunDoesNotDoubleMonth(t *testing.T
 	nextRun := "2026-09-29 00:15:00"
 	upcoming, _ := json.Marshal([]string{nextRun, "2026-10-29 00:15:00", "2026-11-28 00:15:00"})
 	insertSubscriptionWithUpcoming(t, database, userID, walletID, 19900, "month", nil, &day,
-		"2026-06-28 16:00:00", "08:15", nextRun, string(upcoming), 1)
+		"2026-06-28 16:00:00", "08:15", nextRun, string(upcoming), true)
 
 	for _, tz := range []string{"Europe/Moscow", "Asia/Irkutsk"} {
 		effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, tz, now)
@@ -282,7 +282,7 @@ func TestScheduledEffects_InactiveIgnored(t *testing.T) {
 	next := futureInMonth(t, now)
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 5000, "month", nil, &day,
-		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), 0)
+		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -311,7 +311,7 @@ func TestScheduledEffects_OverdueIncluded(t *testing.T) {
 	}
 	day := int64(overdue.Day())
 	insertSubscription(t, database, userID, walletID, 2500, "month", nil, &day,
-		time_util.FormatUTC(overdue.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(overdue), 1)
+		time_util.FormatUTC(overdue.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(overdue), true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -329,7 +329,7 @@ func TestScheduledEffects_OverduePreviousMonthNotCounted(t *testing.T) {
 	overdue := time.Date(2026, 9, 29, 10, 0, 0, 0, time.UTC)
 	day := int64(29)
 	insertSubscription(t, database, userID, walletID, 2500, "month", nil, &day,
-		"2026-08-29 10:00:00", "10:00", time_util.FormatUTC(overdue), 1)
+		"2026-08-29 10:00:00", "10:00", time_util.FormatUTC(overdue), true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -348,7 +348,7 @@ func TestForecastsByUser_SubscriptionPlusFutureTx(t *testing.T) {
 	next := atLocal(futureInMonth(t, now), "10:00")
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 4000, "month", nil, &day,
-		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), 1)
+		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), true)
 
 	futureTx := futureInMonth(t, now)
 	_, err := database.ExecContext(context.Background(), `
@@ -388,8 +388,8 @@ func TestForecastsByUser_SubscriptionAndRecurring(t *testing.T) {
 	start := time_util.FormatUTC(now.AddDate(0, -1, 0))
 	subNext := time_util.FormatUTC(atLocal(nextDay, "10:00"))
 	recNext := time_util.FormatUTC(atLocal(nextDay, "11:00"))
-	insertSubscription(t, database, userID, walletID, 1500, "month", nil, &day, start, "10:00", subNext, 1)
-	insertRecurring(t, database, "ro-1", userID, walletID, expCat, "expense", 2500, "month", nil, &day, start, "11:00", recNext, 1)
+	insertSubscription(t, database, userID, walletID, 1500, "month", nil, &day, start, "10:00", subNext, true)
+	insertRecurring(t, database, "ro-1", userID, walletID, expCat, "expense", 2500, "month", nil, &day, start, "11:00", recNext, true)
 
 	out, err := wallet_balance.ForecastsByUser(context.Background(), database, userID, "UTC", map[string]int64{walletID: 100000})
 	if err != nil {
@@ -414,7 +414,7 @@ func TestForecastsByUser_SubscriptionOnlyFlags(t *testing.T) {
 	next := atLocal(futureInMonth(t, now), "10:00")
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 4000, "month", nil, &day,
-		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), 1)
+		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), true)
 
 	out, err := wallet_balance.ForecastsByUser(context.Background(), database, userID, "UTC", map[string]int64{walletID: 100000})
 	if err != nil {
@@ -437,18 +437,18 @@ func insertCredit(t *testing.T, database *sql.DB, id, userID, walletID, status s
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO credits (id, user_id, name, principal_amount, issue_date, term_months, interest_rate, payment_interval,
 			paid_amount, monthly_payment, debit_wallet_id, added_retroactively, recorded_at, status, created_at, updated_at)
-		VALUES ($1, $2, 'Кредит', 100000, utc_now_text(), 12, 0, 'month', 0, 10000, $3, 0, utc_now_text(), $4, utc_now_text(), utc_now_text())`,
+		VALUES ($1, $2, 'Кредит', 100000, utc_now_text(), 12, 0, 'month', 0, 10000, $3, FALSE, utc_now_text(), $4, utc_now_text(), utc_now_text())`,
 		id, userID, walletID, status)
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
-func insertCreditPayment(t *testing.T, database *sql.DB, id, creditID string, amount int64, paymentDate, kind string, applied int) {
+func insertCreditPayment(t *testing.T, database *sql.DB, id, creditID string, amount int64, paymentDate, kind string, applied bool) {
 	t.Helper()
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO credit_payments (id, credit_id, amount, payment_date, kind, is_applied, exclude_from_stats, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 0, utc_now_text())`,
+		VALUES ($1, $2, $3, $4, $5, $6, FALSE, utc_now_text())`,
 		id, creditID, amount, paymentDate, kind, applied)
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +461,7 @@ func TestScheduledEffects_UnpaidCreditThisMonth(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-1", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-1", "cr-1", 7500, time_util.FormatUTC(due), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-1", "cr-1", 7500, time_util.FormatUTC(due), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -488,10 +488,10 @@ func TestScheduledEffects_CreditPlusSubscription(t *testing.T) {
 	next := atLocal(futureInMonth(t, now), "10:00")
 	day := int64(next.Day())
 	insertSubscription(t, database, userID, walletID, 5000, "month", nil, &day,
-		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), 1)
+		time_util.FormatUTC(now.AddDate(0, -1, 0)), "10:00", time_util.FormatUTC(next), true)
 	insertCredit(t, database, "cr-plus-sub", userID, walletID, "active")
 	insertCreditPayment(t, database, "cp-plus-sub", "cr-plus-sub", 7500,
-		time_util.FormatUTC(time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)), "scheduled", 0)
+		time_util.FormatUTC(time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -515,8 +515,8 @@ func TestScheduledEffects_WeeklyCreditMultiple(t *testing.T) {
 	first := time.Date(now.Year(), now.Month(), 5, 12, 0, 0, 0, time.UTC)
 	second := time.Date(now.Year(), now.Month(), 12, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-week", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-w1", "cr-week", 1000, time_util.FormatUTC(first), "scheduled", 0)
-	insertCreditPayment(t, database, "cp-w2", "cr-week", 1000, time_util.FormatUTC(second), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-w1", "cr-week", 1000, time_util.FormatUTC(first), "scheduled", false)
+	insertCreditPayment(t, database, "cp-w2", "cr-week", 1000, time_util.FormatUTC(second), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -533,7 +533,7 @@ func TestScheduledEffects_AppliedCreditIgnored(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-paid", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-paid", "cr-paid", 8000, time_util.FormatUTC(due), "scheduled", 1)
+	insertCreditPayment(t, database, "cp-paid", "cr-paid", 8000, time_util.FormatUTC(due), "scheduled", true)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -561,7 +561,7 @@ func TestScheduledEffects_OverdueCreditThisMonthIncluded(t *testing.T) {
 	}
 	overdue := monthStartT.Add(time.Hour)
 	insertCredit(t, database, "cr-over", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-over", "cr-over", 3500, time_util.FormatUTC(overdue), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-over", "cr-over", 3500, time_util.FormatUTC(overdue), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -577,7 +577,7 @@ func TestScheduledEffects_CreditNextMonthIgnored(t *testing.T) {
 	userID, walletID := seedUserAcc(t, database)
 	now := time_util.NowUTC()
 	insertCredit(t, database, "cr-next", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-next", "cr-next", 9000, time_util.FormatUTC(nextMonthRun(t, now)), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-next", "cr-next", 9000, time_util.FormatUTC(nextMonthRun(t, now)), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -594,7 +594,7 @@ func TestScheduledEffects_ClosedCreditIgnored(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-closed", userID, walletID, "closed")
-	insertCreditPayment(t, database, "cp-closed", "cr-closed", 6000, time_util.FormatUTC(due), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-closed", "cr-closed", 6000, time_util.FormatUTC(due), "scheduled", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -611,9 +611,9 @@ func TestScheduledEffects_NonScheduledCreditKindIgnored(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time_util.FormatUTC(time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC))
 	insertCredit(t, database, "cr-kinds", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-early", "cr-kinds", 1000, due, "early", 0)
-	insertCreditPayment(t, database, "cp-auto", "cr-kinds", 1000, due, "auto", 0)
-	insertCreditPayment(t, database, "cp-retro", "cr-kinds", 1000, due, "retroactive", 0)
+	insertCreditPayment(t, database, "cp-early", "cr-kinds", 1000, due, "early", false)
+	insertCreditPayment(t, database, "cp-auto", "cr-kinds", 1000, due, "auto", false)
+	insertCreditPayment(t, database, "cp-retro", "cr-kinds", 1000, due, "retroactive", false)
 
 	effects, err := wallet_balance.ScheduledEffectsByUser(context.Background(), database, userID, "UTC", now)
 	if err != nil {
@@ -630,7 +630,7 @@ func TestForecastsByUser_CreditOnlyFlags(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-flags", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-flags", "cr-flags", 4000, time_util.FormatUTC(due), "scheduled", 0)
+	insertCreditPayment(t, database, "cp-flags", "cr-flags", 4000, time_util.FormatUTC(due), "scheduled", false)
 
 	out, err := wallet_balance.ForecastsByUser(context.Background(), database, userID, "UTC", map[string]int64{walletID: 100000})
 	if err != nil {
@@ -657,7 +657,7 @@ func TestForecastsByUser_AppliedCreditDoesNotDoubleFuture(t *testing.T) {
 	now := time_util.NowUTC()
 	due := time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC)
 	insertCredit(t, database, "cr-fut", userID, walletID, "active")
-	insertCreditPayment(t, database, "cp-fut", "cr-fut", 2000, time_util.FormatUTC(due), "scheduled", 1)
+	insertCreditPayment(t, database, "cp-fut", "cr-fut", 2000, time_util.FormatUTC(due), "scheduled", true)
 	_, err := database.ExecContext(context.Background(), `
 		INSERT INTO transactions (id, user_id, wallet_id, type, kind, amount, transaction_date, created_at, updated_at)
 		VALUES ('tx-credit-f', $1, $2, 'expense', 'future', 2000, $3, utc_now_text(), utc_now_text())`,

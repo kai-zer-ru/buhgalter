@@ -126,7 +126,7 @@ func TestAPITokenExpired(t *testing.T) {
 		{"whitespace never expires", &space, false},
 		{"future", &future, false},
 		{"past", &past, true},
-		{"garbage", ptr("not-a-date"), true},
+		{"garbage", new("not-a-date"), true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -155,7 +155,7 @@ func TestAPITokenMalformedExpiresAtRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !auth.ApiTokenExpired(ptr("not-a-date")) {
+	if !auth.ApiTokenExpired(new("not-a-date")) {
 		t.Fatal("malformed expires_at should be treated as expired")
 	}
 	if auth.VerifyToken(ctx, sqlDB, raw) {
@@ -165,8 +165,6 @@ func TestAPITokenMalformedExpiresAtRejected(t *testing.T) {
 		t.Fatal("LookupAPIToken should reject malformed expires_at")
 	}
 }
-
-func ptr(s string) *string { return &s }
 
 func TestSessionRefreshExtendsExpiry(t *testing.T) {
 	mgr := db.OpenTestManager(t)

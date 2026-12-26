@@ -30,7 +30,7 @@ func setupConvert(t *testing.T) (*db.Manager, string, string, string) {
 	catID := "cat-1"
 	if _, err := mgr.DB().ExecContext(ctx, `
 		INSERT INTO categories (id, user_id, name, type, icon, sort_order, is_primary, is_system, created_at)
-		VALUES ($1, $2, 'Misc', 'expense', 'default', 0, 1, 0, $3)`, catID, userID, now); err != nil {
+		VALUES ($1, $2, 'Misc', 'expense', 'default', 0, TRUE, FALSE, $3)`, catID, userID, now); err != nil {
 		t.Fatal(err)
 	}
 	return mgr, userID, accID, catID

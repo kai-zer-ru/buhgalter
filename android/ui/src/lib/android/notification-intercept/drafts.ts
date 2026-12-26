@@ -162,10 +162,7 @@ export function addInterceptDraft(
 export function updateInterceptDraft(
 	draftId: string,
 	patch: Partial<
-		Pick<
-			InterceptDraft,
-			'walletId' | 'shopId' | 'merchantName' | 'categoryId' | 'subcategoryId'
-		>
+		Pick<InterceptDraft, 'walletId' | 'shopId' | 'merchantName' | 'categoryId' | 'subcategoryId'>
 	>,
 	userId?: string | null
 ): InterceptDraft | null {

@@ -1,6 +1,7 @@
 package api_cache_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/api_cache"
@@ -85,10 +86,5 @@ func TestHintsForMutation_unknownIsCoarse(t *testing.T) {
 }
 
 func contains(ss []string, want string) bool {
-	for _, s := range ss {
-		if s == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ss, want)
 }

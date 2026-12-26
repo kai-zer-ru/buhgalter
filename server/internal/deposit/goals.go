@@ -3,6 +3,7 @@ package deposit
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"strconv"
 	"time"
 
@@ -79,9 +80,7 @@ func checkOneGoal(ctx context.Context, db *sql.DB, row sqlcdb.ListActiveGoalDepo
 		mask |= maskReached | maskNear
 	} else if alert > 0 && bal*100 >= target*alert && mask&maskNear == 0 && bal < target {
 		data := notify.FormatData{}
-		for k, v := range base {
-			data[k] = v
-		}
+		maps.Copy(data, base)
 		pct := int64(0)
 		if target > 0 {
 			pct = bal * 100 / target
@@ -96,9 +95,7 @@ func checkOneGoal(ctx context.Context, db *sql.DB, row sqlcdb.ListActiveGoalDepo
 			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 			days := int(due.Sub(today).Hours() / 24)
 			data := notify.FormatData{}
-			for k, v := range base {
-				data[k] = v
-			}
+			maps.Copy(data, base)
 			data["due_date"] = *row.TargetDate
 			data["days"] = strconv.Itoa(days)
 			if days < 0 && mask&maskPassed == 0 {

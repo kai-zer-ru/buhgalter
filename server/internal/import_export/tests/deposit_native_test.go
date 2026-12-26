@@ -1,6 +1,7 @@
 package import_export_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -14,11 +15,11 @@ import (
 func TestNativeImportRestoresDepositInterestPeriod(t *testing.T) {
 	ctx, sqlDB, userID := seedImportUser(t)
 	data, err := import_export.WriteNativeCSV([]import_export.NativeSection{
-		{import_export.SectionWallets, import_export.NativeWalletHeaders, [][]string{{
+		{Name: import_export.SectionWallets, Headers: import_export.NativeWalletHeaders, Rows: [][]string{{
 			"dep-1", "Вклад", "deposit", "", "100.00", "", "0", "active", "", "0", "", "", "",
 			"RUB", "2026-01-15", "", "", "12", "day", "opened_on", "08:00", "90",
 		}}},
-		{import_export.SectionTx, import_export.BuhgalterHeaders, [][]string{{
+		{Name: import_export.SectionTx, Headers: import_export.BuhgalterHeaders, Rows: [][]string{{
 			"Доходы", "15.01.2026", "", "", "", "0.10", "RUB", "Вклад", "Проценты", "", "", "", "User",
 			"08:00:00", "", "", "", "tx-int", "", "2026-01-15", "2026-01-15",
 		}}},
@@ -59,7 +60,7 @@ func TestNativeImportRestoresDepositInterestPeriod(t *testing.T) {
 	if listed.Data[0].InterestPeriodFrom != "2026-01-15" || listed.Data[0].InterestPeriodTo != "2026-01-15" {
 		t.Fatalf("period %s %s", listed.Data[0].InterestPeriodFrom, listed.Data[0].InterestPeriodTo)
 	}
-	if _, err := deposit.PostManual(ctx, sqlDB, userID, depID, "2026-01-15", "2026-01-15", nil, deposit.NewCalendar("")); err != deposit.ErrOverlap {
+	if _, err := deposit.PostManual(ctx, sqlDB, userID, depID, "2026-01-15", "2026-01-15", nil, deposit.NewCalendar("")); !errors.Is(err, deposit.ErrOverlap) {
 		t.Fatalf("overlap after restore: %v", err)
 	}
 

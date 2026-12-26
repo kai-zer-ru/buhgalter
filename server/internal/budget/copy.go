@@ -68,7 +68,6 @@ func canCopyFromPrevious(ctx context.Context, db *sql.DB, userID, month string) 
 	return prev > 0, nil
 }
 
-// An existing next-month budget of the same scope is overwritten.
 func CopyToNextMonth(ctx context.Context, db *sql.DB, userID, id string) (Budget, error) {
 	src, err := Get(ctx, db, userID, id)
 	if err != nil {
@@ -324,7 +323,7 @@ func upsertCopiedMonth(ctx context.Context, tx sqlcdb.DBTX, userID string, src I
 	target.Month = month
 	target.CopyForward = false
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
+	for range 3 {
 		rows, err := listBudgetRows(ctx, tx, userID, month)
 		if err != nil {
 			return err
@@ -438,7 +437,6 @@ func idOrEmpty(p *string) string {
 	return *p
 }
 
-// Existing next-month rows are left unchanged. Other days do nothing.
 func CopyMissingNextMonthOnDate(ctx context.Context, db *sql.DB, userID string, localDate time.Time) (int, error) {
 	year, month, day := localDate.Date()
 	if day != 1 {

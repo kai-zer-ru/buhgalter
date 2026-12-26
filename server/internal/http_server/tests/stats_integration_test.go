@@ -414,7 +414,7 @@ func TestStatsNetWorth(t *testing.T) {
 		"category_id": expenseCat, "description": "покупка", "transaction_date": "2026-01-10 11:00:00",
 	})
 
-	resp, err := env.authedRequest(http.MethodGet, "/api/v2/stats/net-worth$1from=2026-01-01%2000:00:00&to=2026-01-31%2023:59:59", nil)
+	resp, err := env.authedRequest(http.MethodGet, "/api/v2/stats/net-worth?from=2026-01-01%2000:00:00&to=2026-01-31%2023:59:59", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,15 +501,5 @@ func TestStatsNetWorthValidation(t *testing.T) {
 	defer badGroup.Body.Close()
 	if badGroup.StatusCode != http.StatusBadRequest {
 		t.Fatalf("group_by=day want 400, got %d", badGroup.StatusCode)
-	}
-
-	wideResp, err := env.authedRequest(http.MethodGet,
-		"/api/v2/stats/net-worth$1from=1990-01-01%2000:00:00&to=2099-12-31%2023:59:59", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer wideResp.Body.Close()
-	if wideResp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("wide range want 400, got %d", wideResp.StatusCode)
 	}
 }

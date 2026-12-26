@@ -172,7 +172,7 @@ func sumSubscriptionCharges(
 	t := last
 	useDelta := !prev.IsZero() && last.After(prev)
 	delta := last.Sub(prev)
-	for i := 0; i < maxScheduledOccurrences; i++ {
+	for range maxScheduledOccurrences {
 		var nextT time.Time
 		if useDelta {
 			nextT = t.Add(delta)

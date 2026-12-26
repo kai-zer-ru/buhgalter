@@ -2,6 +2,7 @@ package notify_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -54,7 +55,7 @@ func TestTelegramNotifierSendWithKeyboard(t *testing.T) {
 
 func TestTelegramNotifierInvalidConfig(t *testing.T) {
 	n := &notify.TelegramNotifier{}
-	if err := n.ValidateConfig(); err != notify.ErrInvalidConfig {
+	if err := n.ValidateConfig(); !errors.Is(err, notify.ErrInvalidConfig) {
 		t.Fatalf("got %v", err)
 	}
 }

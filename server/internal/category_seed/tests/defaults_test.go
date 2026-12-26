@@ -36,7 +36,7 @@ func TestSeedDefaults(t *testing.T) {
 	}
 
 	var systemCount int
-	_ = mgr.DB().QueryRow(`SELECT COUNT(*) FROM categories WHERE user_id = $1 AND is_system = 1`, userID).Scan(&systemCount)
+	_ = mgr.DB().QueryRow(`SELECT COUNT(*) FROM categories WHERE user_id = $1 AND is_system = TRUE`, userID).Scan(&systemCount)
 	if systemCount != 8 {
 		t.Fatalf("expected 8 system categories, got %d", systemCount)
 	}

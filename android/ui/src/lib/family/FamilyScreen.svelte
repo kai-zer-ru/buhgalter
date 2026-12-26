@@ -364,9 +364,7 @@
 			</div>
 
 			<section class="space-y-3">
-				<GroupHeading
-					title={$_('family.members.title', { values: { count: members.length } })}
-				/>
+				<GroupHeading title={$_('family.members.title', { values: { count: members.length } })} />
 				<ul class="card list-divided p-0 sm:p-0">
 					{#each members as member (member.user_id)}
 						<li

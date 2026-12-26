@@ -2,6 +2,7 @@ package stats
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"time"
 
@@ -168,9 +169,7 @@ func (s *Service) snapshotAt(ctx context.Context, ownerIDs []string, asOf, perio
 		if err != nil {
 			return NetWorthSnapshot{}, err
 		}
-		for id, bal := range part {
-			balances[id] = bal
-		}
+		maps.Copy(balances, part)
 	}
 
 	var cashBank, deposits, creditCardsDebt int64

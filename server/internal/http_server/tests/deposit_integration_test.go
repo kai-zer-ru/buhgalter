@@ -254,3 +254,78 @@ func TestDepositCreateWithBankAndStableRateHistory(t *testing.T) {
 		t.Fatalf("rate history after opened_on %+v", movedHistory)
 	}
 }
+
+func TestDepositOrdinaryIncomeAndExpenseHTTP(t *testing.T) {
+	env := setupConfigured(t)
+	env.login(t, "admin", "secret123")
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "Вклад", "type": "deposit", "initial_balance": "100.00",
+		"opened_on": "2026-01-15",
+	})
+	resp, err := env.authedRequest(http.MethodPost, "/api/v2/wallets", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create deposit status %d", resp.StatusCode)
+	}
+	var acc struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&acc); err != nil {
+		t.Fatal(err)
+	}
+
+	incomeCat := getCategoryByType(t, env, "income")
+	expenseCat := getCategoryByType(t, env, "expense")
+	for _, row := range []map[string]any{
+		{
+			"wallet_id": acc.ID, "type": "income", "amount": "10.00",
+			"category_id": incomeCat, "transaction_date": "2026-02-01 12:00:00",
+		},
+		{
+			"wallet_id": acc.ID, "type": "expense", "amount": "4.00",
+			"category_id": expenseCat, "transaction_date": "2026-02-02 12:00:00",
+		},
+	} {
+		raw, _ := json.Marshal(row)
+		resp, err = env.authedRequest(http.MethodPost, "/api/v2/transactions", bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s status %d", row["type"], resp.StatusCode)
+		}
+	}
+
+	early, _ := json.Marshal(map[string]any{
+		"wallet_id": acc.ID, "type": "expense", "amount": "1.00",
+		"category_id": expenseCat, "transaction_date": "2026-01-01 12:00:00",
+	})
+	resp, err = env.authedRequest(http.MethodPost, "/api/v2/transactions", bytes.NewReader(early))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("before opened_on status %d", resp.StatusCode)
+	}
+
+	balResp, err := env.authedRequest(http.MethodGet, "/api/v2/wallets/"+acc.ID+"/balance", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer balResp.Body.Close()
+	var bal struct {
+		Balance int64 `json:"balance"`
+	}
+	if err := json.NewDecoder(balResp.Body).Decode(&bal); err != nil {
+		t.Fatal(err)
+	}
+	if bal.Balance != 106_00 {
+		t.Fatalf("balance %d", bal.Balance)
+	}
+}

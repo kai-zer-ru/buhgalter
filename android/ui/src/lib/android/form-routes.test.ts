@@ -32,9 +32,7 @@ describe('form-routes', () => {
 
 	it('builds settle and wallet form paths', () => {
 		expect(debtSettlePath('d1', '/debts')).toBe('/debts/d1/settle?from=%2Fdebts');
-		expect(walletChargeFeePath('a1', '/wallets')).toBe(
-			'/wallets/a1/charge-fee?from=%2Fwallets'
-		);
+		expect(walletChargeFeePath('a1', '/wallets')).toBe('/wallets/a1/charge-fee?from=%2Fwallets');
 		expect(walletChangeLimitPath('a1', '/wallets')).toBe(
 			'/wallets/a1/change-limit?from=%2Fwallets'
 		);

@@ -31,7 +31,7 @@ func decodeImportText(data []byte) []byte {
 func utf16LEToUTF8(b []byte) []byte {
 	n := len(b) / 2
 	u := make([]uint16, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
 	}
 	return []byte(string(utf16.Decode(u)))
@@ -40,7 +40,7 @@ func utf16LEToUTF8(b []byte) []byte {
 func utf16BEToUTF8(b []byte) []byte {
 	n := len(b) / 2
 	u := make([]uint16, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		u[i] = uint16(b[2*i])<<8 | uint16(b[2*i+1])
 	}
 	return []byte(string(utf16.Decode(u)))
@@ -66,8 +66,8 @@ func ParseCubuxAmount(s string) (int64, error) {
 }
 
 func extractAmountNumber(s string) string {
-	if idx := strings.Index(s, "_"); idx >= 0 {
-		return normalizeAmountNumber(strings.TrimSpace(s[:idx]))
+	if before, _, ok := strings.Cut(s, "_"); ok {
+		return normalizeAmountNumber(strings.TrimSpace(before))
 	}
 	var b strings.Builder
 	for i, r := range s {
@@ -115,10 +115,7 @@ func normalizeAmountNumber(raw string) string {
 
 	lastDot := strings.LastIndex(normalized, ".")
 	lastComma := strings.LastIndex(normalized, ",")
-	decPos := lastDot
-	if lastComma > decPos {
-		decPos = lastComma
-	}
+	decPos := max(lastComma, lastDot)
 	if decPos < 0 {
 		return sign + normalized
 	}

@@ -2,6 +2,7 @@ package transaction_template_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
@@ -109,7 +110,7 @@ func TestTemplateExpenseCRUDAndReorder(t *testing.T) {
 	if err := transaction_template.Delete(ctx, sqlDB, userID, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := transaction_template.Get(ctx, sqlDB, userID, a.ID); err != transaction_template.ErrNotFound {
+	if _, err := transaction_template.Get(ctx, sqlDB, userID, a.ID); !errors.Is(err, transaction_template.ErrNotFound) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
@@ -123,7 +124,7 @@ func TestTemplateTransferAndTags(t *testing.T) {
 		Type:     "transfer",
 		WalletID: &acc1,
 	})
-	if err != transaction_template.ErrInvalidWallet {
+	if !errors.Is(err, transaction_template.ErrInvalidWallet) {
 		t.Fatalf("want invalid wallet, got %v", err)
 	}
 
@@ -233,7 +234,7 @@ func TestTemplateRejectsSystemCategory(t *testing.T) {
 		WalletID:   &acc1,
 		CategoryID: &systemID,
 	})
-	if err != transaction_template.ErrInvalidCategory {
+	if !errors.Is(err, transaction_template.ErrInvalidCategory) {
 		t.Fatalf("want invalid category, got %v", err)
 	}
 }

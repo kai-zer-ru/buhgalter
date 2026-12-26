@@ -237,7 +237,7 @@ func TestHandlerListInvalidDate(t *testing.T) {
 	handle, env := seedEnvFull(t)
 	h := &transaction.Handler{Store: handle, Audit: audit.New(filepath.Join(t.TempDir(), "audit"))}
 	rec := httptest.NewRecorder()
-	h.List(rec, authRequest(t, env, http.MethodGet, "/transactions$1from=bad-date", nil))
+	h.List(rec, authRequest(t, env, http.MethodGet, "/transactions?from=bad-date", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status %d", rec.Code)
 	}

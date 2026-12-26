@@ -43,12 +43,12 @@ var ColumnMap = map[string]map[string]string{
 	"receipt_imports":                      {"fns_check_url": "check_url"},
 }
 
-func DestTable(src string) string {
-	if dst, ok := TableMap[src]; ok {
-		return dst
-	}
-	return src
-}
+//func DestTable(src string) string {
+//	if dst, ok := TableMap[src]; ok {
+//		return dst
+//	}
+//	return src
+//}
 
 func DestColumn(destTable, srcCol string) string {
 	if cols, ok := ColumnMap[destTable]; ok {

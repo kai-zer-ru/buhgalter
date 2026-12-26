@@ -7,12 +7,41 @@
 ## Требования
 
 - Linux, macOS или Windows
-- **PostgreSQL** на этой машине или на другом сервере в сети
+- **PostgreSQL** на этой машине или на другом сервере в сети: пустая база и пользователь с правами на неё (см. [База и пользователь](#база-и-пользователь))
 - Клиент PostgreSQL на **той же машине, где запускается бинарник**: `pg_dump` и `pg_restore` в `PATH`. Сервер БД может стоять отдельно; без клиента на машине приложения бэкапы из админки не создаются
 - **Go 1.27+** и **Node.js 22+** — только если собираете из исходников (как в CI и в Docker-образе `node:22`)
 - Права на запись в каталог запуска (`data/`, `logs/`)
 
 Версия `pg_dump` должна быть не ниже версии сервера PostgreSQL.
+
+## База и пользователь
+
+Бинарник подключается к уже работающему PostgreSQL и сам базу не создаёт. До первого запуска подготовьте пустую базу и пользователя с правами на неё.
+
+От суперпользователя PostgreSQL (`sudo -u postgres psql` или `psql -U postgres`):
+
+```sql
+CREATE USER buhgalter WITH PASSWORD 'смените-пароль';
+CREATE DATABASE buhgalter OWNER buhgalter;
+GRANT ALL PRIVILEGES ON DATABASE buhgalter TO buhgalter;
+```
+
+Если база уже есть, а пользователь создан отдельно, передайте ему права:
+
+```sql
+GRANT ALL PRIVILEGES ON DATABASE buhgalter TO buhgalter;
+```
+
+Права на схему `public` выдаются уже внутри этой базы. Подключитесь к ней (`psql -U postgres -d buhgalter`) и выполните:
+
+```sql
+GRANT ALL ON SCHEMA public TO buhgalter;
+ALTER SCHEMA public OWNER TO buhgalter;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO buhgalter;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO buhgalter;
+```
+
+В `.env` укажите `BUHGALTER_DATABASE_URL`, например `postgres://buhgalter:смените-пароль@127.0.0.1:5432/buhgalter?sslmode=disable`. Миграции применяются при старте.
 
 ## Клиент PostgreSQL
 
@@ -52,7 +81,7 @@ Windows: поставьте [PostgreSQL](https://www.postgresql.org/download/win
 
 ## Установка
 
-Сначала должен быть доступен PostgreSQL, и на машине приложения должен быть клиент из раздела выше. Бинарник сам БД не ставит и не запускает.
+Сначала должен быть доступен PostgreSQL с пустой базой и пользователем из раздела [База и пользователь](#база-и-пользователь), и на машине приложения должен быть клиент из раздела выше. Бинарник сам БД не ставит и не запускает.
 
 ```bash
 git clone https://github.com/kai-zer-ru/buhgalter.git
@@ -75,7 +104,7 @@ make build-arm
 # → bin/buhgalter-linux-arm64
 ```
 
-Скопируйте файл на устройство и запускайте там. CGO не требуется. На устройстве нужен доступный PostgreSQL, `BUHGALTER_DATABASE_URL` и клиент `postgresql-client` (`pg_dump` / `pg_restore`), даже если база на другом сервере.
+Скопируйте файл на устройство и запускайте там. CGO не требуется. На устройстве нужен доступный PostgreSQL с пустой базой и пользователем, `BUHGALTER_DATABASE_URL` и клиент `postgresql-client` (`pg_dump` / `pg_restore`), даже если база на другом сервере.
 
 ## Каталоги данных
 

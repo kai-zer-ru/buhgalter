@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -166,17 +167,31 @@ func TestTransferRollbackOnError(t *testing.T) {
 
 	// Fail the second leg of a transfer pair (in-leg) while keeping validation intact.
 	_, err := env.db.Exec(`
-		CREATE TRIGGER test_fail_second_transfer_leg
-		BEFORE INSERT ON transactions
-		FOR EACH ROW
-		WHEN NEW.transfer_group_id IS NOT NULL
-		  AND (SELECT COUNT(*) FROM transactions t WHERE t.transfer_group_id = NEW.transfer_group_id) >= 1
-		BEGIN
-			SELECT RAISE(ABORT, 'test inject: second transfer leg');
-		END`)
+	CREATE OR REPLACE FUNCTION test_fail_second_transfer_leg()
+	RETURNS trigger AS $$
+	BEGIN
+		IF NEW.transfer_group_id IS NOT NULL
+		   AND (SELECT COUNT(*) FROM transactions t
+		        WHERE t.transfer_group_id = NEW.transfer_group_id) >= 1
+		THEN
+			RAISE EXCEPTION 'test inject: second transfer leg';
+		END IF;
+		RETURN NEW;
+	END;
+	$$ LANGUAGE plpgsql;
+`)
+	if err != nil {
+		t.Fatalf("create function: %v", err)
+	}
+	_, err = env.db.Exec(`
+	CREATE TRIGGER test_fail_second_transfer_leg
+	BEFORE INSERT ON transactions
+	FOR EACH ROW EXECUTE FUNCTION test_fail_second_transfer_leg();
+`)
 	if err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
+
 	t.Cleanup(func() {
 		_, _ = env.db.Exec(`DROP TRIGGER IF EXISTS test_fail_second_transfer_leg`)
 	})
@@ -265,7 +280,7 @@ func TestTransactionListPagination(t *testing.T) {
 	for i := range 3 {
 		body, _ := json.Marshal(map[string]any{
 			"wallet_id": accID, "type": "expense", "amount": "10.00",
-			"category_id": catID, "transaction_date": "2020-01-0" + string(rune('1'+i)) + " 10:00:00",
+			"category_id": catID, "transaction_date": "2027-01-" + fmt.Sprintf("1%d", i) + " 10:00:00",
 		})
 		resp, _ := env.authedRequest(http.MethodPost, "/api/v2/transactions", bytes.NewReader(body))
 		resp.Body.Close()

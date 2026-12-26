@@ -122,12 +122,20 @@ func TestApplyDueRollsBackChargeIfMarkFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := sqlDB.Exec(`
-		CREATE TRIGGER test_fail_recurring_mark
-		AFTER UPDATE OF next_run_at ON recurring_operations
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-mark');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_recurring_mark()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-mark';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`
+	CREATE TRIGGER test_fail_recurring_mark
+	AFTER UPDATE OF next_run_at ON recurring_operations
+	FOR EACH ROW EXECUTE FUNCTION test_fail_recurring_mark();
+`); err != nil {
 		t.Fatal(err)
 	}
 

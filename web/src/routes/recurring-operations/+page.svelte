@@ -90,9 +90,7 @@
 	const selectedAcc = $derived(wallets.find((acc) => acc.id === walletId));
 	const categoryOptions = $derived(
 		categorySelectOptions(
-			refsForWallet(selectedAcc, categories).filter(
-				(item) => item.type === type && !item.is_system
-			)
+			refsForWallet(selectedAcc, categories).filter((item) => item.type === type && !item.is_system)
 		)
 	);
 	const walletOptions = $derived(walletSelectOptions(wallets));

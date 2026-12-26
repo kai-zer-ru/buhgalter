@@ -178,12 +178,7 @@
 				toast.error($_('bankNotifications.drafts.pairInvalid'));
 				return;
 			}
-			const prefill = transferPrefillFromHistory(
-				row,
-				items,
-				getCurrentInterceptSettings(),
-				shops
-			);
+			const prefill = transferPrefillFromHistory(row, items, getCurrentInterceptSettings(), shops);
 			if (!prefill) {
 				toast.error($_('bankNotifications.drafts.pairInvalid'));
 				return;

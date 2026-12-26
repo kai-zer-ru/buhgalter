@@ -61,7 +61,7 @@ func TestHubFanoutSameUser(t *testing.T) {
 func TestHubDropsSlowClient(t *testing.T) {
 	h := realtime.NewHub()
 	c := h.Register("user-1")
-	for i := 0; i < realtime.SendBuffer; i++ {
+	for range realtime.SendBuffer {
 		h.PublishInvalidateHints("user-1", nil, nil)
 	}
 	h.PublishInvalidateHints("user-1", nil, nil)
@@ -81,7 +81,7 @@ func TestHubDropsSlowClient(t *testing.T) {
 func TestHubCapsConnectionsPerUser(t *testing.T) {
 	h := realtime.NewHub()
 	conns := make([]*realtime.Conn, 0, realtime.MaxConnsPerUser+2)
-	for i := 0; i < realtime.MaxConnsPerUser+2; i++ {
+	for range realtime.MaxConnsPerUser + 2 {
 		conns = append(conns, h.Register("user-1"))
 	}
 	if got := countForUser(h, "user-1"); got != realtime.MaxConnsPerUser {

@@ -48,9 +48,7 @@ export function toNativeDraftPayload(draft: InterceptDraft): NativeDraftPayload 
 	const type = draftTxType(draft);
 	const merchantName = (draft.merchantName || draft.parsed.merchantText || '').trim() || undefined;
 	const description =
-		type === 'income' && !draft.shopId && merchantName
-			? merchantName.slice(0, 2000)
-			: undefined;
+		type === 'income' && !draft.shopId && merchantName ? merchantName.slice(0, 2000) : undefined;
 	return {
 		id: draft.id,
 		type,

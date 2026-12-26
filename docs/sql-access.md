@@ -39,7 +39,7 @@ func queries(db *sql.DB) *sqlcdb.Queries {
 
 ## CI-проверка (фаза 4)
 
-`make inline-sql-check` (`scripts/check_inline_sql.py`) сканирует `server/**/*.go`, кроме `*_test.go` и `internal/db/sqlc/`.  
+`make inline-sql-check` (`scripts/check_inline_sql.py`) сканирует `server/**/*.go`, кроме `*_test.go`, `internal/db/sqlc/` и `vendor/`.  
 Находит вызовы `.Exec` / `.Query` / `.QueryRow` с raw string, содержащим SQL-ключевые слова.  
 Проверка входит в `make prepare`, `make ci` и workflow `ci.yml`.
 

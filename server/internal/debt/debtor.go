@@ -70,7 +70,7 @@ func CreateDebtor(ctx context.Context, db *sql.DB, userID, name string) (Debtor,
 	if err := queries(db).InsertDebtor(ctx, sqlcdb.InsertDebtorParams{
 		ID: id, UserID: userID, Name: name, CreatedAt: now,
 	}); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 			return Debtor{}, ErrDebtorNameTaken
 		}
 		return Debtor{}, err
@@ -111,7 +111,7 @@ func UpdateDebtor(ctx context.Context, db *sql.DB, userID, id, name string) (Deb
 		Name: name, ID: id, UserID: userID,
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 			return Debtor{}, ErrDebtorNameTaken
 		}
 		return Debtor{}, err

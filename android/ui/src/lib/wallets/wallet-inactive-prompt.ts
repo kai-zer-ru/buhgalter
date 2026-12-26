@@ -124,10 +124,7 @@ export async function executeArchiveWallet(
 	return archiveWallet(acc.id, transferToWalletId);
 }
 
-export async function executeDeleteWallet(
-	acc: Wallet,
-	transferToWalletId?: string
-): Promise<void> {
+export async function executeDeleteWallet(acc: Wallet, transferToWalletId?: string): Promise<void> {
 	if (!requireOnline('offline.onlineOnly.walletDelete')) {
 		throw new OnlineOnlyError('offline.onlineOnly.walletDelete');
 	}

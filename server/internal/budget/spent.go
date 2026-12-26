@@ -170,5 +170,5 @@ func spentForBudget(
 		TransactionDate:   periodStart,
 		TransactionDate_2: periodEndExclusive,
 	})
-	return int64(n), err
+	return n, err
 }

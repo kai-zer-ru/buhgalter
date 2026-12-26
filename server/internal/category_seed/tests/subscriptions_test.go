@@ -46,13 +46,13 @@ func TestEnsureSubscriptionsCategoryRenamesUserCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var legacySystem, newSystem int
+	var legacySystem, newSystem bool
 	_ = mgr.DB().QueryRow(`
 		SELECT is_system FROM categories WHERE user_id = $1 AND name = $2 AND type = 'expense'`,
 		userID, category_seed.SubscriptionsLegacyName,
 	).Scan(&legacySystem)
-	if legacySystem != 0 {
-		t.Fatalf("legacy category should remain user-owned, is_system=%d", legacySystem)
+	if legacySystem {
+		t.Fatalf("legacy category should remain user-owned, is_system=%v", legacySystem)
 	}
 	var renamedID string
 	_ = mgr.DB().QueryRow(`
@@ -113,7 +113,7 @@ func TestEnsureSubscriptionsCategoryLegacyNameCollision(t *testing.T) {
 	var got string
 	err = mgr.DB().QueryRow(`
 		SELECT name FROM categories
-		WHERE user_id = $1 AND type = 'expense' AND is_system = 0 AND name LIKE 'Подписки (старые)%'
+		WHERE user_id = $1 AND type = 'expense' AND is_system = FALSE AND name LIKE 'Подписки (старые)%'
 		ORDER BY name DESC LIMIT 1`, userID).Scan(&got)
 	if err != nil {
 		t.Fatal(err)

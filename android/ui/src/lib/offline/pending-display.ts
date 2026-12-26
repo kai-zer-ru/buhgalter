@@ -113,9 +113,7 @@ export function pendingTransactions(
 				transactionFromCreate(entry, entry.payload as TransactionPayload, wallets, categories)
 			);
 		} else {
-			result.push(
-				transferFromCreate(entry, entry.payload as TransferPayload, wallets, categories)
-			);
+			result.push(transferFromCreate(entry, entry.payload as TransferPayload, wallets, categories));
 		}
 	}
 	return result;

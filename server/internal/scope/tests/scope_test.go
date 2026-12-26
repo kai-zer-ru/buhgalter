@@ -1,6 +1,7 @@
 package scope_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/auth"
@@ -43,7 +44,7 @@ func TestPrincipalForCreate(t *testing.T) {
 	if err != nil || got != "u1" {
 		t.Fatalf("default personal: %q %v", got, err)
 	}
-	if _, err := scope.PrincipalForCreate(solo, scope.Family); err != scope.ErrNoFamily {
+	if _, err := scope.PrincipalForCreate(solo, scope.Family); !errors.Is(err, scope.ErrNoFamily) {
 		t.Fatalf("solo family: %v", err)
 	}
 	hh := auth.Scope{UserID: "u1", PrincipalID: "p"}

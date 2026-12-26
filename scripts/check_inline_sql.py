@@ -44,7 +44,7 @@ def is_skipped(path: Path) -> bool:
     if path.name.endswith("_test.go"):
         return True
     parts = path.relative_to(SERVER).parts
-    if "legacy" in parts:
+    if "legacy" in parts or "vendor" in parts:
         return True
     return any(part in SKIP_DIR_PARTS for part in parts)
 

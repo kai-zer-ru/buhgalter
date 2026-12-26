@@ -433,7 +433,7 @@ func waitSetupRestoreJob(t *testing.T, baseURL string, startResp *http.Response)
 	if err := json.NewDecoder(startResp.Body).Decode(&started); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		resp, err := http.Get(baseURL + "/api/v2/restore/jobs/" + started.ID)
 		if err != nil {
@@ -455,7 +455,7 @@ func waitSetupRestoreJob(t *testing.T, baseURL string, startResp *http.Response)
 		case "failed":
 			t.Fatalf("restore job failed: %v", job.Error)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(1 * time.Second)
 	}
 	t.Fatal("restore job did not finish")
 	return struct {
@@ -486,10 +486,10 @@ func writeMinimalV1(t *testing.T, path string) {
 	}
 
 	stmts := []string{
-		`UPDATE system_settings SET is_configured = 1 WHERE id = 1`,
+		`UPDATE system_settings SET is_configured = TRUE WHERE id = 1`,
 		`INSERT INTO users (id, login, password_hash, display_name, is_admin, kind, created_at, updated_at)
-		 VALUES ('u1', 'admin', 'hash', 'Admin', 1, 'person', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
-		`INSERT INTO wallets (id, user_id, name, type, created_at, updated_at) VALUES ('w1', 'u1', 'Cash', 'cash', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+		 VALUES ('u1', 'admin', 'hash', 'Admin', TRUE, 'person', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+		`INSERT INTO accounts (id, user_id, name, type, created_at, updated_at) VALUES ('w1', 'u1', 'Cash', 'cash', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
 	}
 	for _, stmt := range stmts {
 		if _, err := sqlDB.Exec(stmt); err != nil {

@@ -69,7 +69,7 @@ func TestGetReplaceRoundTrip(t *testing.T) {
 	}
 	_, err = mgr.DB().ExecContext(ctx, `
 		INSERT INTO wallets (id, user_id, name, type, bank_id, initial_balance, current_balance, status, is_primary, created_at, updated_at)
-		VALUES ($1, $2, 'Bank', 'bank', 'tinkoff', 0, 0, 'active', 1, utc_now_text(), utc_now_text())`,
+		VALUES ($1, $2, 'Bank', 'bank', 'tinkoff', 0, 0, 'active', TRUE, utc_now_text(), utc_now_text())`,
 		"acc-bank", userID)
 	if err != nil {
 		t.Fatal(err)

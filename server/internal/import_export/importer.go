@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -588,9 +590,7 @@ func Preview(ctx context.Context, db *sql.DB, userID string, filename string, da
 		}
 		catMap[key] = entry
 	}
-	for k, v := range opts.CategoryMap {
-		catMap[k] = v
-	}
+	maps.Copy(catMap, opts.CategoryMap)
 	report.SubcategoryMappings = buildSubcategoryMappings(CollectFileSubcategories(mapped), catMap, res)
 	report.CategoriesToCreate = categoriesToCreateFromMap(report.CategoryMappings)
 	if len(res.createdWallets) > 0 {
@@ -859,9 +859,7 @@ func importWithProgress(
 		}
 		catMap[key] = entry
 	}
-	for k, v := range opts.CategoryMap {
-		catMap[k] = v
-	}
+	maps.Copy(catMap, opts.CategoryMap)
 	report.SubcategoryMappings = buildSubcategoryMappings(CollectFileSubcategories(mapped), catMap, res)
 	for n := range res.createdCategories {
 		report.CategoriesToCreate = appendUnique(report.CategoriesToCreate, n)
@@ -1170,7 +1168,7 @@ func isUniqueConstraintError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return strings.Contains(err.Error(), "duplicate key value violates unique constraint")
 }
 
 func hasMapErr(errs []RowError, row int) bool {
@@ -1183,10 +1181,8 @@ func hasMapErr(errs []RowError, row int) bool {
 }
 
 func appendUnique(slice []string, v string) []string {
-	for _, s := range slice {
-		if s == v {
-			return slice
-		}
+	if slices.Contains(slice, v) {
+		return slice
 	}
 	return append(slice, v)
 }

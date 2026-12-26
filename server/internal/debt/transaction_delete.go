@@ -70,7 +70,7 @@ func OnTransactionDelete(ctx context.Context, q *sqlcdb.Queries, userID, txID st
 		if err != nil {
 			return err
 		}
-		newAmount := RecalcAmountAfterSettleDelete(debtRow.Amount, debtRow.IsSettled, int64(othersSum), txRow.Amount)
+		newAmount := RecalcAmountAfterSettleDelete(debtRow.Amount, debtRow.IsSettled, othersSum, txRow.Amount)
 		if err := q.DeleteDebtTransactionLink(ctx, txID); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package credit_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestGuardTransactionUpdateBlocksAppliedPayment(t *testing.T) {
 		t.Fatal("expected applied payment with transaction")
 	}
 
-	if err := credit.GuardTransactionUpdate(ctx, sqlDB, userID, txID); err != credit.ErrCannotEditPayment {
+	if err := credit.GuardTransactionUpdate(ctx, sqlDB, userID, txID); !errors.Is(err, credit.ErrCannotEditPayment) {
 		t.Fatalf("expected ErrCannotEditPayment, got %v", err)
 	}
 }

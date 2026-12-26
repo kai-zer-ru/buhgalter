@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"maps"
 	"strings"
 )
 
@@ -305,12 +306,8 @@ func PrepareChannelKeyboard(
 
 func overlayFormatData(base, overlay FormatData) FormatData {
 	out := make(FormatData, len(base)+len(overlay))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range overlay {
-		out[k] = v
-	}
+	maps.Copy(out, base)
+	maps.Copy(out, overlay)
 	return out
 }
 

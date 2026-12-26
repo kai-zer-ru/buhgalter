@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kai-zer-ru/buhgalter/internal/db"
@@ -214,13 +215,7 @@ func copyTable(ctx context.Context, src *sql.DB, tx *sql.Tx, srcTable, destTable
 			continue
 		}
 		if destTable == "wallets" {
-			skipDeferred := false
-			for _, d := range deferredWalletCols {
-				if dstCol == d {
-					skipDeferred = true
-					break
-				}
-			}
+			skipDeferred := slices.Contains(deferredWalletCols, dstCol)
 			if skipDeferred {
 				continue
 			}
@@ -231,18 +226,20 @@ func copyTable(ctx context.Context, src *sql.DB, tx *sql.Tx, srcTable, destTable
 		return nil
 	}
 
-	selectSQL := "SELECT "
-	insertSQL := "INSERT INTO " + quoteIdent(destTable) + " ("
+	var selectSQL strings.Builder
+	selectSQL.WriteString("SELECT ")
+	var insertSQL strings.Builder
+	insertSQL.WriteString("INSERT INTO " + quoteIdent(destTable) + " (")
 	placeholders := make([]string, len(cols))
 	var setParts []string
 	idIndex := -1
 	for i, c := range cols {
 		if i > 0 {
-			selectSQL += ", "
-			insertSQL += ", "
+			selectSQL.WriteString(", ")
+			insertSQL.WriteString(", ")
 		}
-		selectSQL += quoteIdent(c.src)
-		insertSQL += quoteIdent(c.dst)
+		selectSQL.WriteString(quoteIdent(c.src))
+		insertSQL.WriteString(quoteIdent(c.dst))
 		placeholders[i] = fmt.Sprintf("$%d", i+1)
 		if destTable == "system_settings" {
 			if c.dst == "id" {
@@ -252,8 +249,8 @@ func copyTable(ctx context.Context, src *sql.DB, tx *sql.Tx, srcTable, destTable
 			}
 		}
 	}
-	selectSQL += " FROM " + quoteIdent(srcTable)
-	insertSQL += ") VALUES (" + strings.Join(placeholders, ", ") + ")"
+	selectSQL.WriteString(" FROM " + quoteIdent(srcTable))
+	insertSQL.WriteString(") VALUES (" + strings.Join(placeholders, ", ") + ")")
 	updateSQL := ""
 	if destTable == "system_settings" {
 		if idIndex < 0 || len(setParts) == 0 {
@@ -263,7 +260,7 @@ func copyTable(ctx context.Context, src *sql.DB, tx *sql.Tx, srcTable, destTable
 			fmt.Sprintf(" WHERE id = $%d", len(setParts)+1)
 	}
 
-	rows, err := src.Query(selectSQL)
+	rows, err := src.Query(selectSQL.String())
 	if err != nil {
 		return err
 	}
@@ -298,7 +295,7 @@ func copyTable(ctx context.Context, src *sql.DB, tx *sql.Tx, srcTable, destTable
 			}
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, insertSQL, args...); err != nil {
+		if _, err := tx.ExecContext(ctx, insertSQL.String(), args...); err != nil {
 			return err
 		}
 	}

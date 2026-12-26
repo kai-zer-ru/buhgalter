@@ -985,12 +985,8 @@
 										<div class="flex shrink-0 items-center gap-1">
 											<div class="hidden items-center gap-1 md:flex">
 												<NewTransactionButtons
-													onincome={acc.type === 'deposit'
-														? undefined
-														: () => openNewTransaction('income')}
-													onexpense={acc.type === 'deposit'
-														? undefined
-														: () => openNewTransaction('expense')}
+													onincome={() => openNewTransaction('income')}
+													onexpense={() => openNewTransaction('expense')}
 													onreceipt={receiptScannerActive && acc.type !== 'deposit'
 														? openReceiptImport
 														: undefined}

@@ -3,6 +3,7 @@ package receipt_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -212,7 +213,7 @@ func TestImport_duplicateRejected(t *testing.T) {
 	if _, err := receipt.Import(ctx, env.mgr.DB(), env.userID, in); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := receipt.Import(ctx, env.mgr.DB(), env.userID, in); err != receipt.ErrDuplicate {
+	if _, err := receipt.Import(ctx, env.mgr.DB(), env.userID, in); !errors.Is(err, receipt.ErrDuplicate) {
 		t.Fatalf("expected ErrDuplicate, got %v", err)
 	}
 }
@@ -242,7 +243,7 @@ func TestImport_duplicateAfterAttach(t *testing.T) {
 		Receipt: parsed,
 		Items:   []receipt.ImportItemInput{{Index: 0, CategoryID: &cat, Include: true}, {Index: 1, CategoryID: &cat, Include: true}},
 	})
-	if err != receipt.ErrDuplicate {
+	if !errors.Is(err, receipt.ErrDuplicate) {
 		t.Fatalf("expected ErrDuplicate after attach, got %v", err)
 	}
 }
@@ -362,12 +363,23 @@ func TestImport_merchantResolveErrorRollsBack(t *testing.T) {
 	env := seedReceiptEnv(t)
 	ctx := context.Background()
 	if _, err := env.mgr.DB().ExecContext(ctx, `
-		CREATE TRIGGER block_merchant_insert BEFORE INSERT ON shops
-		BEGIN
-			SELECT RAISE(ABORT, 'block shop');
-		END`); err != nil {
+	CREATE OR REPLACE FUNCTION test_block_shop_insert()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'block shop';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := env.mgr.DB().ExecContext(ctx, `
+	CREATE TRIGGER block_merchant_insert
+	BEFORE INSERT ON shops
+	FOR EACH ROW EXECUTE FUNCTION test_block_shop_insert();
+`); err != nil {
+		t.Fatal(err)
+	}
+
 	parsed := sampleParsedReceipt()
 	cat := env.expenseID
 	_, err := receipt.Import(ctx, env.mgr.DB(), env.userID, receipt.ImportInput{

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { apiJSON, waitAppReady } from './helpers/auth';
+import { fillTransactionForm } from './helpers/transactions';
 
 async function pickCalendarDate(page: Page, id: string, year: number, month: number, day: number) {
 	await page.locator(`#${id}`).click();
@@ -54,6 +55,13 @@ test('deposit: create wallet, show deposit group, post interest for a period', a
 	await expect(page.getByText('История ставок')).toBeVisible();
 	await expect(page.getByText('12%')).toHaveCount(1);
 	await expect(page.locator('input[type="date"]')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Доход', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Расход', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Перевод', exact: true })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Расход', exact: true }).click();
+	await fillTransactionForm(page, { amount: '25', wallet: name });
+	await expect(page.getByText('25.00').first()).toBeVisible({ timeout: 10_000 });
 
 	await page.getByRole('button', { name: 'Действия' }).click();
 	await page.getByRole('menuitem', { name: 'Редактировать' }).click();

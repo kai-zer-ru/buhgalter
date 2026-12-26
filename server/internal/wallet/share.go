@@ -113,8 +113,7 @@ func IsLinkedPersonal(err error) bool {
 }
 
 func LinkedPersonalLinks(err error) []family.ShareLink {
-	var linked *family.LinkedPersonalError
-	if errors.As(err, &linked) {
+	if linked, ok := errors.AsType[*family.LinkedPersonalError](err); ok {
 		return linked.Links
 	}
 	return nil

@@ -344,10 +344,8 @@ func CreateOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID str
 	if err := validateActiveWallet(ctx, db, userID, in.WalletID); err != nil {
 		return Transaction{}, err
 	}
-	if !(in.AllowDepositIncome && in.Type == "income") {
-		if err := rejectDepositOrdinary(ctx, db, in.WalletID); err != nil {
-			return Transaction{}, err
-		}
+	if err := assertDepositTransferDate(ctx, db, in.WalletID, in.WalletID, in.TransactionDate); err != nil {
+		return Transaction{}, err
 	}
 	if in.CategoryID != nil {
 		if err := assertCatalogOwner(ctx, db, userID, *in.CategoryID); err != nil {
@@ -522,6 +520,9 @@ func UpdateOwned(ctx context.Context, db *sql.DB, ownerIDs []string, actorID, id
 	}
 	userID = existing.OwnerUserID
 	if err := validateActiveWallet(ctx, db, userID, in.WalletID); err != nil {
+		return Transaction{}, err
+	}
+	if err := assertDepositTransferDate(ctx, db, in.WalletID, in.WalletID, in.TransactionDate); err != nil {
 		return Transaction{}, err
 	}
 	if existing.InterestAccrual {
@@ -1098,17 +1099,6 @@ func sameUTCDay(apiDate string, when time.Time) bool {
 	return y1 == y2 && m1 == m2 && d1 == d2
 }
 
-func rejectDepositOrdinary(ctx context.Context, db sqlcdb.DBTX, walletID string) error {
-	row, err := queries(db).GetDepositWallet(ctx, walletID)
-	if err != nil {
-		return nil
-	}
-	if row.Type == "deposit" {
-		return ErrDepositOrdinary
-	}
-	return nil
-}
-
 func assertDepositTransferDate(ctx context.Context, db sqlcdb.DBTX, fromID, toID string, when time.Time) error {
 	day := when.UTC().Format("2006-01-02")
 	for _, id := range []string{fromID, toID} {
@@ -1128,13 +1118,10 @@ func assertDepositTransferDate(ctx context.Context, db sqlcdb.DBTX, fromID, toID
 
 func guardDepositInterestUpdate(ctx context.Context, db sqlcdb.DBTX, existing Transaction) error {
 	_, err := queries(db).GetDepositAccrualByTx(ctx, &existing.ID)
-	if err == nil {
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	return rejectDepositOrdinary(ctx, db, existing.WalletID)
+	return err
 }
 
 func markDepositInterestSkipped(ctx context.Context, q *sqlcdb.Queries, txID string) error {

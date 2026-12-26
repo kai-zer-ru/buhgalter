@@ -1,6 +1,7 @@
 package money_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/kai-zer-ru/buhgalter/internal/money"
@@ -8,8 +9,8 @@ import (
 
 func TestCurrenciesAllowlist(t *testing.T) {
 	want := []money.Currency{
-		{"RUB", "₽"}, {"USD", "$"}, {"EUR", "€"}, {"CNY", "¥"},
-		{"KZT", "₸"}, {"BYN", "Br"}, {"TRY", "₺"}, {"GBP", "£"},
+		{Code: "RUB", Symbol: "₽"}, {Code: "USD", Symbol: "$"}, {Code: "EUR", Symbol: "€"}, {Code: "CNY", Symbol: "¥"},
+		{Code: "KZT", Symbol: "₸"}, {Code: "BYN", Symbol: "Br"}, {Code: "TRY", Symbol: "₺"}, {Code: "GBP", Symbol: "£"},
 	}
 	got := money.Currencies()
 	if len(got) != len(want) {
@@ -84,7 +85,7 @@ func TestParseQueryCurrency(t *testing.T) {
 	if err != nil || got != "USD" {
 		t.Fatalf("explicit %q %v", got, err)
 	}
-	if _, err := money.ParseQueryCurrency("XYZ", "RUB"); err != money.ErrInvalidCurrency {
+	if _, err := money.ParseQueryCurrency("XYZ", "RUB"); !errors.Is(err, money.ErrInvalidCurrency) {
 		t.Fatalf("want ErrInvalidCurrency, got %v", err)
 	}
 }

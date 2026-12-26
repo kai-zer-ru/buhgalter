@@ -116,9 +116,7 @@
 							class="btn-icon btn-ghost shrink-0"
 							title={acc.is_primary ? $_('wallets.primary.badge') : $_('wallets.primary.set')}
 							aria-pressed={acc.is_primary}
-							aria-label={acc.is_primary
-								? $_('wallets.primary.badge')
-								: $_('wallets.primary.set')}
+							aria-label={acc.is_primary ? $_('wallets.primary.badge') : $_('wallets.primary.set')}
 							style:color={acc.is_primary ? 'var(--primary)' : 'var(--text-muted)'}
 							disabled={acc.is_primary}
 							onclick={() => void makePrimary(acc.id)}

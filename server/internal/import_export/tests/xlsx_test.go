@@ -92,7 +92,7 @@ func TestParseXLSXDetectsHeaderAfterIntroRow(t *testing.T) {
 
 func TestImportXLSXIntegration(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	csvPath := filepath.Join(root, "1.csv")
+	csvPath := filepath.Join(root, "for_dev/1.csv")
 	if _, err := os.Stat(csvPath); os.IsNotExist(err) {
 		t.Skip("1.csv missing")
 	}
@@ -100,8 +100,8 @@ func TestImportXLSXIntegration(t *testing.T) {
 
 func TestCSVAndXLSXAreEquivalentOnSampleFiles(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	csvPath := filepath.Join(root, "1.csv")
-	xlsxPath := filepath.Join(root, "1.xlsx")
+	csvPath := filepath.Join(root, "for_dev/1.csv")
+	xlsxPath := filepath.Join(root, "for_dev/1.xlsx")
 	if _, err := os.Stat(csvPath); os.IsNotExist(err) {
 		t.Skip("1.csv missing")
 	}

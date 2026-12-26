@@ -794,13 +794,23 @@ func TestArchiveWalletTransferRollsBackIfStatusFails(t *testing.T) {
 	accID := createTestWallet(t, env, "На архив")
 
 	_, err := env.db.Exec(`
-		CREATE TRIGGER test_fail_archive_status
-		BEFORE UPDATE OF status ON wallets
-		WHEN NEW.status = 'archived'
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-status');
-		END;
-	`)
+	CREATE OR REPLACE FUNCTION test_fail_archive_status()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-status';
+	END;
+	$$ LANGUAGE plpgsql;
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.db.Exec(`
+	CREATE TRIGGER test_fail_archive_status
+	BEFORE UPDATE OF status ON wallets
+	FOR EACH ROW
+	WHEN (NEW.status = 'archived')
+	EXECUTE FUNCTION test_fail_archive_status();
+`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -844,7 +854,7 @@ func TestArchiveWalletConcurrentTransferOnce(t *testing.T) {
 
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -942,13 +952,23 @@ func TestDeleteWalletTransferRollsBackIfStatusFails(t *testing.T) {
 	accID := createTestWallet(t, env, "На удаление")
 
 	_, err := env.db.Exec(`
-		CREATE TRIGGER test_fail_delete_status
-		BEFORE UPDATE OF status ON wallets
-		WHEN NEW.status = 'deleted'
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-status');
-		END;
-	`)
+	CREATE OR REPLACE FUNCTION test_fail_delete_status()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-status';
+	END;
+	$$ LANGUAGE plpgsql;
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.db.Exec(`
+	CREATE TRIGGER test_fail_delete_status
+	BEFORE UPDATE OF status ON wallets
+	FOR EACH ROW
+	WHEN (NEW.status = 'deleted')
+	EXECUTE FUNCTION test_fail_delete_status();
+`)
 	if err != nil {
 		t.Fatal(err)
 	}

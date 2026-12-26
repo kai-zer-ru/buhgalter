@@ -3,6 +3,7 @@ package backup_test
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,7 +53,7 @@ func TestCreateAndRestoreDump(t *testing.T) {
 		t.Fatalf("orig row: %v", err)
 	}
 	err = svc.Manager.DB().QueryRow(`SELECT v FROM restore_probe WHERE v = 'after'`).Scan(new(string))
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("after-row want ErrNoRows, got %v", err)
 	}
 }

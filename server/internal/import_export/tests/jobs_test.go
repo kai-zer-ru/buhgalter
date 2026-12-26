@@ -90,13 +90,22 @@ func TestImportJobDoneWriteFailureDoesNotMarkFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := sqlDB.ExecContext(ctx, `
-		CREATE TRIGGER test_fail_import_job_done
-		BEFORE UPDATE ON import_jobs
-		WHEN NEW.status = 'done'
-		BEGIN
-			SELECT RAISE(ABORT, 'test-fail-done');
-		END;
-	`); err != nil {
+	CREATE OR REPLACE FUNCTION test_fail_import_job_done()
+	RETURNS trigger AS $$
+	BEGIN
+		RAISE EXCEPTION 'test-fail-done';
+	END;
+	$$ LANGUAGE plpgsql;
+`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.ExecContext(ctx, `
+	CREATE TRIGGER test_fail_import_job_done
+	BEFORE UPDATE ON import_jobs
+	FOR EACH ROW
+	WHEN (NEW.status = 'done')
+	EXECUTE FUNCTION test_fail_import_job_done();
+`); err != nil {
 		t.Fatal(err)
 	}
 

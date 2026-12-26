@@ -246,7 +246,6 @@ func attachDeposits(ctx context.Context, db *sql.DB, wallets []Wallet) ([]Wallet
 	return out, nil
 }
 
-// Write lock: SQLite deferred tx → reserved.
 func LockRow(ctx context.Context, db sqlcdb.DBTX, userID, id string) error {
 	n, err := queries(db).LockWalletRow(ctx, sqlcdb.LockWalletRowParams{ID: id, UserID: userID})
 	if err != nil {

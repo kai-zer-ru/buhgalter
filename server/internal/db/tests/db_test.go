@@ -65,11 +65,11 @@ func TestBudgetUniqueIncludesCurrency(t *testing.T) {
 
 func TestRejectLegacyWalletsTable(t *testing.T) {
 	mgr := db.OpenTestManager(t)
-	if _, err := mgr.DB().Exec(`CREATE TABLE wallets (id TEXT PRIMARY KEY)`); err != nil {
+	if _, err := mgr.DB().Exec(`CREATE TABLE accounts (id TEXT PRIMARY KEY)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := mgr.Reopen(); err == nil {
-		t.Fatal("expected reopen to reject v1 wallets table")
+		t.Fatal("expected reopen to reject v1 accounts table")
 	}
 }
 
@@ -90,8 +90,8 @@ func assertMigrationChain(t *testing.T, sqlDB *sql.DB) {
 	if err := sqlDB.QueryRow(`SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = TRUE`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("goose version %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("goose version %d, want 4", version)
 	}
 	for _, table := range []string{
 		"wallets",

@@ -36,7 +36,6 @@ const (
 	All      = "all"
 )
 
-// family without a group yields an empty slice (callers skip the query).
 func FilterOwnerIDs(s auth.Scope, view string) []string {
 	switch view {
 	case Personal:

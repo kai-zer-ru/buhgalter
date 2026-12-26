@@ -171,7 +171,7 @@ adb shell cmd appops set --user 0 ru.kai_zer.buhgalter RECEIVE_SENSITIVE_NOTIFIC
 
 Настройки (порт, allowed hosts) — через `.env`, см. [переменные окружения](#переменные-окружения). Подробнее: [docs/install/docker.md](docs/install/docker.md), [docs/install/manual.md](docs/install/manual.md).
 
-Если запускаете бинарник (не Docker), на этой же машине нужен клиент PostgreSQL: `pg_dump` и `pg_restore`. База может быть на другом сервере. Установка клиента — в [docs/install/manual.md](docs/install/manual.md#клиент-postgresql). В Docker-образе клиент уже есть.
+Если запускаете бинарник (не Docker), заранее подготовьте PostgreSQL: [пустая база и пользователь с правами](#postgresql-для-бинарника-и-сборки-из-исходников). На этой же машине нужен клиент PostgreSQL: `pg_dump` и `pg_restore`. База может быть на другом сервере. Установка клиента — в [docs/install/manual.md](docs/install/manual.md#клиент-postgresql). В Docker-образе клиент уже есть.
 
 Пока **внешний URL** в админке не задан, доступны Host из `BUHGALTER_ALLOWED_HOSTS` и **localhost** / loopback Host — только с loopback-клиента (`127.0.0.1` / `::1`).
 
@@ -232,22 +232,75 @@ build:
 docker compose up --build -d
 ```
 
+### PostgreSQL для бинарника и сборки из исходников
+
+Готовый бинарник и сборка из исходников подключаются к уже работающему PostgreSQL. Сервер может стоять на этой машине или на другом хосте в сети. Приложение само базу не создаёт: до первого запуска нужны пустая база и пользователь с правами на неё.
+
+От суперпользователя PostgreSQL (`sudo -u postgres psql` или `psql -U postgres`):
+
+```sql
+CREATE USER buhgalter WITH PASSWORD 'смените-пароль';
+CREATE DATABASE buhgalter OWNER buhgalter;
+GRANT ALL PRIVILEGES ON DATABASE buhgalter TO buhgalter;
+```
+
+Если база уже есть, а пользователь создан отдельно, передайте ему права:
+
+```sql
+GRANT ALL PRIVILEGES ON DATABASE buhgalter TO buhgalter;
+```
+
+Права на схему `public` выдаются уже внутри этой базы. Подключитесь к ней (`psql -U postgres -d buhgalter`) и выполните:
+
+```sql
+GRANT ALL ON SCHEMA public TO buhgalter;
+ALTER SCHEMA public OWNER TO buhgalter;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO buhgalter;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO buhgalter;
+```
+
+В `.env` укажите `BUHGALTER_DATABASE_URL`, например `postgres://buhgalter:смените-пароль@127.0.0.1:5432/buhgalter?sslmode=disable`. Миграции применяются при старте. На машине приложения нужен клиент `pg_dump` / `pg_restore` — см. [установку клиента](docs/install/manual.md#клиент-postgresql).
+
 ### Бинарник с GitHub Releases
 
-На странице [Releases](https://github.com/kai-zer-ru/buhgalter/releases) скачайте архив под свою ОС (Linux, Windows, macOS), распакуйте и запустите:
+Сначала подготовьте [PostgreSQL](#postgresql-для-бинарника-и-сборки-из-исходников): работающий сервер, пустая база и пользователь с правами на эту базу.
+
+На странице [Releases](https://github.com/kai-zer-ru/buhgalter/releases) скачайте архив под свою ОС и файл `checksums.txt`. Посчитайте SHA-256 скачанного архива и сравните с строкой для этого файла в `checksums.txt`. Суммы должны совпасть. В командах ниже подставьте имя своего архива.
+
+Linux:
 
 ```bash
-tar -xzf buhgalter_*_linux_amd64.tar.gz
+sha256sum имя-архива.tar.gz
+```
+
+macOS:
+
+```bash
+shasum -a 256 имя-архива.tar.gz
+```
+
+Windows (PowerShell):
+
+```powershell
+Get-FileHash .\имя-архива.zip -Algorithm SHA256
+```
+
+`Get-FileHash` печатает хеш заглавными буквами, в `checksums.txt` он строчными — сравнивайте без учёта регистра.
+
+После проверки распакуйте архив и запустите. Linux и macOS:
+
+```bash
+tar -xzf имя-архива.tar.gz
 ./buhgalter
 ```
 
-Проверьте контрольную сумму из `checksums.txt` в том же релизе.
+Windows: распакуйте zip и запустите `buhgalter.exe`.
 
-Запускайте из каталога, где создадутся `data/` и `logs/`, или укажите пути в `.env`. Нужны доступный PostgreSQL и клиент `pg_dump` / `pg_restore` на этой машине — см. [установку клиента](docs/install/manual.md#клиент-postgresql).
+Запускайте из каталога, где создадутся `data/` и `logs/`, или укажите пути в `.env`. Нужны доступный PostgreSQL, пустая база с пользователем и клиент `pg_dump` / `pg_restore` на этой машине.
 
 ### Сборка из исходников
 
-Нужны **Go 1.27+**, **Node.js 22+** (сборка фронтенда) и `make`.
+Нужны **Go 1.27+**, **Node.js 22+** (сборка фронтенда), `make` и [PostgreSQL](#postgresql-для-бинарника-и-сборки-из-исходников): работающий сервер, пустая база и пользователь с правами на эту базу.
 
 ```bash
 git clone https://github.com/kai-zer-ru/buhgalter.git
@@ -281,6 +334,17 @@ server {
         proxy_read_timeout 3600s;
     }
 
+    location /api/v2/restore/ws {
+        proxy_pass http://127.0.0.1:8765;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8765;
         proxy_set_header Host $host;
@@ -296,7 +360,7 @@ server {
 
 `Host $host` обязателен: доступ сверяется по заголовку `Host`, не по `X-Forwarded-Host` (иначе **403**).
 
-Блок `/api/v2/realtime` нужен для живых обновлений веба (WebSocket). Без `Upgrade` клиент тихо откатывается на SWR — учёт продолжит работать.
+Блоки `/api/v2/realtime` и `/api/v2/restore/ws` нужны для WebSocket: живые обновления веба и прогресс восстановления БД. Без `Upgrade` на `/realtime` клиент тихо откатывается на SWR — учёт продолжит работать.
 
 В **Настройки → Админка** укажите **внешний URL** — например `https://buhgalter.my-site.ru` — для ссылок в уведомлениях и доступа из интернета.
 
@@ -467,7 +531,7 @@ curl -v https://platform-api2.max.ru/
 
 Сделайте бэкап, замените бинарник или образ, перезапустите. Миграции применятся при старте. Что изменилось — в [CHANGELOG.md](CHANGELOG.md).
 
-Если стоите за nginx — для живых обновлений веба добавьте `location /api/v2/realtime` с `Upgrade` (см. [Nginx](#nginx-reverse-proxy--https)); без этого веб останется на SWR.
+Если стоите за nginx — добавьте `location /api/v2/realtime` и `location /api/v2/restore/ws` с `Upgrade` (см. [Nginx](#nginx-reverse-proxy--https)). Без `Upgrade` на `/realtime` веб останется на SWR.
 
 **Docker:**
 

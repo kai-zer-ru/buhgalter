@@ -92,7 +92,7 @@ func ListForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, tzUserID,
 	}
 	now := time_util.NowUTC()
 
-	var rows interface{}
+	var rows any
 	switch settledFilter {
 	case "true", "1":
 		rows, err = queries(db).ListSettledDebtsByUser(ctx, ownerIDs)
@@ -108,7 +108,7 @@ func ListForOwners(ctx context.Context, db *sql.DB, ownerIDs []string, tzUserID,
 	return debtsFromRows(rows, tz, now)
 }
 
-func debtsFromRows(rows interface{}, tz string, now time.Time) ([]Debt, error) {
+func debtsFromRows(rows any, tz string, now time.Time) ([]Debt, error) {
 	switch list := rows.(type) {
 	case []sqlcdb.ListActiveDebtsByUserRow:
 		return mapDebtRows(list, tz, now, func(i int) debtRowFields { return debtRowFromActive(list[i]) })

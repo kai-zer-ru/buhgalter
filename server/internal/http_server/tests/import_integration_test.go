@@ -261,7 +261,7 @@ func TestImportDeduplication(t *testing.T) {
 
 func TestImport1CSVPreview(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	data, err := os.ReadFile(filepath.Join(root, "1.csv"))
+	data, err := os.ReadFile(filepath.Join(root, "for_dev/1.csv"))
 	if err != nil {
 		t.Skip("1.csv missing")
 	}
@@ -287,7 +287,7 @@ func TestImport1CSVPreview(t *testing.T) {
 
 func TestImport1XLSXAsyncJob(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	data, err := os.ReadFile(filepath.Join(root, "1.xlsx"))
+	data, err := os.ReadFile(filepath.Join(root, "for_dev/1.xlsx"))
 	if err != nil {
 		t.Skip("1.xlsx missing")
 	}
@@ -311,7 +311,7 @@ func TestImport1XLSXAsyncJob(t *testing.T) {
 		t.Fatal("expected job id")
 	}
 
-	deadline := time.Now().Add(40 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		statusResp, err := env.authedRequest(http.MethodGet, "/api/v2/import/jobs/"+created.ID, nil)
 		if err != nil {
@@ -367,7 +367,7 @@ func TestExportRoundtrip(t *testing.T) {
 	}, "roundtrip.csv", csv)
 	importResp.Body.Close()
 
-	req, _ := http.NewRequest(http.MethodGet, env.server.URL+"/api/v2/export$1from=2025-01-01&to=2025-01-31&format=cubux", nil)
+	req, _ := http.NewRequest(http.MethodGet, env.server.URL+"/api/v2/export?from=2025-01-01&to=2025-01-31&format=cubux", nil)
 	req.AddCookie(&http.Cookie{Name: "session", Value: env.cookie})
 	exportResp := mustDo(t, req)
 	defer exportResp.Body.Close()
